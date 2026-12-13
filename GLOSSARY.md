@@ -33,7 +33,7 @@ How a **Run**'s outcome is handled: **Auto** (its **Actions** are approved autom
 _Avoid_: Path, lane, disposition
 
 **Operator**:
-The human who reviews **Actions** and handles escalated **Tickets**.
+The human who reviews **Actions** and handles escalated **Tickets**. Each Operator signs in with their own account. A deactivated Operator can no longer sign in but stays named on everything they decided.
 _Avoid_: Agent (reserved for the automated responder), admin, user
 
 **Store policy**:
