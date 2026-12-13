@@ -1,0 +1,24 @@
+FROM node:26-alpine AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+
+FROM deps AS build
+COPY tsconfig.json tsconfig.worker.json ./
+COPY src ./src
+RUN npm run build:worker
+
+FROM node:26-alpine AS prod-deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
+FROM node:26-alpine AS run
+WORKDIR /app
+ENV NODE_ENV=production WORKER_HEALTH_PORT=3001
+COPY --from=prod-deps /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY package.json ./
+USER node
+EXPOSE 3001
+CMD ["node", "dist/worker/main.js"]
