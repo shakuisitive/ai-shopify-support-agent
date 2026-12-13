@@ -1,0 +1,53 @@
+# Support inbox
+
+A support desk for one online store: customer emails become tickets, an agent drafts replies and proposes store changes, and a human operator approves anything risky.
+
+## Language
+
+**Ticket**:
+One customer conversation, made of one or more **Messages** in the same email thread, with a status that tracks where it is in handling.
+_Avoid_: Case, conversation, thread
+
+**Message**:
+A single email in a **Ticket**, either inbound from the customer or outbound from the store.
+_Avoid_: Email, mail
+
+**Inbox**:
+The single store mailbox where customer **Messages** arrive and from which replies are sent. It is either connected or disconnected; while disconnected, no new Messages arrive.
+_Avoid_: Mailbox, account
+
+**Action**:
+A change to the outside world proposed for a **Ticket**: sending a reply, cancelling an order, refunding, or changing an address. Every Action is approved, by the **Operator** or automatically by the routing rules, before it runs, and it runs at most once. The Actions of one **Run** are approved or rejected together, never one by one.
+_Avoid_: Side effect, mutation, task
+
+**Run**:
+One pass of the agent over a **Ticket**. It produces the **Intents**, a **Route**, a draft reply and any proposed **Actions**. A Ticket can have several Runs.
+_Avoid_: Job, execution, session
+
+**Intent**:
+What the customer wants in a **Ticket**, from a closed list: order status, cancel order, refund request, address change, a question about the **Store policy**, or other. One email can carry several Intents.
+_Avoid_: Category, topic, request type
+
+**Route**:
+How a **Run**'s outcome is handled: **Auto** (its **Actions** are approved automatically by the routing rules), **Approval** (the **Operator** approves or rejects the Run's **Actions** as one decision) or **Escalate** (no **Actions**; the **Operator** takes over the **Ticket**). Rules in code choose the Route, never the model.
+_Avoid_: Path, lane, disposition
+
+**Operator**:
+The human who reviews **Actions** and handles escalated **Tickets**.
+_Avoid_: Agent (reserved for the automated responder), admin, user
+
+**Store policy**:
+The store's customer-facing rules (returns, refunds, shipping, cancellation), written as text the agent may quote in replies. It is divided into **Policy sections**.
+_Avoid_: Policy (on its own), FAQ, terms
+
+**Policy section**:
+One part of the **Store policy** with a stable id. A reply that answers from the Store policy cites the Policy sections it used.
+_Avoid_: Article, clause, snippet
+
+**Snapshot**:
+The order and tracking facts a **Run** routed on, kept with the Run. A waiting **Action** is withdrawn if the order no longer matches its Snapshot.
+_Avoid_: Cache, copy, baseline
+
+**Reason code**:
+A fixed code saying why a **Run** was not handled automatically or why a **Ticket** needs the **Operator** (e.g. `no_policy_match`, `action_failed`). It is shown to the Operator.
+_Avoid_: Reason (as free text), error code, tag
