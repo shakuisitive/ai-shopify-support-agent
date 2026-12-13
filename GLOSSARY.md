@@ -48,6 +48,10 @@ _Avoid_: Article, clause, snippet
 The order and tracking facts a **Run** routed on, kept with the Run. A waiting **Action** is withdrawn if the order no longer matches its Snapshot.
 _Avoid_: Cache, copy, baseline
 
+**Resolution**:
+How a **Ticket** that has been answered or closed was handled over its whole life, from a closed list: **Auto-resolved** (every reply came from Auto-route **Runs** and the **Operator** made no decision), **Approved** (the Operator approved the agent's **Actions** unchanged), **Edited** (the Operator approved after editing a reply) or **Operator-handled** (the Operator rejected, took over an escalated Ticket, replied directly or closed it by hand). When a Ticket's Runs differ, the most hands-on outcome wins: Operator-handled, then Edited, then Approved, then Auto-resolved. It is derived from what happened, never set by hand, and a reopened Ticket's Resolution can change. An open Ticket has none.
+_Avoid_: Outcome, disposition, result
+
 **Reason code**:
 A fixed code saying why a **Run** was not handled automatically or why a **Ticket** needs the **Operator** (e.g. `no_policy_match`, `action_failed`). It is shown to the Operator.
 _Avoid_: Reason (as free text), error code, tag
