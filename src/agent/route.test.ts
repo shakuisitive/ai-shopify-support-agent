@@ -418,3 +418,51 @@ describe("route: edge cases around the read-only rules", () => {
     });
   });
 });
+
+describe("route: delivery exceptions from the display status", () => {
+  const noEvents = (displayStatus: string | null) => fulfillment({ displayStatus, events: [] });
+  const withEvent = (displayStatus: string | null, eventStatus: string) =>
+    fulfillment({ displayStatus, events: [{ status: eventStatus, happenedAt: daysAgo(1), message: null }] });
+
+  it.each(["FAILURE", "ATTEMPTED_DELIVERY", "DELAYED", "READY_FOR_PICKUP", "NOT_DELIVERED", "CANCELED", "LABEL_VOIDED"])(
+    "a fulfillment with no events and display status %s is Approval with delivery_exception",
+    (status) => {
+      const out = routeFor({ verify: verified(snapshot({ fulfillments: [noEvents(status)] })) });
+      expect(out).toMatchObject({ route: "approval", reasonCodes: ["delivery_exception"] });
+    },
+  );
+
+  it.each(["FAILURE", "ATTEMPTED_DELIVERY", "DELAYED", "READY_FOR_PICKUP", "NOT_DELIVERED", "CANCELED", "LABEL_VOIDED"])(
+    "display status %s beside a normal latest event is still delivery_exception",
+    (status) => {
+      const out = routeFor({ verify: verified(snapshot({ fulfillments: [withEvent(status, "IN_TRANSIT")] })) });
+      expect(out).toMatchObject({ route: "approval", reasonCodes: ["delivery_exception"] });
+    },
+  );
+
+  it("an exception event beside a normal display status is still delivery_exception", () => {
+    const out = routeFor({ verify: verified(snapshot({ fulfillments: [withEvent("IN_TRANSIT", "ATTEMPTED_DELIVERY")] })) });
+    expect(out).toMatchObject({ route: "approval", reasonCodes: ["delivery_exception"] });
+  });
+
+  it("gives the code once when the event and the display status agree", () => {
+    expect(routeFor({ verify: verified(snapshot({ fulfillments: [withEvent("DELAYED", "DELAYED")] })) }).reasonCodes).toEqual(["delivery_exception"]);
+  });
+
+  it.each([null, "CONFIRMED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "CARRIER_PICKED_UP", "LABEL_PURCHASED", "LABEL_PRINTED", "SUBMITTED", "FULFILLED", "MARKED_AS_FULFILLED"])(
+    "a fulfillment with no events and display status %s is Auto",
+    (status) => {
+      expect(routeFor({ verify: verified(snapshot({ fulfillments: [noEvents(status)] })) })).toMatchObject({ route: "auto", reasonCodes: [] });
+    },
+  );
+
+  it("adds tracking_stale to an exception shown only by the display status when the fulfillment is old", () => {
+    const f = fulfillment({ displayStatus: "ATTEMPTED_DELIVERY", createdAt: daysAgo(9), events: [] });
+    expect(routeFor({ verify: verified(snapshot({ fulfillments: [f] })) }).reasonCodes).toEqual(["delivery_exception", "tracking_stale"]);
+  });
+
+  it("lets delivered win over an exception display status", () => {
+    const f = fulfillment({ displayStatus: "ATTEMPTED_DELIVERY", deliveredAt: daysAgo(1), events: [{ status: "DELIVERED", happenedAt: daysAgo(1), message: null }] });
+    expect(routeFor({ verify: verified(snapshot({ fulfillments: [f] })) }).reasonCodes).toEqual(["delivered_status"]);
+  });
+});

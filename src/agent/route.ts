@@ -47,8 +47,19 @@ export interface RouteResult {
   draft: DraftPlan | null;
 }
 
-/** Latest tracking event statuses a person should look at. Every other undelivered status counts as in transit. */
-const EXCEPTION_STATUSES = ["FAILURE", "ATTEMPTED_DELIVERY", "DELAYED", "READY_FOR_PICKUP"];
+/**
+ * Tracking states a person should look at, matched against both the latest event's status and the
+ * fulfillment's display status (Shopify's `FulfillmentDisplayStatus`, which also has states no event
+ * carries). `CANCELED` and `LABEL_VOIDED` are included: the parcel will not move as the customer
+ * expects, so an automatic "in transit" reply would mislead. Every other undelivered state counts as in transit.
+ */
+export const DELIVERY_EXCEPTION_EVENT_STATUSES = ["FAILURE", "ATTEMPTED_DELIVERY", "DELAYED", "READY_FOR_PICKUP"] as const;
+export const DELIVERY_EXCEPTION_DISPLAY_STATUSES = [
+  ...DELIVERY_EXCEPTION_EVENT_STATUSES,
+  "NOT_DELIVERED",
+  "CANCELED",
+  "LABEL_VOIDED",
+] as const;
 
 const latestEventStatus = (f: SnapshotFulfillment): string | null =>
   f.events.reduce<SnapshotFulfillment["events"][number] | null>(
@@ -63,8 +74,11 @@ const isDelivered = (f: SnapshotFulfillment): boolean =>
 function trackingCodes(f: SnapshotFulfillment, input: RouteInput): ReasonCode[] {
   if (isDelivered(f)) return ["delivered_status"];
   const codes: ReasonCode[] = [];
-  const status = latestEventStatus(f);
-  if (status !== null && EXCEPTION_STATUSES.includes(status)) codes.push("delivery_exception");
+  const eventStatus = latestEventStatus(f);
+  const eventIsException = eventStatus !== null && (DELIVERY_EXCEPTION_EVENT_STATUSES as readonly string[]).includes(eventStatus);
+  const displayIsException =
+    f.displayStatus !== null && (DELIVERY_EXCEPTION_DISPLAY_STATUSES as readonly string[]).includes(f.displayStatus);
+  if (eventIsException || displayIsException) codes.push("delivery_exception");
   if (isTrackingStale(f, input.now, input.timeZone, input.config.staleTrackingDays)) codes.push("tracking_stale");
   return codes;
 }
