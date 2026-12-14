@@ -37,12 +37,13 @@ function fakeFor(state: State): Store {
   return createFakeStore({ now, extraOrders: [orderFor(state.expected, now)] });
 }
 
-function recordedFor(state: State): Store {
+function recordedFor(state: State, seenQueries: string[] = []): Store {
   const json = (body: unknown) =>
     new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
   const transport: typeof fetch = async (url, init) => {
     if (String(url).endsWith("/access_token")) return json({ access_token: "t", expires_in: 86400 });
-    const { variables } = JSON.parse(String(init?.body)) as { variables: { id?: string } };
+    const { query, variables } = JSON.parse(String(init?.body)) as { query: string; variables: { id?: string } };
+    seenQueries.push(query);
     if (variables.id === state.expected.orderId) return json({ data: state.fixture.body.data });
     return json({ data: { order: null } });
   };
@@ -68,5 +69,30 @@ describe.each<[string, (s: State) => Store]>([
     for (const banned of ['"tags"', "seed:", '"test"', "phone", "billing", "paymentDetails"]) {
       expect(text).not.toContain(banned);
     }
+  });
+});
+
+// Every field name the mapper in shopify/store.ts reads from the order node.
+const fieldsTheMapperReads = [
+  "id", "name", "email", "processedAt", "currencyCode",
+  "displayFulfillmentStatus", "displayFinancialStatus", "returnStatus", "cancelledAt", "cancelReason",
+  "customer", "firstName",
+  "lineItems", "title", "quantity", "unfulfilledQuantity", "refundableQuantity",
+  "totalPriceSet", "totalRefundedSet", "shopMoney", "amount", "currencyCode",
+  "refunds", "createdAt", "note",
+  "shippingAddress", "lastName", "address1", "address2", "city", "province", "provinceCode", "zip", "country", "countryCodeV2",
+  "fulfillments", "status", "displayStatus", "estimatedDeliveryAt", "deliveredAt",
+  "trackingInfo", "company", "number", "url",
+  "events", "nodes", "happenedAt", "message",
+];
+
+describe("the snapshot query sent by the real implementation", () => {
+  it("requests every field the mapping reads", async () => {
+    const seen: string[] = [];
+    const state = states[0]!;
+    await recordedFor(state, seen).buildSnapshot(state.expected.orderId);
+    const query = seen.find((q) => q.includes("order(id")) ?? "";
+    const missing = fieldsTheMapperReads.filter((f) => !new RegExp(`\\b${f}\\b`).test(query));
+    expect(missing).toEqual([]);
   });
 });
