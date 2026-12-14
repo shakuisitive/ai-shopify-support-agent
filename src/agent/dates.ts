@@ -17,6 +17,9 @@ export function calendarDaysBetween(from: Temporal.ZonedDateTime, to: Temporal.Z
   return from.toPlainDate().until(toInFromZone.toPlainDate(), { largestUnit: "days" }).days;
 }
 
+/** The most recent of a non-empty list of ISO instants. */
+const latestOf = (instants: readonly string[]): string => instants.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+
 /** Calendar days between a past instant and `now`, in the store timezone. */
 const daysAgo = (instant: string, now: Date, timeZone: string): number =>
   calendarDaysBetween(inStoreZone(instant, timeZone), inStoreZone(now, timeZone));
@@ -27,7 +30,7 @@ const daysAgo = (instant: string, now: Date, timeZone: string): number =>
  */
 export function isInsideRefundWindow(deliveredAts: readonly string[], now: Date, timeZone: string, windowDays: number): boolean {
   if (deliveredAts.length === 0) return false;
-  const latest = deliveredAts.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+  const latest = latestOf(deliveredAts);
   return daysAgo(latest, now, timeZone) <= windowDays;
 }
 
@@ -47,7 +50,7 @@ export function isTrackingStale(
   staleDays: number,
 ): boolean {
   const times = fulfillment.events.map((e) => e.happenedAt);
-  const latest = times.length === 0 ? fulfillment.createdAt : times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+  const latest = times.length === 0 ? fulfillment.createdAt : latestOf(times);
   return daysAgo(latest, now, timeZone) > staleDays;
 }
 
