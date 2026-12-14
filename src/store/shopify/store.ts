@@ -17,10 +17,18 @@ const FIND_BY_EMAIL = `query($query: String!) {
 const SNAPSHOT_QUERY = `query($id: ID!) {
   order(id: $id) {
     id name email processedAt currencyCode
+    displayFulfillmentStatus displayFinancialStatus returnStatus cancelledAt cancelReason
     customer { firstName }
-    lineItems(first: 100) { nodes { id title quantity } }
+    lineItems(first: 100) { nodes { id title quantity unfulfilledQuantity refundableQuantity } }
     totalPriceSet { shopMoney { amount currencyCode } }
     totalRefundedSet { shopMoney { amount currencyCode } }
+    refunds { id createdAt note totalRefundedSet { shopMoney { amount currencyCode } } }
+    shippingAddress { firstName lastName address1 address2 city province provinceCode zip country countryCodeV2 }
+    fulfillments(first: 20) {
+      id status displayStatus estimatedDeliveryAt deliveredAt
+      trackingInfo { company number url }
+      events(first: 50) { nodes { status happenedAt message } }
+    }
   }
 }`;
 
