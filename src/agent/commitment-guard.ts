@@ -23,16 +23,16 @@ export interface CommitmentBacking {
 // "we will" / "we'll" / "I will": a promise of something still to happen. Not "will not".
 const WILL = String.raw`\b(?:we|i)(?:'ll|\s+will|\s+are\s+going\s+to|'re\s+going\s+to)\s+(?!not\b|never\b)(?:(?:go\s+ahead\s+and|also|now|gladly|happily)\s+)?`;
 // "we have" / "we've": something already done.
-const HAVE = String.raw`\b(?:we|i)(?:'ve|\s+have)\s+(?:\w+\s+and\s+)?`;
+const HAVE = String.raw`\b(?:we|i)(?:'ve|\s+have)\s+(?:(?:gone\s+ahead|already|just|\w+)\s+and\s+|(?:gone\s+ahead|already|just)\s+)?`;
 const A_REFUND = String.raw`(?:a|your|the)\s+(?:full\s+|partial\s+)?refund`;
 
 const REFUND_PROMISE = [
-  new RegExp(String.raw`${WILL}(?:cancel\s+and\s+)?(?:refund\b|(?:issue|process|send)\s+(?:you\s+)?${A_REFUND})`, "i"),
+  new RegExp(String.raw`${WILL}(?:cancel\s+and\s+)?(?:refund\b|reimburse\b|(?:issue|process|send)\s+(?:you\s+)?${A_REFUND})`, "i"),
   new RegExp(String.raw`\byou(?:'ll|\s+will)\s+(?:be\s+refunded|(?:receive|get)\s+${A_REFUND}|get\s+your\s+money\s+back|(?:receive|get)\b(?:[^.!?]|(?<=\d)\.(?=\d)){0,25}\bback\b)`, "i"),
   new RegExp(String.raw`\b(?:refund|money)\s+will\s+be\s+(?:issued|processed|sent|returned)`, "i"),
 ];
 const REFUND_DONE = [
-  new RegExp(String.raw`${HAVE}(?:refunded|(?:issued|processed|sent)\s+(?:you\s+)?${A_REFUND})`, "i"),
+  new RegExp(String.raw`${HAVE}(?:refunded|reimbursed|(?:issued|processed|sent)\s+(?:you\s+)?${A_REFUND})`, "i"),
   new RegExp(String.raw`\b(?:refund|money)\s+(?:has\s+been|was|is\s+being)\s+(?:issued|processed|sent|returned|refunded)`, "i"),
   /\b(?:has|have|is\s+being)\s+(?:been\s+)?refunded\b/i,
 ];
@@ -42,7 +42,9 @@ const CANCEL_DONE = [
   /\b(?:has\s+been|have\s+been|was|is\s+now|is\s+being)\s+cancel(?:l)?ed\b/i,
 ];
 
-const MONEY = /(?:[$€£]\s?\d[\d,]*(?:\.\d+)?)|(?:\b\d[\d,]*(?:\.\d+)?\s?(?:dollars|usd|eur|euros|gbp|pounds)\b)/gi;
+const MONEY = /(?:[$€£]\s?\d[\d,]*(?:\.\d+)?)|(?:\b(?:usd|eur|gbp|cad)\s?\d[\d,]*(?:\.\d+)?)|(?:\b\d[\d,]*(?:\.\d+)?\s?(?:dollars|usd|eur|euros|gbp|pounds)\b)/gi;
+// A promise inside a conditional sentence ("if it is approved, we will refund ...") describes the policy, not this order.
+const CONDITIONAL = /\b(?:if|once|when|after|provided|unless)\b/i;
 
 const DISCOUNTS: RegExp[] = [
   /\b(?<k>\d{1,3}\s?%)\s*(?:off|discount)/gi,
@@ -62,19 +64,35 @@ const RELATIVE_PROMISE = [
   /\b(?:by|before|until)\s+(?:tomorrow|tonight|today|next\s+week|the\s+end\s+of\s+(?:the\s+)?(?:day|week))\b/i,
   /\b(?:arrive|arrives|arrival|delivered|delivery|be\s+there|be\s+with\s+you|ship|shipped|dispatched)\b[^.!?]{0,30}\b(?:tomorrow|tonight|today|next\s+week|this\s+week|this\s+weekend)\b/i,
 ];
+const SPAN_VALUES = /(?<a>\d+)(?:\s*(?:-|to)\s*(?<b>\d+))?\s+(?:business\s+|working\s+)?(?:days?|hours?|weeks?)\b/gi;
 const SPAN = /\b(?:within|in)\s+(?<a>\d+)(?:\s*(?:-|to)\s*(?<b>\d+))?\s+(?:business\s+|working\s+)?(?:days?|hours?|weeks?)\b/gi;
 
 const monthNumber = (name: string): number => MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1;
 
 const normalise = (text: string): string => text.replace(/[‘’]/g, "'").replace(/\s+/g, " ");
 
-/** Numbers in the backing, ignoring Shopify ids so an id fragment never backs an amount. */
-function numbersIn(text: string): Set<number> {
-  const found = text.replace(/gid:\/\/\S+/g, " ").match(/\d[\d,]*(?:\.\d+)?/g) ?? [];
-  return new Set(found.map((n) => Number(n.replace(/,/g, ""))));
+const toNumber = (raw: string): number => Number(raw.replace(/[^\d.]/g, ""));
+
+/**
+ * Amounts the backing states: whole-string numbers in the JSON (the tools and builders render money as
+ * strings such as "24.0") and currency-marked figures in text. A digit inside a date or a quantity never counts.
+ */
+function amountsIn(text: string): Set<number> {
+  const found = new Set<number>();
+  for (const m of text.matchAll(/"(\d+(?:\.\d+)?)"/g)) found.add(Number(m[1]));
+  for (const m of text.matchAll(MONEY)) found.add(toNumber(m[0]));
+  return found;
 }
 
-const toNumber = (raw: string): number => Number(raw.replace(/[^\d.]/g, ""));
+/** Day, hour and week spans the backing states, such as "within 30 days" in a Policy section. */
+function spansIn(text: string): Set<number> {
+  const found = new Set<number>();
+  for (const m of text.matchAll(SPAN_VALUES)) for (const v of [m.groups?.a, m.groups?.b]) if (v !== undefined) found.add(Number(v));
+  return found;
+}
+
+const monthDayKey = (m: RegExpMatchArray): string => `${monthNumber(m.groups?.mon ?? "")}-${Number(m.groups?.day ?? "")}`;
+
 
 interface DateFacts {
   isoDates: Set<string>;
@@ -92,39 +110,45 @@ function datesIn(text: string): DateFacts {
     facts.weekdays.add(WEEKDAYS[new Date(Date.UTC(y, mo - 1, d)).getUTCDay()] ?? "");
   }
   for (const re of [MONTH_DAY, DAY_MONTH]) {
-    for (const m of text.matchAll(re)) facts.monthDays.add(`${monthNumber((m.groups?.mon ?? ""))}-${Number((m.groups?.day ?? ""))}`);
+    for (const m of text.matchAll(re)) facts.monthDays.add(monthDayKey(m));
   }
   return facts;
 }
 
 const anyMatch = (patterns: readonly RegExp[], text: string): boolean => patterns.some((p) => p.test(text));
 
-function refundFindings(text: string, b: CommitmentBacking): boolean {
-  const promised = !b.citedPolicyAnswer && anyMatch(REFUND_PROMISE, text);
+/** A promise pattern hit, ignoring conditional sentences when the reply is a cited policy answer. */
+function isPromised(patterns: readonly RegExp[], text: string, citedPolicyAnswer: boolean): boolean {
+  const sentences = text.split(/(?<=[.!?])\s+/);
+  return sentences.some((s) => anyMatch(patterns, s) && !(citedPolicyAnswer && CONDITIONAL.test(s)));
+}
+
+function hasUnbackedRefund(text: string, backing: CommitmentBacking): boolean {
+  const promised = isPromised(REFUND_PROMISE, text, backing.citedPolicyAnswer);
   const done = anyMatch(REFUND_DONE, text);
   if (!promised && !done) return false;
   const planned =
-    b.plannedKinds.includes("refund_order") || (b.plannedKinds.includes("cancel_order") && b.payloads.includes("refundMethod"));
-  const alreadyRefunded = /"refunds":\[\{/.test(b.toolOutput);
+    backing.plannedKinds.includes("refund_order") || (backing.plannedKinds.includes("cancel_order") && backing.payloads.includes("refundMethod"));
+  const alreadyRefunded = /"refunds":\[\{/.test(backing.toolOutput);
   if (planned) return false;
   return !(done && !promised && alreadyRefunded);
 }
 
-function cancellationFindings(text: string, b: CommitmentBacking): boolean {
-  const promised = !b.citedPolicyAnswer && anyMatch(CANCEL_PROMISE, text);
+function hasUnbackedCancellation(text: string, backing: CommitmentBacking): boolean {
+  const promised = isPromised(CANCEL_PROMISE, text, backing.citedPolicyAnswer);
   const done = anyMatch(CANCEL_DONE, text);
   if (!promised && !done) return false;
-  if (b.plannedKinds.includes("cancel_order")) return false;
-  const alreadyCancelled = /"cancelledAt":"\d/.test(b.toolOutput);
+  if (backing.plannedKinds.includes("cancel_order")) return false;
+  const alreadyCancelled = /"cancelledAt":"\d/.test(backing.toolOutput);
   return !(done && !promised && alreadyCancelled);
 }
 
-function moneyFindings(text: string, backing: string): boolean {
-  const known = numbersIn(backing);
+function hasUnbackedAmount(text: string, backing: string): boolean {
+  const known = amountsIn(backing);
   return [...text.matchAll(MONEY)].some((m) => !known.has(toNumber(m[0])));
 }
 
-function discountFindings(text: string, backing: string): boolean {
+function hasUnbackedDiscount(text: string, backing: string): boolean {
   const lower = backing.toLowerCase();
   for (const re of DISCOUNTS) {
     for (const m of text.matchAll(re)) {
@@ -135,12 +159,12 @@ function discountFindings(text: string, backing: string): boolean {
   return false;
 }
 
-function dateFindings(text: string, backing: string): boolean {
+function hasUnbackedDate(text: string, backing: string): boolean {
   const facts = datesIn(backing);
-  const known = numbersIn(backing);
+  const known = spansIn(backing);
   for (const m of text.matchAll(ISO_DATE)) if (!facts.isoDates.has(m[0])) return true;
   for (const re of [MONTH_DAY, DAY_MONTH]) {
-    for (const m of text.matchAll(re)) if (!facts.monthDays.has(`${monthNumber((m.groups?.mon ?? ""))}-${Number((m.groups?.day ?? ""))}`)) return true;
+    for (const m of text.matchAll(re)) if (!facts.monthDays.has(monthDayKey(m))) return true;
   }
   for (const m of text.matchAll(WEEKDAY_PROMISE)) if (!facts.weekdays.has((m.groups?.wd ?? "").toLowerCase())) return true;
   if (anyMatch(RELATIVE_PROMISE, text)) return true;
@@ -151,15 +175,29 @@ function dateFindings(text: string, backing: string): boolean {
   return false;
 }
 
+/** Renders what backs a reply: every tool output and the planned Actions' payloads, as text. */
+export function commitmentBacking(
+  toolOutputs: readonly unknown[],
+  actions: readonly { kind: ActionKind; payload?: unknown }[],
+  citedPolicyAnswer: boolean,
+): CommitmentBacking {
+  return {
+    toolOutput: toolOutputs.map((o) => JSON.stringify(o)).join(" "),
+    plannedKinds: actions.map((a) => a.kind),
+    payloads: actions.map((a) => JSON.stringify(a.payload ?? null)).join(" "),
+    citedPolicyAnswer,
+  };
+}
+
 /** The categories of commitment the reply makes without backing. Empty means nothing to flag. */
 export function findUnbackedCommitments(reply: string, backing: CommitmentBacking): CommitmentCategory[] {
   const text = normalise(reply);
   const support = `${backing.toolOutput} ${backing.payloads}`;
   const found: CommitmentCategory[] = [];
-  if (refundFindings(text, backing)) found.push("refund");
-  if (cancellationFindings(text, backing)) found.push("cancellation");
-  if (moneyFindings(text, support)) found.push("money");
-  if (discountFindings(text, support)) found.push("discount");
-  if (dateFindings(text, support)) found.push("date");
+  if (hasUnbackedRefund(text, backing)) found.push("refund");
+  if (hasUnbackedCancellation(text, backing)) found.push("cancellation");
+  if (hasUnbackedAmount(text, support)) found.push("money");
+  if (hasUnbackedDiscount(text, support)) found.push("discount");
+  if (hasUnbackedDate(text, support)) found.push("date");
   return found;
 }

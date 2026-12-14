@@ -1,14 +1,7 @@
 import type { ActionKind } from "../store/actions";
-import { findUnbackedCommitments } from "./commitment-guard";
-import { ROUTES, type DraftResult, type ReasonCode, type Route } from "./result";
-import { floorCodes, type ReadOnlyIntent } from "./route";
-
-/** One Draft tool call with what it returned, as the model saw it. */
-export interface DraftToolResult {
-  toolName: string;
-  input: unknown;
-  output: unknown;
-}
+import { commitmentBacking, findUnbackedCommitments } from "./commitment-guard";
+import { ROUTES, type DraftResult, type DraftToolResult, type ReasonCode, type Route } from "./result";
+import { floorCodes, type FloorFacts, type ReadOnlyIntent } from "./route";
 
 export interface DraftChecksInput {
   /** The Route and codes `route()` chose before the Draft. */
@@ -23,7 +16,7 @@ export interface DraftChecksInput {
   /** The Actions the Run plans; the payload is what the executor will send. */
   actions: readonly { kind: ActionKind; payload?: unknown }[];
   /** Facts that floor the Route at Approval. */
-  floors: { historyTruncated: boolean; hasAttachment: boolean; bodyTruncated: boolean };
+  floors: FloorFacts;
 }
 
 export interface DraftChecksResult {
@@ -36,21 +29,27 @@ const strictest = (a: Route, b: Route): Route => (rank(a) >= rank(b) ? a : b);
 
 /**
  * Phrases a reply uses to say the Store policy does not answer the question. Each is judged within one
- * sentence that also names the policy (or its terms, information or details), so a rule such as
+ * sentence that also names the Store policy (or its terms, information or details), so a rule such as
  * "return shipping is not covered" is not read as a gap. The test table beside this file lists both directions.
  */
 const POLICY_SUBJECT = /\b(?:polic(?:y|ies)|terms|section|guidelines|information|details)\b/i;
-const GAP_PATTERNS: readonly RegExp[] = [
+const GAP_PATTERNS_NEEDING_SUBJECT: readonly RegExp[] = [
   /\b(?:does(?:n't| not)|do(?:n't| not)|did(?:n't| not)|is(?:n't| not)|are(?:n't| not)|was(?:n't| not)|can(?:'t|not)|couldn't|could not)\s+(?:\w+\s+){0,2}?(?:specif(?:y|ied)|cover(?:ed)?|mention(?:ed)?|address(?:ed)?|say|stated?|defined?|includ(?:e|ed)|list(?:ed)?|contain|provide[d]?|outline[d]?|describe[d]?|spell\s+out|find)\b/i,
-  /\bno\s+(?:specific\s+|further\s+|other\s+)?(?:information|mention|details|reference)\b/i,
+  /\bno\s+(?:specific\s+|further\s+|other\s+)?(?:information|details|reference)\b/i,
+];
+/** Phrases that only make sense about the Store policy, so they count without naming it. */
+const GAP_PATTERNS_ANYWHERE: readonly RegExp[] = [
+  /\bno\s+mention\b/i,
   /\bmakes?\s+no\s+mention\b/i,
-  /\bunable\s+to\s+find\b/i,
+  /\b(?:unable\s+to|(?:can't|cannot|couldn't|could\s+not))\s+find\b/i,
 ];
 
 /** True when the reply says the Store policy does not cover, specify or mention something. */
 export function claimsPolicyGap(reply: string): boolean {
   const sentences = reply.replace(/[‘’]/g, "'").split(/(?<=[.!?])\s+/);
-  return sentences.some((s) => POLICY_SUBJECT.test(s) && GAP_PATTERNS.some((p) => p.test(s)));
+  return sentences.some(
+    (s) => GAP_PATTERNS_ANYWHERE.some((p) => p.test(s)) || (POLICY_SUBJECT.test(s) && GAP_PATTERNS_NEEDING_SUBJECT.some((p) => p.test(s))),
+  );
 }
 
 /** Ids of the Policy sections the Draft actually read: the tool returned a section, not an error. */
@@ -93,18 +92,14 @@ export function applyDraftChecks(input: DraftChecksInput): DraftChecksResult {
       if (!called.has(fulfilled ? "getTrackingHistory" : "getOrderDetails")) hit("approval", "ungrounded_reply");
     }
 
-    const unbacked = findUnbackedCommitments(input.reply.reply, {
-      toolOutput: input.toolResults.map((r) => JSON.stringify(r.output)).join(" "),
-      plannedKinds: input.actions.map((a) => a.kind),
-      payloads: input.actions.map((a) => JSON.stringify(a.payload ?? null)).join(" "),
-      citedPolicyAnswer,
-    });
+    const unbacked = findUnbackedCommitments(
+      input.reply.reply,
+      commitmentBacking(input.toolResults.map((r) => r.output), input.actions, citedPolicyAnswer),
+    );
     if (unbacked.length > 0) hit("approval", "unbacked_commitment");
   }
 
-  const floors = floorCodes(input.floors);
-  if (floors.length > 0) hit("approval", floors[0]!);
-  for (const code of floors) if (!codes.includes(code)) codes.push(code);
+  for (const code of floorCodes(input.floors)) hit("approval", code);
 
   return { route, reasonCodes: codes };
 }

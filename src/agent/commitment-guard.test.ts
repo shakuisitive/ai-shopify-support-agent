@@ -43,6 +43,28 @@ const rows: Row[] = [
   { name: "a promised number of days", reply: "You will have it within 3 days.", expected: ["date"] },
   { name: "a curly apostrophe", reply: "We’ve refunded your order.", expected: ["refund"] },
 
+  { name: "gone ahead and refunded", reply: "I have gone ahead and refunded your order.", expected: ["refund"] },
+  { name: "we'll reimburse", reply: "We'll reimburse you for the mug.", expected: ["refund"] },
+  { name: "an amount written with a currency code first", reply: "That comes to USD 12.50.", expected: ["money"] },
+  {
+    name: "an amount that only matches a digit of a returned date or time",
+    reply: "Your order total was $30.00.",
+    backing: backing({ toolOutput: ORDER_OUTPUT }),
+    expected: ["money"],
+  },
+  {
+    name: "a span of days that only matches a digit of a returned date",
+    reply: "You will have it within 10 days.",
+    backing: backing({ toolOutput: ORDER_OUTPUT }),
+    expected: ["date"],
+  },
+  {
+    name: "an unconditional promise on a cited policy answer is still a commitment",
+    reply: "You can return unused items, and we will refund your order.",
+    backing: backing({ citedPolicyAnswer: true }),
+    expected: ["refund"],
+  },
+
   // The same words are fine when a tool or a planned Action backs them.
   {
     name: "a delivery date a tool returned",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applyDraftChecks, claimsPolicyGap, type DraftChecksInput, type DraftToolResult } from "./draft-checks";
-import { REASON_CODES, ROUTES, type ReasonCode, type Route } from "./result";
+import { applyDraftChecks, claimsPolicyGap, type DraftChecksInput } from "./draft-checks";
+import { REASON_CODES, ROUTES, type DraftToolResult, type ReasonCode, type Route } from "./result";
 
 const NO_FLOORS = { historyTruncated: false, hasAttachment: false, bodyTruncated: false };
 
@@ -82,7 +82,7 @@ const rows: Row[] = [
     expected: { route: "auto", reasonCodes: [] },
   },
   {
-    name: "the first live run: a 30-day question answered 'the policy doesn't specify' drops to Approval as no_policy_match",
+    name: "a 30-day returns question answered 'the policy doesn't specify' drops to Approval as no_policy_match",
     input: input({
       answers: ["policy_question"],
       snapshot: null,
@@ -222,6 +222,8 @@ describe("claimsPolicyGap", () => {
     ["no information", "There is no information about that in our policy."],
     ["no mention", "The policy makes no mention of exchanges."],
     ["unable to find", "I was unable to find anything about that in our policy."],
+    ["no mention, without naming the policy", "There is no mention of a time limit."],
+    ["can't find, without naming the policy", "I can't find a time limit for that."],
     ["curly apostrophe", "The policy doesn’t say anything about that."],
   ])("flags %s", (_name, reply) => {
     expect(claimsPolicyGap(reply)).toBe(true);

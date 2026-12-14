@@ -66,6 +66,13 @@ export interface DraftResult {
   rationale: string;
 }
 
+/** One Draft tool call with what it returned, as the model saw it. */
+export interface DraftToolResult {
+  toolName: string;
+  input: unknown;
+  output: unknown;
+}
+
 export interface DraftToolCall {
   toolName: string;
   input: unknown;

@@ -530,7 +530,7 @@ describe("runAgent: Draft checks tighten a Run", () => {
     expect(result).toMatchObject({ route: "escalate", reasonCodes: ["no_policy_match"], outcome: "completed" });
   });
 
-  it("drops the first live run's 30-day question to Approval when the reply says the policy does not specify it", async () => {
+  it("drops a 30-day returns question to Approval when the reply says the policy does not specify it", async () => {
     const model = mockModel(
       classification({ intents: ["policy_question"], orderNumbers: [] }),
       toolStep("getPolicySection", { id: "returns" }),

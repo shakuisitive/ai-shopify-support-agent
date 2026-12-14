@@ -122,8 +122,15 @@ function escalateCodes(input: RouteInput, intents: readonly Intent[]): ReasonCod
   return unique(codes);
 }
 
+/** The facts that floor a Run at Approval. */
+export interface FloorFacts {
+  historyTruncated: boolean;
+  hasAttachment: boolean;
+  bodyTruncated: boolean;
+}
+
 /** Floors that lift Auto to Approval; an Escalate is already stricter. */
-export function floorCodes(facts: Pick<RouteInput["facts"], "historyTruncated" | "hasAttachment" | "bodyTruncated">): ReasonCode[] {
+export function floorCodes(facts: FloorFacts): ReasonCode[] {
   const codes: ReasonCode[] = [];
   if (facts.historyTruncated) codes.push("history_truncated");
   if (facts.hasAttachment) codes.push("has_attachment");

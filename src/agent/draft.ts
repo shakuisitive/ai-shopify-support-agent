@@ -4,10 +4,9 @@ import { createDraftTools } from "../store/draft-tools";
 import type { StorePolicy } from "../store/policy/loader";
 import type { Snapshot } from "../store/snapshot";
 import type { AgentConfig } from "./config";
-import type { DraftToolResult } from "./draft-checks";
 import { DRAFT_SYSTEM_PROMPT, renderDraftPrompt } from "./prompts";
 import { telemetryOptions } from "./telemetry";
-import type { DraftResult, DraftToolCall, Intent, ModelCallRecord, ReasonCode, Route } from "./result";
+import type { DraftResult, DraftToolCall, DraftToolResult, Intent, ModelCallRecord, ReasonCode, Route } from "./result";
 import type { DraftPlan, PlannedAction } from "./route";
 import type { TicketInput } from "./ticket-input";
 
