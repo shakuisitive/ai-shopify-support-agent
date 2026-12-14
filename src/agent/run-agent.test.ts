@@ -379,6 +379,8 @@ describe("runAgent: read-only case table", () => {
     orders: SharedOrder[];
     cls?: Parameters<typeof classification>[0];
     ticket?: Partial<TicketInput>;
+    /** Policy sections the Draft reads and cites, for a case that answers a policy question. */
+    cites?: string[];
     expected: { route: string; reasonCodes: string[]; snapshotName: string | null };
   }
 
@@ -400,6 +402,7 @@ describe("runAgent: read-only case table", () => {
       name: "order_status with policy_question gives one Auto reply",
       orders: [order(9001)],
       cls: { intents: ["order_status", "policy_question"] },
+      cites: ["returns"],
       expected: { route: "auto", reasonCodes: [], snapshotName: "#9001" },
     },
     { name: "other beside a real Intent is dropped", orders: [order(9001)], cls: { intents: ["other", "order_status"] }, expected: { route: "auto", reasonCodes: [], snapshotName: "#9001" } },
@@ -451,8 +454,10 @@ describe("runAgent: read-only case table", () => {
     },
   ];
 
-  it.each(cases)("$name", async ({ orders, cls, ticket: over, expected }) => {
-    const model = mockModel(classification(cls), draftStep());
+  it.each(cases)("$name", async ({ orders, cls, ticket: over, cites = [], expected }) => {
+    // A reply about a verified order reads it first, so the Draft checks see a grounded reply.
+    const reads = expected.snapshotName === null ? [] : [toolStep("getOrderDetails", {}), toolStep("getTrackingHistory", {})];
+    const model = mockModel(classification(cls), ...reads, ...cites.map((id) => toolStep("getPolicySection", { id })), draftStep({ citedSectionIds: cites }));
     const result = await runAgent(ticket(over), deps(model, { store: createFakeStore({ now: NOW, timeZone: ZONE, extraOrders: orders }) }));
 
     expect(result.route).toBe(expected.route);
@@ -499,5 +504,113 @@ describe("runAgent: determinism with tools and Escalates", () => {
     expect(written).not.toMatch(ISO_DATE);
     expect(written).not.toMatch(UUID);
     expect(written).not.toContain(NOW.toISOString());
+  });
+});
+
+describe("runAgent: Draft checks tighten a Run", () => {
+  const POLICY_WITH_REFUNDS = parsePolicy(
+    [
+      "# Policy",
+      "",
+      "## Returns {#returns}",
+      "You can send an item back if it is unused. The time window is in the Refunds section.",
+      "",
+      "## Refunds {#refunds}",
+      "You can request a refund within 30 days of the day your order was delivered.",
+    ].join("\n"),
+  );
+
+  it("Escalates a policy question whose reply cites no section it fetched, as no_policy_match", async () => {
+    const model = mockModel(
+      classification({ intents: ["policy_question"], orderNumbers: [] }),
+      draftStep({ reply: "Returns are accepted for 30 days.", citedSectionIds: ["returns"] }),
+    );
+    const result = await runAgent(ticket({ messages: [message("What is your returns policy?")] }), deps(model));
+
+    expect(result).toMatchObject({ route: "escalate", reasonCodes: ["no_policy_match"], outcome: "completed" });
+  });
+
+  it("drops the first live run's 30-day question to Approval when the reply says the policy does not specify it", async () => {
+    const model = mockModel(
+      classification({ intents: ["policy_question"], orderNumbers: [] }),
+      toolStep("getPolicySection", { id: "returns" }),
+      draftStep({
+        reply: "Thanks for asking. Unfortunately the policy doesn't specify a 30-day deadline for returns.",
+        citedSectionIds: ["returns"],
+      }),
+    );
+    const result = await runAgent(
+      ticket({ messages: [message("What's your return policy? Can I return something after 30 days?")] }),
+      deps(model, { policy: POLICY_WITH_REFUNDS }),
+    );
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["no_policy_match"] });
+  });
+
+  it("keeps a policy answer that cites the refund window Auto, even though it mentions refunds", async () => {
+    const model = mockModel(
+      classification({ intents: ["policy_question"], orderNumbers: [] }),
+      toolStep("getPolicySection", { id: "returns" }),
+      toolStep("getPolicySection", { id: "refunds" }),
+      draftStep({
+        reply: "You can request a refund within 30 days of the day your order was delivered.",
+        citedSectionIds: ["returns", "refunds"],
+      }),
+    );
+    const result = await runAgent(ticket({ messages: [message("Can I return something after 30 days?")] }), deps(model, { policy: POLICY_WITH_REFUNDS }));
+
+    expect(result).toMatchObject({ route: "auto", reasonCodes: [] });
+  });
+
+  it("drops an order_status reply that never read the tracking to Approval as ungrounded_reply", async () => {
+    const model = mockModel(classification(), draftStep());
+    const result = await runAgent(ticket(), deps(model));
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["ungrounded_reply"] });
+  });
+
+  it("accepts the order details for an unfulfilled order but not the tracking", async () => {
+    const unfulfilled = () =>
+      createFakeStore({ now: NOW, timeZone: ZONE, extraOrders: [order(9001, { fulfillmentStatus: "UNFULFILLED", fulfillments: [] })] });
+
+    const details = await runAgent(
+      ticket(),
+      deps(mockModel(classification(), toolStep("getOrderDetails", {}), draftStep({ reply: "Hi Dana, it is packed soon." })), { store: unfulfilled() }),
+    );
+    expect(details).toMatchObject({ route: "auto", reasonCodes: [] });
+
+    const tracking = await runAgent(
+      ticket(),
+      deps(mockModel(classification(), toolStep("getTrackingHistory", {}), draftStep({ reply: "Hi Dana, it is packed soon." })), { store: unfulfilled() }),
+    );
+    expect(tracking).toMatchObject({ route: "approval", reasonCodes: ["ungrounded_reply"] });
+  });
+
+  it("drops an Auto reply that promises a refund nobody proposed to Approval as unbacked_commitment", async () => {
+    const model = mockModel(classification(), toolStep("getTrackingHistory", {}), draftStep({ reply: "Hi Dana, it is on its way, and we will refund you for the delay." }));
+    const result = await runAgent(ticket(), deps(model));
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["unbacked_commitment"] });
+  });
+
+  it("drops an Auto reply that states an amount no tool returned", async () => {
+    const model = mockModel(classification(), toolStep("getOrderDetails", {}), toolStep("getTrackingHistory", {}), draftStep({ reply: "Hi Dana, your $99.00 order is on its way." }));
+    const result = await runAgent(ticket(), deps(model));
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["unbacked_commitment"] });
+  });
+
+  it("lets a reply state the order total the order details returned", async () => {
+    const model = mockModel(classification(), toolStep("getOrderDetails", {}), toolStep("getTrackingHistory", {}), draftStep({ reply: "Hi Dana, your $24.00 order is on its way." }));
+    const result = await runAgent(ticket(), deps(model));
+
+    expect(result).toMatchObject({ route: "auto", reasonCodes: [] });
+  });
+
+  it("does not run the checks on an Escalate: the Route and codes stay as routed", async () => {
+    const model = mockModel(classification({ flags: ["legal"] }), draftStep({ reply: "We will refund you." }));
+    const result = await runAgent(ticket(), deps(model));
+
+    expect(result).toMatchObject({ route: "escalate", reasonCodes: ["legal_threat"] });
   });
 });

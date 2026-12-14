@@ -123,7 +123,7 @@ function escalateCodes(input: RouteInput, intents: readonly Intent[]): ReasonCod
 }
 
 /** Floors that lift Auto to Approval; an Escalate is already stricter. */
-function floorCodes(facts: RouteInput["facts"]): ReasonCode[] {
+export function floorCodes(facts: Pick<RouteInput["facts"], "historyTruncated" | "hasAttachment" | "bodyTruncated">): ReasonCode[] {
   const codes: ReasonCode[] = [];
   if (facts.historyTruncated) codes.push("history_truncated");
   if (facts.hasAttachment) codes.push("has_attachment");

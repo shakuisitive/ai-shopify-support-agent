@@ -114,6 +114,7 @@ describe("draft", () => {
       kind: "drafted",
       draft: validDraft,
       toolCalls: [],
+      toolResults: [],
       modelCalls: [{ role: "draft", modelId: "test-model", usage: expect.objectContaining({ raw: USAGE.raw }) }],
     });
   });
@@ -133,6 +134,9 @@ describe("draft", () => {
       { toolName: "getPolicySection", input: { id: "shipping" } },
     ]);
     expect(result.draft.citedSectionIds).toEqual(["shipping"]);
+    // Each call comes back with what the tool returned, for the checks that run after the Draft.
+    expect(result.toolResults.map((r) => [r.toolName, r.input])).toEqual([["getTrackingHistory", {}], ["getPolicySection", { id: "shipping" }]]);
+    expect(result.toolResults[1]?.output).toMatchObject({ id: "shipping", title: "Shipping" });
     expect(result.modelCalls.map((c) => c.role)).toEqual(["draft", "draft", "draft"]);
     // The Snapshot's tracking message reached the model as tool output.
     expect(sentText(model)).toContain("Departed hub");

@@ -5,6 +5,7 @@ import type { Store } from "../store/snapshot";
 import { classify } from "./classify";
 import { resolveAgentConfig, type AgentConfigOverrides } from "./config";
 import { draft } from "./draft";
+import { applyDraftChecks } from "./draft-checks";
 import type { AgentResult, ModelCallRecord, ReasonCode } from "./result";
 import { route } from "./route";
 import { capHistory, readTicketFacts, type TicketInput } from "./ticket-input";
@@ -72,9 +73,10 @@ export async function runAgent(ticket: TicketInput, deps: AgentDeps): Promise<Ag
   );
 
   // The facts come from the full TicketInput, so the history cap cannot hide a repeated contact.
+  const facts = { ...readTicketFacts(ticket), historyTruncated: capHistory(ticket.messages, config.historyCap).droppedCount > 0 };
   const routed = route({
     classification,
-    facts: { ...readTicketFacts(ticket), historyTruncated: capHistory(ticket.messages, config.historyCap).droppedCount > 0 },
+    facts,
     otherOpenTickets: ticket.otherOpenTickets,
     verify,
     now: deps.now,
@@ -113,8 +115,27 @@ export async function runAgent(ticket: TicketInput, deps: AgentDeps): Promise<Ag
   switch (drafted.kind) {
     case "skipped":
       return base;
-    case "drafted":
-      return { ...base, draft: drafted.draft, toolCalls: drafted.toolCalls, modelCalls: [...modelCalls, ...drafted.modelCalls] };
+    case "drafted": {
+      // The checks can only keep or tighten the Route.
+      const checked = applyDraftChecks({
+        route: routed.route,
+        reasonCodes: routed.reasonCodes,
+        answers: routed.draft?.kind === "answer" ? routed.draft.answers : [],
+        reply: drafted.draft,
+        toolResults: drafted.toolResults,
+        snapshot,
+        actions: routed.actions,
+        floors: facts,
+      });
+      return {
+        ...base,
+        route: checked.route,
+        reasonCodes: checked.reasonCodes,
+        draft: drafted.draft,
+        toolCalls: drafted.toolCalls,
+        modelCalls: [...modelCalls, ...drafted.modelCalls],
+      };
+    }
     case "failed":
       // The Classify result and the Snapshot stay; the Run goes to a person.
       return {

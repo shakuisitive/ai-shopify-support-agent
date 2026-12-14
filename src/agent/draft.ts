@@ -4,6 +4,7 @@ import { createDraftTools } from "../store/draft-tools";
 import type { StorePolicy } from "../store/policy/loader";
 import type { Snapshot } from "../store/snapshot";
 import type { AgentConfig } from "./config";
+import type { DraftToolResult } from "./draft-checks";
 import { DRAFT_SYSTEM_PROMPT, renderDraftPrompt } from "./prompts";
 import { telemetryOptions } from "./telemetry";
 import type { DraftResult, DraftToolCall, Intent, ModelCallRecord, ReasonCode, Route } from "./result";
@@ -41,7 +42,7 @@ export interface DraftDeps {
 
 export type DraftOutcome =
   | { kind: "skipped" }
-  | { kind: "drafted"; draft: DraftResult; toolCalls: DraftToolCall[]; modelCalls: ModelCallRecord[] }
+  | { kind: "drafted"; draft: DraftResult; toolCalls: DraftToolCall[]; toolResults: DraftToolResult[]; modelCalls: ModelCallRecord[] }
   | { kind: "failed"; reasonCode: Extract<ReasonCode, "draft_failed">; modelCalls: ModelCallRecord[] };
 
 /** One call plus one retry for an unparseable or step-capped Draft; the SDK's own network retries are off. */
@@ -91,7 +92,8 @@ export async function draft(input: DraftInput, deps: DraftDeps): Promise<DraftOu
       const output = result.output;
       if (output.reply.trim() === "") continue;
       const toolCalls = result.steps.flatMap((s) => s.toolCalls.map((c) => ({ toolName: c.toolName, input: c.input })));
-      return { kind: "drafted", draft: output, toolCalls, modelCalls };
+      const toolResults = result.steps.flatMap((s) => s.toolResults.map((r) => ({ toolName: r.toolName, input: r.input, output: r.output })));
+      return { kind: "drafted", draft: output, toolCalls, toolResults, modelCalls };
     } catch (error) {
       if (NoObjectGeneratedError.isInstance(error)) {
         record(error.usage);
