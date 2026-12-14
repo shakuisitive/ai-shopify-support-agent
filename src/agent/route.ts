@@ -30,6 +30,9 @@ export type PlannedAction =
   /** Which lines to refund and how many each; the amounts come from Shopify's preview when the Action is built. */
   | { kind: "refund_order"; orderId: string; lines: RefundLines };
 
+/** Why the Store policy rules a refund out. */
+export type RefundDeclineReason = "outside_window" | "already_refunded" | "not_delivered";
+
 /** The Intents a Draft answers from read-only data. */
 export type ReadOnlyIntent = "order_status" | "policy_question";
 
@@ -52,7 +55,7 @@ export type DraftPlan =
   /** A refund Action is planned: tell the customer the refund is being arranged. */
   | { kind: "confirm_refund"; tools: DraftToolName[] }
   /** The Store policy rules the refund out (outside the window, already refunded, not yet delivered): explain it. */
-  | { kind: "decline_refund"; tools: DraftToolName[] }
+  | { kind: "decline_refund"; reason: RefundDeclineReason; tools: DraftToolName[] }
   /** The refund request names an item that matches no line, or too many of one: ask which item. */
   | { kind: "ask_which_item"; tools: DraftToolName[] }
   /** The order was cancelled and is not fully refunded: say so, and that the team will look at the refund. */
@@ -247,13 +250,13 @@ function deliveryDate(f: SnapshotFulfillment): string | null {
   return times.length === 0 ? null : times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
 }
 
-const amount = (m: { amount: string }): number => Number(m.amount);
+const moneyValue = (m: { amount: string }): number => Number(m.amount);
 
 /** Money, lines or the financial status says nothing is left to refund. */
 const isFullyRefunded = (s: Snapshot): boolean =>
   s.financialStatus === "REFUNDED" ||
   (s.lineItems.length > 0 && s.lineItems.every((l) => l.refundedQuantity >= l.quantity)) ||
-  (amount(s.totals.orderTotal) > 0 && amount(s.totals.totalRefunded) >= amount(s.totals.orderTotal));
+  (moneyValue(s.totals.orderTotal) > 0 && moneyValue(s.totals.totalRefunded) >= moneyValue(s.totals.orderTotal));
 
 /** What a `refund_request` on a verified order comes to. */
 type RefundOutcome =
@@ -261,7 +264,7 @@ type RefundOutcome =
   | { kind: "action"; action: PlannedAction; draft: DraftPlan }
   | { kind: "unmatched_item" }
   | { kind: "order_cancelled" }
-  | { kind: "decline" };
+  | { kind: "decline"; reason: RefundDeclineReason };
 
 /**
  * A cancelled order is only declined (fully refunded) or noted as cancelled. Otherwise a fully refunded
@@ -270,8 +273,8 @@ type RefundOutcome =
  * delivery is inside the window.
  */
 function planRefund(snapshot: Snapshot, input: RouteInput, refundWindowDays: number): RefundOutcome {
-  if (snapshot.cancelledAt !== null) return isFullyRefunded(snapshot) ? { kind: "decline" } : { kind: "order_cancelled" };
-  if (isFullyRefunded(snapshot)) return { kind: "decline" };
+  if (snapshot.cancelledAt !== null) return isFullyRefunded(snapshot) ? { kind: "decline", reason: "already_refunded" } : { kind: "order_cancelled" };
+  if (isFullyRefunded(snapshot)) return { kind: "decline", reason: "already_refunded" };
 
   const match = matchRefundLines(snapshot.lineItems, input.mentionedItems);
   if (match.kind === "unmatched") return { kind: "unmatched_item" };
@@ -282,10 +285,11 @@ function planRefund(snapshot: Snapshot, input: RouteInput, refundWindowDays: num
   }
 
   const shipped = snapshot.fulfillments.filter((f) => f.status === "SUCCESS");
-  if (shipped.length === 0 || !shipped.every(isDelivered)) return { kind: "decline" };
-  const deliveredAts = shipped.map(deliveryDate);
-  if (deliveredAts.some((d) => d === null)) return { kind: "decline" };
-  if (!isInsideRefundWindow(deliveredAts as string[], input.now, input.timeZone, refundWindowDays)) return { kind: "decline" };
+  if (shipped.length === 0 || !shipped.every(isDelivered)) return { kind: "decline", reason: "not_delivered" };
+  // A delivery with no date cannot be placed in the window, so it is treated as not delivered.
+  const deliveredAts = shipped.flatMap((f) => deliveryDate(f) ?? []);
+  if (deliveredAts.length < shipped.length) return { kind: "decline", reason: "not_delivered" };
+  if (!isInsideRefundWindow(deliveredAts, input.now, input.timeZone, refundWindowDays)) return { kind: "decline", reason: "outside_window" };
   return {
     kind: "action",
     action: { kind: "refund_order", orderId: snapshot.orderId, lines: match.lines },
@@ -360,7 +364,7 @@ export function route(input: RouteInput): RouteResult {
           draft = { kind: "cancelled_refund", tools: ALL_TOOLS };
         } else {
           codes.push("policy_decline");
-          draft = { kind: "decline_refund", tools: ALL_TOOLS };
+          draft = { kind: "decline_refund", reason: refund.reason, tools: ALL_TOOLS };
         }
         break;
       }

@@ -3,7 +3,7 @@ import type { AgentConfig } from "./config";
 import type { StorePolicy } from "../store/policy/loader";
 import type { Snapshot } from "../store/snapshot";
 import { INTENTS, MODEL_FLAGS, type Intent, type Route } from "./result";
-import type { DraftPlan, PlannedAction } from "./route";
+import type { DraftPlan, PlannedAction, RefundDeclineReason } from "./route";
 
 /**
  * Prompt text lives here so a change shows in review and in the replay cache. Nothing in a prompt
@@ -82,6 +82,12 @@ function actionWords(action: PlannedAction): string {
   }
 }
 
+const DECLINE_REASON_WORDS: Record<RefundDeclineReason, string> = {
+  outside_window: "the order is outside the refund window",
+  already_refunded: "the order has already been refunded",
+  not_delivered: "the order has not been delivered yet",
+};
+
 function planWords(plan: DraftPlan, actions: readonly PlannedAction[]): string {
   switch (plan.kind) {
     case "answer":
@@ -102,7 +108,7 @@ function planWords(plan: DraftPlan, actions: readonly PlannedAction[]): string {
     case "confirm_refund":
       return "Tell the customer their refund is being arranged once the team has approved it. Say nothing about an amount or a date: nothing in the plan promises any.";
     case "decline_refund":
-      return "Tell the customer kindly that the Store policy does not allow this refund, because the order is outside the refund window, has already been refunded or has not been delivered yet. Read the refunds section and cite it. Offer nothing else, and state no amount or date.";
+      return `Tell the customer kindly that the Store policy does not allow this refund, because ${DECLINE_REASON_WORDS[plan.reason]}. Read the refunds section and cite it. Offer nothing else, and state no amount or date.`;
     case "ask_which_item":
       return "Ask the customer which item of the order they want refunded and how many. Say nothing else about a refund.";
     case "cancelled_refund":

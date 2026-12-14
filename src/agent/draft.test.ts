@@ -354,17 +354,25 @@ describe("draft prompts", () => {
     expect(sentText(already)).toMatch(/already (been )?cancelled/);
   });
 
+  const tools = [...ALL_TOOLS];
   it.each([
-    { kind: "confirm_refund", route: "approval", says: /refund is being arranged/, codes: ["mutating_action"] },
-    { kind: "decline_refund", route: "approval", says: /does not allow this refund/, codes: ["policy_decline"] },
-    { kind: "ask_which_item", route: "approval", says: /which item/, codes: ["unmatched_item"] },
-    { kind: "cancelled_refund", route: "approval", says: /has been cancelled/, codes: ["order_cancelled"] },
-  ] as const)("tells the model what to say for a $kind plan, with no ids, dates or amounts", async ({ kind, route, says, codes }) => {
+    { plan: { kind: "confirm_refund", tools }, says: /refund is being arranged/, codes: ["mutating_action"] },
+    { plan: { kind: "decline_refund", reason: "outside_window", tools }, says: /outside the refund window/, codes: ["policy_decline"] },
+    { plan: { kind: "decline_refund", reason: "already_refunded", tools }, says: /already been refunded/, codes: ["policy_decline"] },
+    { plan: { kind: "decline_refund", reason: "not_delivered", tools }, says: /not been delivered yet/, codes: ["policy_decline"] },
+    { plan: { kind: "ask_which_item", tools }, says: /which item/, codes: ["unmatched_item"] },
+    { plan: { kind: "cancelled_refund", tools }, says: /has been cancelled/, codes: ["order_cancelled"] },
+  ] as const)("tells the model what to say for a $plan.kind plan, with no ids, dates or amounts", async ({ plan, says, codes }) => {
     const model = mockModel(textStep(validDraft));
-    await draft(input({ route, plan: { kind, tools: [...ALL_TOOLS] }, reasonCodes: [...codes] }), deps(model));
+    await draft(input({ route: "approval", plan, reasonCodes: [...codes] }), deps(model));
 
     const sent = sentText(model);
     expect(sent).toMatch(says);
+    if (plan.kind === "decline_refund") {
+      // Only the reason that applies is named.
+      const named = ["outside the refund window", "already been refunded", "not been delivered yet"].filter((r) => sent.includes(r));
+      expect(named).toHaveLength(1);
+    }
     expect(sent).not.toMatch(ISO_DATE);
     expect(sent).not.toMatch(UUID);
   });

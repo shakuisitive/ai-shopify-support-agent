@@ -669,7 +669,7 @@ describe("route: refund_request window and delivery", () => {
     if (inside) {
       expect(out).toMatchObject({ route: "approval", reasonCodes: ["mutating_action"], actions: [refundAction("whole_order")], draft: { kind: "confirm_refund" } });
     } else {
-      expect(out).toMatchObject({ route: "approval", reasonCodes: ["policy_decline"], actions: [], draft: { kind: "decline_refund" } });
+      expect(out).toMatchObject({ route: "approval", reasonCodes: ["policy_decline"], actions: [], draft: { kind: "decline_refund", reason: "outside_window" } });
     }
   });
 
@@ -697,7 +697,7 @@ describe("route: refund_request window and delivery", () => {
       route: "approval",
       reasonCodes: ["policy_decline"],
       actions: [],
-      draft: { kind: "decline_refund" },
+      draft: { kind: "decline_refund", reason: "not_delivered" },
     });
   });
 
@@ -714,7 +714,12 @@ describe("route: refund_request window and delivery", () => {
     },
     { name: "the refunded total equal to the order total", over: { totals: { orderTotal: { amount: "24.0", currencyCode: "USD" }, totalRefunded: { amount: "24.0", currencyCode: "USD" } } } },
   ])("declines a refund of an already fully refunded order as policy_decline: $name", ({ over }) => {
-    expect(refundRoute(deliveredOrder(3, over))).toMatchObject({ route: "approval", reasonCodes: ["policy_decline"], actions: [], draft: { kind: "decline_refund" } });
+    expect(refundRoute(deliveredOrder(3, over))).toMatchObject({
+      route: "approval",
+      reasonCodes: ["policy_decline"],
+      actions: [],
+      draft: { kind: "decline_refund", reason: "already_refunded" },
+    });
   });
 
   it("does not treat a partly refunded order as fully refunded", () => {
@@ -830,7 +835,7 @@ describe("route: refund_request on a cancelled order", () => {
       route: "approval",
       reasonCodes: ["policy_decline"],
       actions: [],
-      draft: { kind: "decline_refund" },
+      draft: { kind: "decline_refund", reason: "already_refunded" },
     });
   });
 
