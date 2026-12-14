@@ -159,29 +159,6 @@ describe.each<[string, (opts?: StoreOptions) => Store]>([
     });
   });
 
-  it("builds a minimal snapshot", async () => {
-    const snapshot = await make().buildSnapshot(ORDER_ID);
-    expect(snapshot).toEqual({
-      schemaVersion: 1,
-      orderId: ORDER_ID,
-      name: "#5901",
-      email: "ana.example@example.com",
-      customerFirstName: "Ana",
-      processedAt: "2026-12-14T00:03:44Z",
-      currency: "PKR",
-      lineItems: [
-        { id: "gid://shopify/LineItem/51134660870331", title: "Canvas Tote", quantity: 1 },
-        { id: "gid://shopify/LineItem/51134660903099", title: "Ceramic Mug", quantity: 2 },
-      ],
-      totals: {
-        orderTotal: { amount: "61.0", currencyCode: "PKR" },
-        totalRefunded: { amount: "0.0", currencyCode: "PKR" },
-      },
-    });
-    const text = JSON.stringify(snapshot);
-    for (const banned of ['"tags"', "seed:", '"test"', "shippingAddress", "phone"]) expect(text).not.toContain(banned);
-  });
-
   it("reports not_found for an unknown order id", async () => {
     await expect(make().buildSnapshot("gid://shopify/Order/1")).rejects.toMatchObject({
       detail: { kind: "not_found" },

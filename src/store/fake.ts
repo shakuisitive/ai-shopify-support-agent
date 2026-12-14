@@ -49,11 +49,29 @@ export function createFakeStore(opts: FakeStoreOptions): Store {
         customerFirstName: o.customerFirstName,
         processedAt: processedAt(o),
         currency: o.currency,
-        lineItems: o.lineItems.map((l) => ({ ...l })),
+        fulfillmentStatus: o.fulfillmentStatus ?? "UNFULFILLED",
+        financialStatus: o.financialStatus === undefined ? "PAID" : o.financialStatus,
+        returnStatus: o.returnStatus ?? "NO_RETURN",
+        cancelledAt: o.cancelledAt ?? null,
+        cancelReason: o.cancelReason ?? null,
+        lineItems: o.lineItems.map((l) => {
+          const fulfilled = l.fulfilledQuantity ?? 0;
+          return {
+            id: l.id,
+            title: l.title,
+            quantity: l.quantity,
+            fulfilledQuantity: fulfilled,
+            refundedQuantity: l.refundedQuantity ?? 0,
+            unfulfilledQuantity: l.unfulfilledQuantity ?? l.quantity - fulfilled,
+          };
+        }),
         totals: {
           orderTotal: { amount: o.total, currencyCode: o.currency },
           totalRefunded: { amount: o.totalRefunded, currencyCode: o.currency },
         },
+        refunds: (o.refunds ?? []).map((r) => structuredClone(r)),
+        shippingAddress: o.shippingAddress ? { ...o.shippingAddress } : null,
+        fulfillments: (o.fulfillments ?? []).map((f) => structuredClone(f)),
       });
     },
   };

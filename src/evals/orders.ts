@@ -2,6 +2,8 @@
  * Shared orders definition. PLACEHOLDER: the Evals and backtest module fills
  * this in. Same import path, one copy only.
  */
+import type { SnapshotAddress, SnapshotFulfillment, SnapshotRefund } from "../store/snapshot";
+
 export interface SharedOrder {
   id: string;
   name: string;
@@ -10,9 +12,26 @@ export interface SharedOrder {
   /** Age at the fake store's fixed `now`. */
   processedDaysAgo: number;
   currency: string;
-  lineItems: { id: string; title: string; quantity: number }[];
+  /** Fulfilled, refunded and unfulfilled counts default to none, none and the whole quantity. */
+  lineItems: {
+    id: string;
+    title: string;
+    quantity: number;
+    fulfilledQuantity?: number;
+    refundedQuantity?: number;
+    unfulfilledQuantity?: number;
+  }[];
   total: string;
   totalRefunded: string;
+  /** Statuses use Shopify's values. Defaults: UNFULFILLED, PAID, NO_RETURN. */
+  fulfillmentStatus?: string;
+  financialStatus?: string | null;
+  returnStatus?: string;
+  cancelledAt?: string | null;
+  cancelReason?: string | null;
+  refunds?: SnapshotRefund[];
+  shippingAddress?: SnapshotAddress | null;
+  fulfillments?: SnapshotFulfillment[];
 }
 
 export const sharedOrders: SharedOrder[] = [

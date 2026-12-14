@@ -1,0 +1,95 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "order": {
+        "id": "gid://shopify/Order/19092574994619",
+        "name": "#5902",
+        "email": "ana.example@example.com",
+        "processedAt": "2026-12-14T00:04:21Z",
+        "currencyCode": "PKR",
+        "displayFulfillmentStatus": "FULFILLMENT_NOT_REQUIRED",
+        "displayFinancialStatus": "REFUNDED",
+        "returnStatus": "NO_RETURN",
+        "cancelledAt": "2026-12-14T00:04:23Z",
+        "cancelReason": "CUSTOMER",
+        "test": true,
+        "tags": [
+          "seed:spike-b"
+        ],
+        "customer": {
+          "firstName": "Ana"
+        },
+        "lineItems": {
+          "nodes": [
+            {
+              "id": "gid://shopify/LineItem/51134664245435",
+              "title": "Canvas Tote",
+              "quantity": 1,
+              "unfulfilledQuantity": 1,
+              "refundableQuantity": 0,
+              "nonFulfillableQuantity": 1
+            },
+            {
+              "id": "gid://shopify/LineItem/51134664278203",
+              "title": "Ceramic Mug",
+              "quantity": 2,
+              "unfulfilledQuantity": 2,
+              "refundableQuantity": 0,
+              "nonFulfillableQuantity": 2
+            }
+          ]
+        },
+        "totalPriceSet": {
+          "shopMoney": {
+            "amount": "61.0",
+            "currencyCode": "PKR"
+          }
+        },
+        "totalRefundedSet": {
+          "shopMoney": {
+            "amount": "61.0",
+            "currencyCode": "PKR"
+          }
+        },
+        "refunds": [
+          {
+            "id": "gid://shopify/Refund/1121274200251",
+            "createdAt": "2026-12-14T00:04:22Z",
+            "note": "Order canceled",
+            "totalRefundedSet": {
+              "shopMoney": {
+                "amount": "61.0",
+                "currencyCode": "PKR"
+              }
+            }
+          }
+        ],
+        "shippingAddress": {
+          "firstName": "Ana",
+          "lastName": "Example",
+          "address1": "1 Example Street",
+          "address2": null,
+          "city": "Springfield",
+          "province": null,
+          "provinceCode": null,
+          "zip": "00000",
+          "country": "Exampleland",
+          "countryCodeV2": "PK"
+        },
+        "fulfillments": []
+      }
+    },
+    "extensions": {
+      "cost": {
+        "requestedQueryCost": 20,
+        "actualQueryCost": 8,
+        "throttleStatus": {
+          "maximumAvailable": 2000,
+          "currentlyAvailable": 1992,
+          "restoreRate": 100
+        }
+      }
+    }
+  }
+}

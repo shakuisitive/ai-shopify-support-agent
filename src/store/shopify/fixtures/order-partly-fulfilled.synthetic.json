@@ -1,0 +1,140 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "order": {
+        "id": "gid://shopify/Order/19092573199999",
+        "name": "#5905",
+        "email": "ana.example@example.com",
+        "processedAt": "2026-12-14T00:03:44Z",
+        "currencyCode": "PKR",
+        "displayFulfillmentStatus": "PARTIALLY_FULFILLED",
+        "displayFinancialStatus": "PAID",
+        "returnStatus": "NO_RETURN",
+        "cancelledAt": null,
+        "cancelReason": null,
+        "test": true,
+        "tags": [
+          "seed:spike-a"
+        ],
+        "customer": {
+          "firstName": "Ana"
+        },
+        "lineItems": {
+          "nodes": [
+            {
+              "id": "gid://shopify/LineItem/51134660870331",
+              "title": "Canvas Tote",
+              "quantity": 1,
+              "unfulfilledQuantity": 0,
+              "refundableQuantity": 1,
+              "nonFulfillableQuantity": 0
+            },
+            {
+              "id": "gid://shopify/LineItem/51134660903099",
+              "title": "Ceramic Mug",
+              "quantity": 2,
+              "unfulfilledQuantity": 1,
+              "refundableQuantity": 2,
+              "nonFulfillableQuantity": 0
+            }
+          ]
+        },
+        "totalPriceSet": {
+          "shopMoney": {
+            "amount": "61.0",
+            "currencyCode": "PKR"
+          }
+        },
+        "totalRefundedSet": {
+          "shopMoney": {
+            "amount": "0.0",
+            "currencyCode": "PKR"
+          }
+        },
+        "refunds": [],
+        "shippingAddress": {
+          "firstName": "Ana",
+          "lastName": "Example",
+          "address1": "22 New Road",
+          "address2": null,
+          "city": "Springfield",
+          "province": null,
+          "provinceCode": null,
+          "zip": "00001",
+          "country": "Exampleland",
+          "countryCodeV2": "PK"
+        },
+        "fulfillments": [
+          {
+            "id": "gid://shopify/Fulfillment/7439494709435",
+            "status": "SUCCESS",
+            "displayStatus": "OUT_FOR_DELIVERY",
+            "estimatedDeliveryAt": null,
+            "deliveredAt": null,
+            "trackingInfo": [
+              {
+                "company": "Parcelway",
+                "number": "PW0000000001",
+                "url": "https://parcelway.example/track/PW0000000001"
+              }
+            ],
+            "events": {
+              "nodes": [
+                {
+                  "status": "IN_TRANSIT",
+                  "happenedAt": "2026-12-08T09:00:00Z",
+                  "message": "Departed origin hub"
+                },
+                {
+                  "status": "OUT_FOR_DELIVERY",
+                  "happenedAt": "2026-12-11T07:30:00Z",
+                  "message": "Out for delivery"
+                }
+              ]
+            }
+          },
+          {
+            "id": "gid://shopify/Fulfillment/7439494799999",
+            "status": "SUCCESS",
+            "displayStatus": "DELIVERED",
+            "estimatedDeliveryAt": "2026-12-12T12:00:00Z",
+            "deliveredAt": "2026-12-12T10:15:00Z",
+            "trackingInfo": [
+              {
+                "company": "Parcelway",
+                "number": "PW0000000002",
+                "url": "https://parcelway.example/track/PW0000000002"
+              }
+            ],
+            "events": {
+              "nodes": [
+                {
+                  "status": "IN_TRANSIT",
+                  "happenedAt": "2026-12-09T09:00:00Z",
+                  "message": "Departed origin hub"
+                },
+                {
+                  "status": "DELIVERED",
+                  "happenedAt": "2026-12-12T10:15:00Z",
+                  "message": "Delivered to front door"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "extensions": {
+      "cost": {
+        "requestedQueryCost": 20,
+        "actualQueryCost": 12,
+        "throttleStatus": {
+          "maximumAvailable": 2000,
+          "currentlyAvailable": 1988,
+          "restoreRate": 100
+        }
+      }
+    }
+  }
+}

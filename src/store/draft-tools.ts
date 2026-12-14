@@ -1,23 +1,68 @@
 import { tool } from "ai";
 import { z } from "zod";
 import type { Snapshot } from "./snapshot";
+import { formatInZone } from "./time";
+
+export interface DraftToolsOptions {
+  /** IANA zone every date-time is rendered in. */
+  timeZone: string;
+}
 
 /**
  * Read-only Draft tools bound to one verified order. They read the Snapshot
- * passed in and make no Shopify call. Without a Snapshot nothing is registered.
+ * passed in and make no Shopify call. Outputs are explicit allow-lists, never
+ * spreads of the Snapshot: no address, tags, test flag or volatile values.
+ * Without a Snapshot nothing is registered.
  */
-export function createDraftTools(snapshot: Snapshot | null) {
+export function createDraftTools(snapshot: Snapshot | null, opts: DraftToolsOptions) {
   if (!snapshot) return {};
+  const when = (iso: string | null) => (iso === null ? null : formatInZone(iso, opts.timeZone));
+
   return {
     getOrderDetails: tool({
-      description: "Read the verified order: number, items and quantities, customer first name, totals.",
+      description:
+        "Read the verified order: number, status, items with fulfilled and refunded quantities, totals, refunds, delivered date.",
+      inputSchema: z.object({}),
+      execute: async () => {
+        const delivered = snapshot.fulfillments
+          .map((f) => f.deliveredAt)
+          .filter((d): d is string => d !== null)
+          .sort((a, b) => Date.parse(a) - Date.parse(b))
+          .at(-1);
+        return {
+          orderNumber: snapshot.name,
+          customerFirstName: snapshot.customerFirstName,
+          fulfillmentStatus: snapshot.fulfillmentStatus,
+          financialStatus: snapshot.financialStatus,
+          cancelledAt: when(snapshot.cancelledAt),
+          deliveredAt: when(delivered ?? null),
+          lineItems: snapshot.lineItems.map((l) => ({
+            title: l.title,
+            quantity: l.quantity,
+            fulfilledQuantity: l.fulfilledQuantity,
+            refundedQuantity: l.refundedQuantity,
+            unfulfilledQuantity: l.unfulfilledQuantity,
+          })),
+          orderTotal: snapshot.totals.orderTotal,
+          totalRefunded: snapshot.totals.totalRefunded,
+          refunds: snapshot.refunds.map((r) => ({ createdAt: formatInZone(r.createdAt, opts.timeZone), amount: r.amount })),
+        };
+      },
+    }),
+    getTrackingHistory: tool({
+      description: "Read every fulfillment's tracking events, carrier, tracking URL and estimated delivery.",
       inputSchema: z.object({}),
       execute: async () => ({
-        orderNumber: snapshot.name,
-        customerFirstName: snapshot.customerFirstName,
-        lineItems: snapshot.lineItems.map((l) => ({ title: l.title, quantity: l.quantity })),
-        orderTotal: snapshot.totals.orderTotal,
-        totalRefunded: snapshot.totals.totalRefunded,
+        fulfillments: snapshot.fulfillments.map((f) => ({
+          carrier: f.carrier,
+          trackingUrl: f.trackingUrl,
+          estimatedDelivery: when(f.estimatedDeliveryAt),
+          events: f.events.map((e) => ({
+            status: e.status,
+            dateTime: formatInZone(e.happenedAt, opts.timeZone),
+            message: e.message,
+          })),
+        })),
       }),
     }),
   };

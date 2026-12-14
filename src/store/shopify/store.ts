@@ -31,12 +31,43 @@ interface OrderNode {
   processedAt: string;
 }
 
+type Money = { amount: string; currencyCode: string };
+
 interface SnapshotNode extends OrderNode {
   currencyCode: string;
+  displayFulfillmentStatus: string;
+  displayFinancialStatus: string | null;
+  returnStatus: string;
+  cancelledAt: string | null;
+  cancelReason: string | null;
   customer: { firstName: string | null } | null;
-  lineItems: { nodes: { id: string; title: string; quantity: number }[] };
-  totalPriceSet: { shopMoney: { amount: string; currencyCode: string } };
-  totalRefundedSet: { shopMoney: { amount: string; currencyCode: string } };
+  lineItems: {
+    nodes: { id: string; title: string; quantity: number; unfulfilledQuantity: number; refundableQuantity: number }[];
+  };
+  totalPriceSet: { shopMoney: Money };
+  totalRefundedSet: { shopMoney: Money };
+  refunds: { id: string; createdAt: string; note: string | null; totalRefundedSet: { shopMoney: Money } }[];
+  shippingAddress: {
+    firstName: string | null;
+    lastName: string | null;
+    address1: string | null;
+    address2: string | null;
+    city: string | null;
+    province: string | null;
+    provinceCode: string | null;
+    zip: string | null;
+    country: string | null;
+    countryCodeV2: string | null;
+  } | null;
+  fulfillments: {
+    id: string;
+    status: string;
+    displayStatus: string | null;
+    estimatedDeliveryAt: string | null;
+    deliveredAt: string | null;
+    trackingInfo: { company: string | null; number: string | null; url: string | null }[];
+    events: { nodes: { status: string; happenedAt: string; message: string | null }[] };
+  }[];
 }
 
 export interface ShopifyStoreOptions {
@@ -84,8 +115,51 @@ export function createShopifyStore(client: ShopifyClient, opts: ShopifyStoreOpti
         customerFirstName: o.customer?.firstName ?? null,
         processedAt: o.processedAt,
         currency: o.currencyCode,
-        lineItems: o.lineItems.nodes.map((l) => ({ id: l.id, title: l.title, quantity: l.quantity })),
+        fulfillmentStatus: o.displayFulfillmentStatus,
+        financialStatus: o.displayFinancialStatus,
+        returnStatus: o.returnStatus,
+        cancelledAt: o.cancelledAt,
+        cancelReason: o.cancelReason,
+        lineItems: o.lineItems.nodes.map((l) => ({
+          id: l.id,
+          title: l.title,
+          quantity: l.quantity,
+          fulfilledQuantity: Math.max(0, l.quantity - l.unfulfilledQuantity),
+          refundedQuantity: l.quantity - l.refundableQuantity,
+          unfulfilledQuantity: l.unfulfilledQuantity,
+        })),
         totals: { orderTotal: o.totalPriceSet.shopMoney, totalRefunded: o.totalRefundedSet.shopMoney },
+        refunds: o.refunds.map((r) => ({
+          id: r.id,
+          createdAt: r.createdAt,
+          amount: r.totalRefundedSet.shopMoney,
+          note: r.note,
+        })),
+        shippingAddress: o.shippingAddress
+          ? {
+              firstName: o.shippingAddress.firstName,
+              lastName: o.shippingAddress.lastName,
+              address1: o.shippingAddress.address1,
+              address2: o.shippingAddress.address2,
+              city: o.shippingAddress.city,
+              province: o.shippingAddress.province,
+              provinceCode: o.shippingAddress.provinceCode,
+              zip: o.shippingAddress.zip,
+              country: o.shippingAddress.country,
+              countryCode: o.shippingAddress.countryCodeV2,
+            }
+          : null,
+        fulfillments: o.fulfillments.map((f) => ({
+          id: f.id,
+          status: f.status,
+          displayStatus: f.displayStatus,
+          carrier: f.trackingInfo[0]?.company ?? null,
+          trackingNumber: f.trackingInfo[0]?.number ?? null,
+          trackingUrl: f.trackingInfo[0]?.url ?? null,
+          estimatedDeliveryAt: f.estimatedDeliveryAt,
+          deliveredAt: f.deliveredAt,
+          events: f.events.nodes.map((e) => ({ status: e.status, happenedAt: e.happenedAt, message: e.message })),
+        })),
       });
     },
   };

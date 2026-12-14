@@ -1,11 +1,44 @@
 import { z } from "zod";
 
 const money = z.object({ amount: z.string(), currencyCode: z.string() });
+const nullableString = z.string().nullable();
+
+const address = z.strictObject({
+  firstName: nullableString,
+  lastName: nullableString,
+  address1: nullableString,
+  address2: nullableString,
+  city: nullableString,
+  province: nullableString,
+  provinceCode: nullableString,
+  zip: nullableString,
+  country: nullableString,
+  countryCode: nullableString,
+});
+
+const fulfillmentEvent = z.strictObject({
+  status: z.string(),
+  happenedAt: z.string(),
+  message: nullableString,
+});
+
+const fulfillment = z.strictObject({
+  id: z.string(),
+  status: z.string(),
+  displayStatus: nullableString,
+  carrier: nullableString,
+  trackingNumber: nullableString,
+  trackingUrl: nullableString,
+  estimatedDeliveryAt: nullableString,
+  deliveredAt: nullableString,
+  events: z.array(fulfillmentEvent),
+});
 
 /**
- * Minimal record of the order facts a Run uses. Money stays as decimal strings.
- * Never holds tags, the test flag, phone numbers, payment details or the
- * billing address.
+ * Record of the order facts a Run routes on and the approval card shows.
+ * Statuses are stored as Shopify returns them. Money stays as decimal strings.
+ * Never holds tags, the test flag, phone numbers, payment details, the billing
+ * address, other orders or the read time.
  */
 export const snapshotSchema = z.strictObject({
   schemaVersion: z.literal(1),
@@ -15,11 +48,31 @@ export const snapshotSchema = z.strictObject({
   customerFirstName: z.string().nullable(),
   processedAt: z.string(),
   currency: z.string(),
-  lineItems: z.array(z.strictObject({ id: z.string(), title: z.string(), quantity: z.number().int() })),
+  fulfillmentStatus: z.string(),
+  financialStatus: nullableString,
+  returnStatus: z.string(),
+  cancelledAt: nullableString,
+  cancelReason: nullableString,
+  lineItems: z.array(
+    z.strictObject({
+      id: z.string(),
+      title: z.string(),
+      quantity: z.number().int(),
+      fulfilledQuantity: z.number().int(),
+      refundedQuantity: z.number().int(),
+      unfulfilledQuantity: z.number().int(),
+    }),
+  ),
   totals: z.strictObject({ orderTotal: money, totalRefunded: money }),
+  refunds: z.array(z.strictObject({ id: z.string(), createdAt: z.string(), amount: money, note: nullableString })),
+  shippingAddress: address.nullable(),
+  fulfillments: z.array(fulfillment),
 });
 
 export type Snapshot = z.infer<typeof snapshotSchema>;
+export type SnapshotAddress = z.infer<typeof address>;
+export type SnapshotFulfillment = z.infer<typeof fulfillment>;
+export type SnapshotRefund = Snapshot["refunds"][number];
 
 export interface OrderRef {
   id: string;
