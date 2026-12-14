@@ -13,3 +13,5 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+      - run: npm run build:worker
+      - run: npm run build:web
