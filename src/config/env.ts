@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+/** Store timezone used when `STORE_TIMEZONE` is unset. The fake store defaults to the same. */
+export const DEFAULT_STORE_TIMEZONE = "America/New_York";
+
 function isTimeZone(value: string): boolean {
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: value });
@@ -23,9 +26,7 @@ const envSchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}$/)
     .default("2026-10"),
-  STORE_TIMEZONE: nonEmpty.refine(isTimeZone, "must be an IANA time zone").default(
-    "America/New_York",
-  ),
+  STORE_TIMEZONE: nonEmpty.refine(isTimeZone, "must be an IANA time zone").default(DEFAULT_STORE_TIMEZONE),
   SEED_ALLOWED_STORE: nonEmpty.optional(),
 });
 

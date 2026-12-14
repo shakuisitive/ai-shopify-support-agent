@@ -7,6 +7,8 @@ import { createShopifyStore } from "./shopify/store";
 import { states, type State } from "./testing/snapshot-states";
 
 const DAY = 86_400_000;
+/** Days between each state's processedAt and the fake's `now`. */
+const AGE_DAYS = 3;
 
 /** Whole UTC days before `now` and the UTC time of day, which the fake reads back in UTC. */
 function offsetOf(iso: string, now: Date): DayOffset {
@@ -22,7 +24,7 @@ function orderFor(s: Snapshot, now: Date): SharedOrder {
     name: s.name,
     email: s.email ?? "",
     customerFirstName: s.customerFirstName ?? "",
-    processedDaysAgo: 3,
+    processedDaysAgo: AGE_DAYS,
     currency: s.currency,
     lineItems: s.lineItems,
     total: s.totals.orderTotal.amount,
@@ -45,7 +47,7 @@ function orderFor(s: Snapshot, now: Date): SharedOrder {
 
 function fakeFor(state: State): Store {
   // Fixed so each order's age is a whole number of days.
-  const now = new Date(Date.parse(state.expected.processedAt) + 3 * DAY);
+  const now = new Date(Date.parse(state.expected.processedAt) + AGE_DAYS * DAY);
   return createFakeStore({ now, timeZone: "UTC", extraOrders: [orderFor(state.expected, now)] });
 }
 

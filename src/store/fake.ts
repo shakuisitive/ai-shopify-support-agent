@@ -1,4 +1,5 @@
-import { sharedOrders, type DayOffset, type SharedOrder } from "../evals/orders";
+import { sharedOrders, type DayOffset, type SharedOrder, type SharedRefund } from "../evals/orders";
+import { DEFAULT_STORE_TIMEZONE } from "../config/env";
 import { instantDaysAgo } from "./fake-dates";
 import { StoreError } from "./errors";
 import { selectEmailMatches } from "./email-match";
@@ -21,8 +22,9 @@ export interface FakeStoreOptions {
 
 export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
   const orders = [...sharedOrders, ...(opts.extraOrders ?? [])].map((o) => structuredClone(o));
-  const timeZone = opts.timeZone ?? "America/New_York";
+  const timeZone = opts.timeZone ?? DEFAULT_STORE_TIMEZONE;
   const at = (offset: DayOffset) => instantDaysAgo(opts.now, timeZone, offset);
+  const refundOf = ({ at: when, ...r }: SharedRefund) => ({ ...r, createdAt: at(when) });
   const processedAt = (o: SharedOrder) => at({ daysAgo: o.processedDaysAgo, time: o.processedTime });
   const guard = (op: keyof Store | keyof StoreWrites) => {
     if (opts.unreachable?.[op]) throw new StoreError({ kind: "unreachable", message: "injected fault" });
@@ -88,7 +90,7 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
           orderTotal: { amount: o.total, currencyCode: o.currency },
           totalRefunded: { amount: o.totalRefunded, currencyCode: o.currency },
         },
-        refunds: (o.refunds ?? []).map(({ at: when, ...r }) => ({ ...r, createdAt: at(when) })),
+        refunds: (o.refunds ?? []).map(refundOf),
         shippingAddress: o.shippingAddress ? { ...o.shippingAddress } : null,
         fulfillments: (o.fulfillments ?? []).map(({ created, delivered, events, ...f }) => ({
           ...f,
@@ -167,7 +169,7 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
       guard("findRefundsByNote");
       const o = orders.find((x) => x.id === orderId);
       if (!o) throw new StoreError({ kind: "not_found", what: "order" });
-      return (o.refunds ?? []).filter((r) => r.note?.includes(actionId)).map(({ at: when, ...r }) => ({ ...r, createdAt: at(when) }));
+      return (o.refunds ?? []).filter((r) => r.note?.includes(actionId)).map(refundOf);
     },
 
     async startCancel(payload) {

@@ -77,6 +77,14 @@ describe("fake store dates are calendar-day offsets in the store timezone", () =
     expect(datesOf(await snapshotOf(allKindsAt(31), now))).toEqual(allAt("2026-03-05T05:30:00Z"));
   });
 
+  it("puts every date kind on the exact calendar day at -1, 0 and +1 day across the November change", async () => {
+    // now = 2026-11-03 00:30 EST. 3 days back is 2026-10-31 00:30 EDT, across the November change.
+    const now = "2026-11-03T05:30:00Z";
+    expect(datesOf(await snapshotOf(allKindsAt(2), now))).toEqual(allAt("2026-11-01T04:30:00Z"));
+    expect(datesOf(await snapshotOf(allKindsAt(3), now))).toEqual(allAt("2026-10-31T04:30:00Z"));
+    expect(datesOf(await snapshotOf(allKindsAt(4), now))).toEqual(allAt("2026-10-30T04:30:00Z"));
+  });
+
   it("lets a date name its own wall-clock time in the store timezone", async () => {
     const order: SharedOrder = { ...allKindsAt(1), refunds: [{ ...allKindsAt(1).refunds![0]!, at: { daysAgo: 1, time: "23:30" } }] };
     // 2026-11-02 23:30 EST is 2026-11-03T04:30Z.
