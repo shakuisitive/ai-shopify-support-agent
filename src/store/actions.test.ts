@@ -26,35 +26,48 @@ describe("send_reply builder", () => {
   });
 });
 
-// What the payload carries for an address with no optional parts: every field
-// Shopify's address input supports is present, the missing ones as null.
-const cleared = { address2: null, provinceCode: null, company: null, phone: null };
+// A new address with no line 2 and no province, and no recipient. The location
+// fields Shopify supports are all sent, the missing ones as null.
+const location = { address1: "22 New Road", city: "Springfield", zip: "00001", countryCode: "PK" };
+const cleared = { address2: null, provinceCode: null };
+const recipientKeys = ["firstName", "lastName", "company", "phone"];
 
 describe("update_shipping_address builder", () => {
   const build = (a: Record<string, unknown> = address) =>
     buildUpdateShippingAddress({ actionId: ACTION_ID, ticketId: TICKET_ID, orderId: ORDER_ID, address: a });
 
   it("sends orderUpdate with only the order id and shippingAddress", () => {
-    expect(build()).toEqual({
+    expect(build(location)).toEqual({
       kind: "update_shipping_address",
       actionId: ACTION_ID,
       ticketId: TICKET_ID,
       orderId: ORDER_ID,
       operation: "orderUpdate",
-      variables: { input: { id: ORDER_ID, shippingAddress: { ...address, ...cleared } } },
+      variables: { input: { id: ORDER_ID, shippingAddress: { ...location, ...cleared } } },
     });
   });
 
-  it("sends every optional field as an explicit null when the new address lacks it", () => {
-    const sent = build().variables.input.shippingAddress;
-    expect(sent).toEqual({ ...address, ...cleared });
+  it("sends line 2 and province code as explicit nulls when the new address lacks them", () => {
+    const sent = build(location).variables.input.shippingAddress;
+    expect(sent).toEqual({ ...location, ...cleared });
     for (const key of Object.keys(cleared)) expect(sent).toHaveProperty(key, null);
   });
 
-  it("treats blank optional values as missing, never as empty strings", () => {
-    const sent = build({ ...address, address2: "  ", provinceCode: "", company: null, phone: undefined }).variables.input
-      .shippingAddress;
-    expect(sent).toEqual({ ...address, ...cleared });
+  it("sends no recipient keys unless the caller provides them", () => {
+    const sent = build(location).variables.input.shippingAddress;
+    for (const key of recipientKeys) expect(sent).not.toHaveProperty(key);
+  });
+
+  it("sends only the recipient fields that are provided, and never null for one", () => {
+    const sent = build({ ...location, firstName: "Sana", lastName: null, phone: "  " }).variables.input.shippingAddress;
+    expect(sent).toEqual({ ...location, ...cleared, firstName: "Sana" });
+    expect(Object.values(sent)).not.toContain(undefined);
+    for (const key of ["lastName", "company", "phone"]) expect(sent).not.toHaveProperty(key);
+  });
+
+  it("treats blank location values as missing, never as empty strings", () => {
+    const sent = build({ ...location, address2: "  ", provinceCode: "" }).variables.input.shippingAddress;
+    expect(sent).toEqual({ ...location, ...cleared });
   });
 
   it("keeps optional line 2, province code, company and phone when given", () => {
@@ -62,12 +75,12 @@ describe("update_shipping_address builder", () => {
     expect(build(full).variables).toEqual({ input: { id: ORDER_ID, shippingAddress: full } });
   });
 
-  it.each(["firstName", "lastName", "address1", "city", "zip", "countryCode"])(
+  it.each(["address1", "city", "zip", "countryCode"])(
     "rejects an address without %s",
     (field) => {
-      const { [field]: _omitted, ...rest } = address as Record<string, string>;
+      const { [field]: _omitted, ...rest } = location as Record<string, string>;
       expect(() => build(rest)).toThrow();
-      expect(() => build({ ...address, [field]: "   " })).toThrow();
+      expect(() => build({ ...location, [field]: "   " })).toThrow();
     },
   );
 

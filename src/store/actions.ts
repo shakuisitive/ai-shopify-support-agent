@@ -46,33 +46,47 @@ export function buildSendReply(input: { actionId: string; ticketId: string; text
 
 const required = z.string().trim().min(1);
 
-// Shopify's orderUpdate merges the address fields it is sent: a missing key keeps
-// the old value, "" stores an empty string, and only null clears (checked live,
-// 2026-12-14). So a field the new address lacks is sent as an explicit null.
-const optional = z
+// Shopify merges the address fields of an orderUpdate, and only null clears a
+// field (checked live, 2026-12-14): a key left out keeps its old value and ""
+// is stored as an empty string. The fields therefore come in two groups.
+//  - Location (line 1 and 2, city, province code, postcode, country): a new
+//    address replaces the old one, so every field is always sent, null for any
+//    the new address lacks. Otherwise "Apt 4" would survive a move to a house.
+//  - Recipient (names, company, phone): the person stays the same, so these are
+//    left out unless the caller gives a value, and are never sent as null. The
+//    courier keeps the customer's contact number.
+const nullWhenBlank = z
   .string()
   .trim()
   .nullish()
   .transform((v) => (v ? v : null));
+const undefinedWhenBlank = z
+  .string()
+  .trim()
+  .nullish()
+  .transform((v) => (v ? v : undefined));
 
-/**
- * A complete shipping address. Line 2, province code, company and phone are
- * optional; each one left out becomes null in the payload.
- */
+const RECIPIENT_FIELDS = ["firstName", "lastName", "company", "phone"] as const;
+
+/** A shipping address. Line 2 and province code are optional, and so is every recipient field. */
 export const shippingAddressInputSchema = z.strictObject({
-  firstName: required,
-  lastName: required,
   address1: required,
-  address2: optional,
+  address2: nullWhenBlank,
   city: required,
-  provinceCode: optional,
+  provinceCode: nullWhenBlank,
   zip: required,
   countryCode: z.string().regex(/^[A-Z]{2}$/),
-  company: optional,
-  phone: optional,
+  firstName: undefinedWhenBlank,
+  lastName: undefinedWhenBlank,
+  company: undefinedWhenBlank,
+  phone: undefinedWhenBlank,
 });
 
-export type ShippingAddressInput = z.output<typeof shippingAddressInputSchema>;
+type ParsedAddress = z.output<typeof shippingAddressInputSchema>;
+
+/** What is sent: the location fields always, a recipient field only when given. */
+export type ShippingAddressInput = Omit<ParsedAddress, (typeof RECIPIENT_FIELDS)[number]> &
+  Partial<Record<(typeof RECIPIENT_FIELDS)[number], string>>;
 
 /**
  * Checks the shape of the address only. Whether the order may still change
@@ -84,7 +98,11 @@ export function buildUpdateShippingAddress(input: {
   orderId: string;
   address: unknown;
 }): ActionPayload<{ input: { id: string; shippingAddress: ShippingAddressInput } }> {
-  const shippingAddress = shippingAddressInputSchema.parse(input.address);
+  const parsed = shippingAddressInputSchema.parse(input.address);
+  const shippingAddress: ShippingAddressInput = { ...parsed };
+  for (const key of RECIPIENT_FIELDS) {
+    if (parsed[key] === undefined) delete shippingAddress[key];
+  }
   return {
     kind: "update_shipping_address",
     actionId: input.actionId,

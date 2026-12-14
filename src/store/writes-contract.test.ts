@@ -8,6 +8,7 @@ import { createShopifyClient } from "./shopify/client";
 import { createShopifyWrites } from "./shopify/writes";
 import orderUnfulfilled from "./shopify/fixtures/order-unfulfilled.json";
 import orderUpdate from "./shopify/fixtures/order-update.json";
+import unsupportedCountry from "./shopify/fixtures/order-update-unsupported-country.json";
 import changeBefore from "./shopify/fixtures/address-change-before.json";
 import changeUpdate from "./shopify/fixtures/address-change-update.json";
 import changeAfter from "./shopify/fixtures/address-change-after.json";
@@ -123,7 +124,7 @@ const movePayload = buildUpdateShippingAddress({
   actionId: ACTION_ID,
   ticketId: TICKET_ID,
   orderId: MOVE_ORDER_ID,
-  address: { firstName: "Ana", lastName: "Example", address1: "5 Garden Road", city: "Lahore", zip: "54001", countryCode: "PK" },
+  address: { address1: "5 Garden Road", city: "Lahore", zip: "54001", countryCode: "PK" },
 });
 
 function fakeMove(): StoreWrites {
@@ -176,13 +177,10 @@ describe.each<[string, () => StoreWrites]>([
   ["in-memory fake", fakeMove],
   ["real Shopify (recorded responses)", recordedMove],
 ])("address change contract: %s", (_label, make) => {
-  it("sends explicit nulls for the fields the new address lacks", () => {
-    expect(movePayload.variables.input.shippingAddress).toMatchObject({
-      address2: null,
-      provinceCode: null,
-      company: null,
-      phone: null,
-    });
+  it("sends nulls for the missing location fields and leaves the recipient out", () => {
+    const sent = movePayload.variables.input.shippingAddress;
+    expect(sent).toMatchObject({ address2: null, provinceCode: null });
+    for (const key of ["firstName", "lastName", "company", "phone"]) expect(sent).not.toHaveProperty(key);
   });
 
   it("update removes line 2 and province", async () => {
@@ -223,6 +221,16 @@ describe("real write implementation", () => {
     );
     await expect(r.writes.updateShippingAddress(payload)).rejects.toMatchObject({
       detail: { kind: "user_error", errors: [{ message: "Invalid", field: ["input", "shippingAddress"] }] },
+    });
+  });
+
+  it("raises user_error for a country the store does not ship to, as Shopify recorded it", async () => {
+    const r = recordedWrites(() => json(unsupportedCountry.body));
+    await expect(r.writes.updateShippingAddress(payload)).rejects.toMatchObject({
+      detail: {
+        kind: "user_error",
+        errors: [{ message: "Country/region not supported", field: ["shippingAddress", "country"] }],
+      },
     });
   });
 
