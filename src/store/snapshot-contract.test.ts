@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SharedOrder } from "../evals/orders";
+import type { DayOffset, SharedOrder } from "../evals/orders";
 import { createFakeStore } from "./fake";
 import { snapshotSchema, type Snapshot, type Store } from "./snapshot";
 import { createShopifyClient } from "./shopify/client";
@@ -8,6 +8,13 @@ import { states, type State } from "./testing/snapshot-states";
 
 const DAY = 86_400_000;
 
+/** Whole UTC days before `now` and the UTC time of day, which the fake reads back in UTC. */
+function offsetOf(iso: string, now: Date): DayOffset {
+  const day = (d: Date) => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  const when = new Date(iso);
+  return { daysAgo: Math.round((day(now) - day(when)) / DAY), time: when.toISOString().slice(11, 19) };
+}
+
 /** A fake-store order that should produce the expected snapshot. */
 function orderFor(s: Snapshot, now: Date): SharedOrder {
   return {
@@ -15,7 +22,7 @@ function orderFor(s: Snapshot, now: Date): SharedOrder {
     name: s.name,
     email: s.email ?? "",
     customerFirstName: s.customerFirstName ?? "",
-    processedDaysAgo: Math.round((now.getTime() - Date.parse(s.processedAt)) / DAY),
+    processedDaysAgo: 3,
     currency: s.currency,
     lineItems: s.lineItems,
     total: s.totals.orderTotal.amount,
@@ -25,16 +32,21 @@ function orderFor(s: Snapshot, now: Date): SharedOrder {
     returnStatus: s.returnStatus,
     cancelledAt: s.cancelledAt,
     cancelReason: s.cancelReason,
-    refunds: s.refunds,
+    refunds: s.refunds.map(({ createdAt, ...r }) => ({ ...r, at: offsetOf(createdAt, now) })),
     shippingAddress: s.shippingAddress,
-    fulfillments: s.fulfillments,
+    fulfillments: s.fulfillments.map(({ createdAt, deliveredAt, events, ...f }) => ({
+      ...f,
+      created: offsetOf(createdAt, now),
+      delivered: deliveredAt === null ? null : offsetOf(deliveredAt, now),
+      events: events.map(({ happenedAt, ...e }) => ({ ...e, at: offsetOf(happenedAt, now) })),
+    })),
   };
 }
 
 function fakeFor(state: State): Store {
   // Fixed so each order's age is a whole number of days.
   const now = new Date(Date.parse(state.expected.processedAt) + 3 * DAY);
-  return createFakeStore({ now, extraOrders: [orderFor(state.expected, now)] });
+  return createFakeStore({ now, timeZone: "UTC", extraOrders: [orderFor(state.expected, now)] });
 }
 
 function recordedFor(state: State, seenQueries: string[] = []): Store {
@@ -81,7 +93,7 @@ const fieldsTheMapperReads = [
   "totalPriceSet", "totalRefundedSet", "shopMoney", "amount", "currencyCode",
   "refunds", "createdAt", "note",
   "shippingAddress", "lastName", "address1", "address2", "city", "province", "provinceCode", "zip", "country", "countryCodeV2",
-  "fulfillments", "status", "displayStatus", "estimatedDeliveryAt", "deliveredAt",
+  "fulfillments", "createdAt", "status", "displayStatus", "estimatedDeliveryAt", "deliveredAt",
   "trackingInfo", "company", "number", "url",
   "events", "nodes", "happenedAt", "message",
 ];

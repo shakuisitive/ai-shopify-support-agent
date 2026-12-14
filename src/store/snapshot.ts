@@ -24,6 +24,8 @@ const fulfillmentEvent = z.strictObject({
 
 const fulfillment = z.strictObject({
   id: z.string(),
+  /** When Shopify created the fulfillment. Ages one that has no tracking events yet. */
+  createdAt: z.string(),
   status: z.string(),
   displayStatus: nullableString,
   carrier: nullableString,
@@ -39,6 +41,8 @@ const fulfillment = z.strictObject({
  * Statuses are stored as Shopify returns them. Money stays as decimal strings.
  * Never holds tags, the test flag, phone numbers, payment details, the billing
  * address, other orders or the read time.
+ * Version stays 1 after adding fulfillment `createdAt`: no Snapshot is stored anywhere yet
+ * (no table, no consumer), so none can fail to parse. Bump it once stored Snapshots exist.
  */
 export const snapshotSchema = z.strictObject({
   schemaVersion: z.literal(1),

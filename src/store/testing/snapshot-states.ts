@@ -38,6 +38,7 @@ const base = {
 
 const parcelway1 = {
   id: "gid://shopify/Fulfillment/7439494709435",
+  createdAt: "2026-12-07T10:00:00Z",
   status: "SUCCESS",
   displayStatus: "OUT_FOR_DELIVERY",
   carrier: "Parcelway",
@@ -53,6 +54,7 @@ const parcelway1 = {
 
 const parcelway2 = {
   id: "gid://shopify/Fulfillment/7439494799999",
+  createdAt: "2026-12-08T10:00:00Z",
   status: "SUCCESS",
   displayStatus: "DELIVERED",
   carrier: "Parcelway",
