@@ -10,7 +10,7 @@ export const MUTATING_INTENTS = ["cancel_order", "refund_request", "address_chan
 export const ROUTES = ["auto", "approval", "escalate"] as const;
 export type Route = (typeof ROUTES)[number];
 
-/** Every code the agent can emit; mirrors `.scratch/support-inbox-agent/reason-codes.md` (Run-level kinds only). */
+/** Every Run-level reason code the agent can emit. */
 export const REASON_CODES = [
   "email_mismatch", "mutating_multi_intent", "legal_threat", "prompt_injection", "abuse",
   "low_confidence", "no_policy_match", "cross_country_address", "unbacked_commitment", "ungrounded_reply",
