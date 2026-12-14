@@ -2,7 +2,8 @@ import { sharedOrders, type SharedOrder } from "../evals/orders";
 import { StoreError } from "./errors";
 import { selectEmailMatches } from "./email-match";
 import { normaliseOrderNumber } from "./order-number";
-import { snapshotSchema, type Store } from "./snapshot";
+import { snapshotSchema, type SnapshotAddress, type Store } from "./snapshot";
+import type { StoreWrites } from "./writes";
 
 export interface FakeStoreOptions {
   /** Fixed clock; order ages in the definition are relative to it. */
@@ -12,14 +13,14 @@ export interface FakeStoreOptions {
   /** Most orders `findOrdersByEmail` returns. */
   emailLookupLimit?: number;
   /** Make an operation fail as if the store could not be reached. */
-  unreachable?: Partial<Record<keyof Store, boolean>>;
+  unreachable?: Partial<Record<keyof Store | keyof StoreWrites, boolean>>;
 }
 
-export function createFakeStore(opts: FakeStoreOptions): Store {
-  const orders = [...sharedOrders, ...(opts.extraOrders ?? [])];
+export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
+  const orders = [...sharedOrders, ...(opts.extraOrders ?? [])].map((o) => structuredClone(o));
   const processedAt = (o: SharedOrder) =>
     new Date(opts.now.getTime() - o.processedDaysAgo * 86_400_000).toISOString().replace(".000Z", "Z");
-  const guard = (op: keyof Store) => {
+  const guard = (op: keyof Store | keyof StoreWrites) => {
     if (opts.unreachable?.[op]) throw new StoreError({ kind: "unreachable", message: "injected fault" });
   };
 
@@ -74,5 +75,31 @@ export function createFakeStore(opts: FakeStoreOptions): Store {
         fulfillments: (o.fulfillments ?? []).map((f) => structuredClone(f)),
       });
     },
+
+    async updateShippingAddress(payload) {
+      guard("updateShippingAddress");
+      const { id, shippingAddress } = payload.variables.input;
+      const o = orders.find((x) => x.id === id);
+      // Shopify reports an unknown order as a user error, not a missing resource.
+      if (!o) throw new StoreError({ kind: "user_error", errors: [{ message: "Order does not exist", field: ["id"] }] });
+      o.shippingAddress = {
+        ...(o.shippingAddress ?? emptyAddress),
+        ...shippingAddress,
+        address2: shippingAddress.address2 ?? null,
+        province: shippingAddress.province ?? null,
+        provinceCode: null,
+      };
+    },
+    async readShippingAddress(orderId) {
+      guard("readShippingAddress");
+      const o = orders.find((x) => x.id === orderId);
+      if (!o) throw new StoreError({ kind: "not_found", what: "order" });
+      return o.shippingAddress ? { ...o.shippingAddress } : null;
+    },
   };
 }
+
+const emptyAddress: SnapshotAddress = {
+  firstName: null, lastName: null, address1: null, address2: null, city: null,
+  province: null, provinceCode: null, zip: null, country: null, countryCode: null,
+};

@@ -1,0 +1,32 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "orderUpdate": {
+        "order": {
+          "id": "gid://shopify/Order/19092573192379",
+          "shippingAddress": {
+            "firstName": "Ana",
+            "lastName": "Example",
+            "address1": "22 New Road",
+            "city": "Springfield",
+            "zip": "00001",
+            "countryCodeV2": "PK"
+          }
+        },
+        "userErrors": []
+      }
+    },
+    "extensions": {
+      "cost": {
+        "requestedQueryCost": 11,
+        "actualQueryCost": 11,
+        "throttleStatus": {
+          "maximumAvailable": 2000,
+          "currentlyAvailable": 1989,
+          "restoreRate": 100
+        }
+      }
+    }
+  }
+}
