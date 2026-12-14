@@ -255,8 +255,8 @@ describe("runAgent: Escalate paths that need no Action", () => {
 });
 
 describe("runAgent: temporary mutating Intents", () => {
-  it.each(["address_change"] as const)("Escalates %s with the temporary code", async (intent) => {
-    const model = mockModel(classification({ intents: [intent] }), draftStep());
+  it("Escalates address_change with the temporary code", async () => {
+    const model = mockModel(classification({ intents: ["address_change"] }), draftStep());
     const result = await runAgent(ticket(), deps(model));
 
     expect(result).toMatchObject({ route: "escalate", reasonCodes: [UNHANDLED_INTENT_CODE], actions: [], outcome: "completed" });
@@ -982,6 +982,11 @@ describe("runAgent: refund_request", () => {
       ["a refund outside the window", [refundCls(), draftStep()], () => storeWith(deliveredOrder({}, 31))],
       ["a refund before delivery", [refundCls(), draftStep()], () => storeWith(order(9001))],
       ["an already refunded order", [refundCls(), draftStep()], () => storeWith(deliveredOrder({ financialStatus: "REFUNDED", totalRefunded: "24.0" }))],
+      [
+        "a preview with nothing to refund",
+        [refundCls(), draftStep()],
+        () => storeWith(deliveredOrder({ lineItems: [{ id: LINE, title: "Canvas Tote", quantity: 1, fulfilledQuantity: 1, unitPrice: "0.0" }] })),
+      ],
       ["an item that matches no line", [refundCls([{ title: "Wool Hat", quantity: null }]), draftStep()], () => storeWith(deliveredOrder({ lineItems: twoLines, total: "54.0" }))],
       ["a refund that needs review", [refundCls(), draftStep()], () => storeWith(deliveredOrder({ fulfillments: [fulfillment({ displayStatus: "DELIVERED", delivered: null, events: [] })] }))],
     ];
