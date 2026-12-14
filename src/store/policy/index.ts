@@ -1,8 +1,17 @@
 import { readFileSync } from "node:fs";
-import { parsePolicy } from "./loader";
+import { parsePolicy, type StorePolicy } from "./loader";
 
 export type { PolicySection, StorePolicy } from "./loader";
 export { policyConfig, policyConfigSchema, type PolicyConfig } from "./config";
 
-/** The demo store's Store policy, parsed and validated once at load. */
-export const storePolicy = parsePolicy(readFileSync(new URL("./store-policy.md", import.meta.url), "utf8"));
+let cached: StorePolicy | undefined;
+
+/**
+ * The demo store's Store policy, parsed and validated on first use and then
+ * kept. The markdown sits next to this module; the worker build copies it next
+ * to the bundle (see `build:worker`).
+ */
+export function getStorePolicy(): StorePolicy {
+  cached ??= parsePolicy(readFileSync(new URL("./store-policy.md", import.meta.url), "utf8"));
+  return cached;
+}

@@ -29,6 +29,10 @@ describe("parsePolicy", () => {
     expect(() => parsePolicy("## Returns {#returns}\n\n## Shipping {#shipping}\nText.\n")).toThrow(/returns.*empty/i);
   });
 
+  it("fails on text outside any section", () => {
+    expect(() => parsePolicy("Stray text.\n\n## Returns {#returns}\nText.\n")).toThrow(/before the first section/i);
+  });
+
   it("fails on a heading with no id", () => {
     expect(() => parsePolicy("## Returns\nText.\n")).toThrow(/no id.*Returns/i);
   });

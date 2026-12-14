@@ -33,7 +33,10 @@ export function parsePolicy(markdown: string): StorePolicy {
   for (const line of markdown.split(/\r?\n/)) {
     const h = HEADING.exec(line);
     if (!h) {
-      current?.lines.push(line);
+      if (current) current.lines.push(line);
+      else if (line.trim() !== "" && !line.startsWith("# ")) {
+        throw new Error(`Policy text before the first section: "${line.trim()}"`);
+      }
       continue;
     }
     close();

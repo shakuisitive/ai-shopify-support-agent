@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { policyConfig, policyConfigSchema, refundWindowText } from "./config";
-import { storePolicy } from "./index";
+import { getStorePolicy } from "./index";
+
+const storePolicy = getStorePolicy();
 
 describe("store policy", () => {
   it("covers returns, refunds, shipping, cancellation and address changes", () => {
