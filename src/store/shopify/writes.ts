@@ -1,5 +1,5 @@
 import { StoreError } from "../errors";
-import { address as addressSchema, type SnapshotAddress, type SnapshotRefund } from "../snapshot";
+import { address as addressSchema, type Money, type SnapshotAddress, type SnapshotRefund } from "../snapshot";
 import type { StoreWrites } from "../writes";
 import type { ShopifyClient } from "./client";
 
@@ -88,7 +88,7 @@ export function createShopifyWrites(client: ShopifyClient): StoreWrites {
             id: string;
             createdAt: string;
             note: string | null;
-            totalRefundedSet: { shopMoney: { amount: string; currencyCode: string } };
+            totalRefundedSet: { shopMoney: Money };
           }[];
         } | null;
       }>(READ_REFUNDS, { id: orderId });
@@ -98,7 +98,7 @@ export function createShopifyWrites(client: ShopifyClient): StoreWrites {
         .map((r) => ({
           id: r.id,
           createdAt: r.createdAt,
-          amount: { amount: r.totalRefundedSet.shopMoney.amount, currencyCode: r.totalRefundedSet.shopMoney.currencyCode },
+          amount: r.totalRefundedSet.shopMoney,
           note: r.note,
         }));
     },
