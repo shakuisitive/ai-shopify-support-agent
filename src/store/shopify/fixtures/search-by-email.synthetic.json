@@ -17,12 +17,6 @@
             "processedAt": "2026-12-15T00:03:44Z"
           },
           {
-            "id": "gid://shopify/Order/19092573192379",
-            "name": "#5901",
-            "email": "ana.example@example.com",
-            "processedAt": "2026-12-14T00:03:44Z"
-          },
-          {
             "id": "gid://shopify/Order/19092573192402",
             "name": "#5902",
             "email": "ana.example@example.com",
@@ -35,7 +29,11 @@
       "cost": {
         "requestedQueryCost": 52,
         "actualQueryCost": 6,
-        "throttleStatus": { "maximumAvailable": 2000, "currentlyAvailable": 1994, "restoreRate": 100 }
+        "throttleStatus": {
+          "maximumAvailable": 2000,
+          "currentlyAvailable": 1994,
+          "restoreRate": 100
+        }
       }
     }
   }

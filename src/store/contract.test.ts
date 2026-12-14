@@ -7,7 +7,8 @@ import { createShopifyClient } from "./shopify/client";
 import { createShopifyStore } from "./shopify/store";
 import lookupByName from "./shopify/fixtures/lookup-by-name.json";
 import orderUnfulfilled from "./shopify/fixtures/order-unfulfilled.json";
-import searchByEmail from "./shopify/fixtures/search-by-email.json";
+import lookupByEmail from "./shopify/fixtures/lookup-by-email.json";
+import searchByEmailSynthetic from "./shopify/fixtures/search-by-email.synthetic.json";
 
 const ORDER_ID = "gid://shopify/Order/19092573192379";
 
@@ -54,6 +55,18 @@ function fakeStore(opts: StoreOptions = {}): Store {
   });
 }
 
+// #5901 is the real recording of an exact-match `email:` search. The other
+// orders (+tag, mixed case, older) are hand-made: those near-miss shapes are
+// synthetic, not recorded.
+const emailSearches: Record<string, unknown[]> = {
+  [`email:"ana.example@example.com"`]: [
+    ...searchByEmailSynthetic.body.data.orders.nodes,
+    ...lookupByEmail.body.data.orders.nodes,
+  ],
+  [`email:"ana.example+promo@example.com"`]: searchByEmailSynthetic.body.data.orders.nodes,
+  [`email:"nobody@example.com"`]: [],
+};
+
 /** Serves recorded responses through the injected transport. No network. */
 function recordedStore(opts: StoreOptions = {}): Store {
   const json = (body: unknown) =>
@@ -65,10 +78,13 @@ function recordedStore(opts: StoreOptions = {}): Store {
       variables: { query?: string; id?: string };
     };
     if (query.includes("orders(") && variables.query?.startsWith("email:")) {
-      // Shopify's search is broader than an exact match, so the recording
-      // includes near misses (+tag, case) for any ana.example address.
-      const hit = variables.query.trim().toLowerCase().includes("ana.example");
-      return json({ data: { orders: { nodes: hit ? searchByEmail.body.data.orders.nodes : [] } } });
+      // The store must send the real query shape and the quoted, normalised address.
+      expect(query).toContain("first: 50");
+      expect(query).toContain("sortKey: PROCESSED_AT");
+      expect(query).toContain("reverse: true");
+      const nodes = emailSearches[variables.query];
+      if (!nodes) throw new Error(`unexpected email search variable: ${variables.query}`);
+      return json({ data: { orders: { nodes } } });
     }
     if (query.includes("orders(")) {
       const hit = variables.query === "name:#5901";
