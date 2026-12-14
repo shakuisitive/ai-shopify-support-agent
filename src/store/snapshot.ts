@@ -3,7 +3,7 @@ import { z } from "zod";
 const money = z.object({ amount: z.string(), currencyCode: z.string() });
 const nullableString = z.string().nullable();
 
-const address = z.strictObject({
+export const address = z.strictObject({
   firstName: nullableString,
   lastName: nullableString,
   address1: nullableString,

@@ -1,18 +1,20 @@
 import { StoreError } from "../errors";
-import { snapshotSchema, type SnapshotAddress } from "../snapshot";
+import { address as addressSchema, type SnapshotAddress } from "../snapshot";
 import type { StoreWrites } from "../writes";
 import type { ShopifyClient } from "./client";
 
+const ADDRESS_FIELDS = "firstName lastName address1 address2 city province provinceCode zip country countryCodeV2";
+
 const UPDATE_SHIPPING_ADDRESS = `mutation($input: OrderInput!) {
   orderUpdate(input: $input) {
-    order { id shippingAddress { firstName lastName address1 address2 city province provinceCode zip country countryCodeV2 } }
+    order { id shippingAddress { ${ADDRESS_FIELDS} } }
     userErrors { field message }
   }
 }`;
 
 const READ_SHIPPING_ADDRESS = `query($id: ID!) {
   order(id: $id) {
-    shippingAddress { firstName lastName address1 address2 city province provinceCode zip country countryCodeV2 }
+    shippingAddress { ${ADDRESS_FIELDS} }
   }
 }`;
 
@@ -55,7 +57,7 @@ export function createShopifyWrites(client: ShopifyClient): StoreWrites {
       const a = data.order.shippingAddress;
       if (!a) return null;
       const { countryCodeV2, ...rest } = a;
-      return snapshotSchema.shape.shippingAddress.unwrap().parse({ ...rest, countryCode: countryCodeV2 });
+      return addressSchema.parse({ ...rest, countryCode: countryCodeV2 });
     },
   };
 }

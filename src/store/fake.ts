@@ -88,6 +88,8 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
         address2: shippingAddress.address2 ?? null,
         province: shippingAddress.province ?? null,
         provinceCode: null,
+        // The country name is unknown for a new code. Never keep the old one.
+        country: shippingAddress.countryCode === o.shippingAddress?.countryCode ? (o.shippingAddress?.country ?? null) : null,
       };
     },
     async readShippingAddress(orderId) {

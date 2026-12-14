@@ -134,6 +134,14 @@ describe("real write implementation", () => {
     });
   });
 
+  it("returns unreachable when the request never left", async () => {
+    const r = recordedWrites(() => {
+      throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+    });
+    await expect(r.writes.updateShippingAddress(payload)).rejects.toMatchObject({ detail: { kind: "unreachable" } });
+    expect(r.sent).toHaveLength(1);
+  });
+
   it("returns throttled without retrying", async () => {
     const r = recordedWrites(() =>
       json({ errors: [{ message: "Throttled", extensions: { code: "THROTTLED" } }] }),
@@ -158,6 +166,15 @@ describe("fake write behaviour", () => {
     const expected = { ...currentAddress, address1: "22 New Road", zip: "00001" };
     expect(await store.readShippingAddress(ORDER_ID)).toEqual(expected);
     expect((await store.buildSnapshot(ORDER_ID)).shippingAddress).toEqual(expected);
+  });
+
+  it("forgets the old country name when the country changes", async () => {
+    const store = fake();
+    await store.updateShippingAddress(buildUpdateShippingAddress({
+      actionId: ACTION_ID, ticketId: TICKET_ID, orderId: ORDER_ID,
+      address: { firstName: "Ana", lastName: "Example", address1: "1 Rue", city: "Lyon", zip: "69001", countryCode: "FR" },
+    }));
+    expect(await store.readShippingAddress(ORDER_ID)).toMatchObject({ countryCode: "FR", country: null });
   });
 
   it("reports a user error for an unknown order", async () => {
