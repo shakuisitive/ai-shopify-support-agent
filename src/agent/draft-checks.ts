@@ -1,5 +1,5 @@
 import type { ActionKind } from "../store/actions";
-import { commitmentBacking, findUnbackedCommitments } from "./commitment-guard";
+import { commitmentBacking, findUnbackedCommitments, type OrderFacts } from "./commitment-guard";
 import { ROUTES, type DraftResult, type DraftToolResult, type ReasonCode, type Route } from "./result";
 import { floorCodes, type FloorFacts, type ReadOnlyIntent } from "./route";
 
@@ -12,7 +12,7 @@ export interface DraftChecksInput {
   reply: DraftResult;
   toolResults: readonly DraftToolResult[];
   /** The verified order, or null when none was verified. */
-  snapshot: { fulfillments: readonly unknown[] } | null;
+  snapshot: ({ fulfillments: readonly unknown[] } & OrderFacts) | null;
   /** The Actions the Run plans; the payload is what the executor will send. */
   actions: readonly { kind: ActionKind; payload?: unknown }[];
   /** Facts that floor the Route at Approval. */
@@ -94,7 +94,7 @@ export function applyDraftChecks(input: DraftChecksInput): DraftChecksResult {
 
     const unbacked = findUnbackedCommitments(
       input.reply.reply,
-      commitmentBacking(input.toolResults.map((r) => r.output), input.actions, citedPolicyAnswer),
+      commitmentBacking(input.toolResults.map((r) => r.output), input.actions, citedPolicyAnswer, input.snapshot),
     );
     if (unbacked.length > 0) hit("approval", "unbacked_commitment");
   }

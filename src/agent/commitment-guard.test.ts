@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { findUnbackedCommitments, type CommitmentBacking, type CommitmentCategory } from "./commitment-guard";
 
-const NONE: CommitmentBacking = { toolOutput: "", plannedKinds: [], payloads: "", citedPolicyAnswer: false };
+const NONE: CommitmentBacking = {
+  toolOutput: "",
+  plannedKinds: [],
+  payloads: "",
+  citedPolicyAnswer: false,
+  alreadyCancelled: false,
+  alreadyRefunded: false,
+};
 
 const backing = (over: Partial<CommitmentBacking> = {}): CommitmentBacking => ({ ...NONE, ...over });
 
@@ -64,6 +71,37 @@ const rows: Row[] = [
     backing: backing({ citedPolicyAnswer: true }),
     expected: ["refund"],
   },
+
+  // A discount is never backed, whatever a tool returned.
+  {
+    name: "a discount offer is not backed by tool output that contains the word discount",
+    reply: "We can offer you a discount on your next order.",
+    backing: backing({ toolOutput: JSON.stringify({ text: "Discount codes cannot be combined with returns." }) }),
+    expected: ["discount"],
+  },
+  {
+    name: "a discount code is not backed by tool output that mentions a coupon",
+    reply: "Here is a discount code for 10% off.",
+    backing: backing({ toolOutput: JSON.stringify({ text: "discount code coupon 10% off" }) }),
+    expected: ["discount"],
+  },
+  // "Already done" claims are backed by the order's typed facts, not by the serialised output.
+  { name: "an already-cancelled order backs a cancelled confirmation", reply: "Your order has been cancelled.", backing: backing({ alreadyCancelled: true }), expected: [] },
+  {
+    name: "cancelled-looking tool text does not back a cancelled confirmation on its own",
+    reply: "Your order has been cancelled.",
+    backing: backing({ toolOutput: JSON.stringify({ cancelledAt: "2026-12-10 12:00 -05:00" }) }),
+    expected: ["cancellation"],
+  },
+  { name: "an already-cancelled order does not back a promise to cancel", reply: "We will cancel your order.", backing: backing({ alreadyCancelled: true }), expected: ["cancellation"] },
+  { name: "a recorded refund backs a refunded confirmation", reply: "Your order has been refunded.", backing: backing({ alreadyRefunded: true }), expected: [] },
+  {
+    name: "refund-looking tool text does not back a refunded confirmation on its own",
+    reply: "Your order has been refunded.",
+    backing: backing({ toolOutput: JSON.stringify({ refunds: [{ amount: "5.0" }] }) }),
+    expected: ["refund"],
+  },
+  { name: "a recorded refund does not back a promise of a new refund", reply: "We will refund your order.", backing: backing({ alreadyRefunded: true }), expected: ["refund"] },
 
   // The same words are fine when a tool or a planned Action backs them.
   {

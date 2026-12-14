@@ -129,6 +129,41 @@ const rows: Row[] = [
     expected: { route: "approval", reasonCodes: ["ungrounded_reply"] },
   },
   {
+    name: "an already cancelled order backs a cancelled confirmation",
+    input: input({
+      snapshot: { fulfillments: [], cancelledAt: "2026-12-10T12:00:00Z", refunds: [] },
+      toolResults: [detailsResult],
+      reply: withReply("Your order has been cancelled."),
+    }),
+    expected: { route: "auto", reasonCodes: [] },
+  },
+  {
+    name: "a cancelled confirmation on an order that is not cancelled drops to Approval",
+    input: input({
+      snapshot: { fulfillments: [], cancelledAt: null, refunds: [] },
+      toolResults: [{ ...detailsResult, output: { cancelledAt: "2026-12-10 12:00 -05:00" } }],
+      reply: withReply("Your order has been cancelled."),
+    }),
+    expected: { route: "approval", reasonCodes: ["unbacked_commitment"] },
+  },
+  {
+    name: "a refunded confirmation is backed by a refund on the order",
+    input: input({
+      snapshot: { fulfillments: [], cancelledAt: null, refunds: [{}] },
+      toolResults: [detailsResult],
+      reply: withReply("Your order has been refunded."),
+    }),
+    expected: { route: "auto", reasonCodes: [] },
+  },
+  {
+    name: "a discount offer drops to Approval even when a tool output mentions discounts",
+    input: input({
+      toolResults: [trackingResult, { toolName: "getPolicySection", input: { id: "returns" }, output: { text: "Discount codes are not refundable." } }],
+      reply: withReply("We can offer you a discount code for the trouble."),
+    }),
+    expected: { route: "approval", reasonCodes: ["unbacked_commitment"] },
+  },
+  {
     name: "with no verified order there is nothing to ground against",
     input: input({ snapshot: null, toolResults: [], reply: withReply("Could you share your order number?") }),
     expected: { route: "auto", reasonCodes: [] },

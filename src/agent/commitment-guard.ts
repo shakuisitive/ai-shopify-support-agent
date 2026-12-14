@@ -18,6 +18,10 @@ export interface CommitmentBacking {
   payloads: string;
   /** The reply answers a policy question and cites a Policy section it fetched. */
   citedPolicyAnswer: boolean;
+  /** The verified order is already cancelled (the Snapshot's `cancelledAt`). */
+  alreadyCancelled: boolean;
+  /** The verified order already has a refund (the Snapshot's refunds list). */
+  alreadyRefunded: boolean;
 }
 
 // "we will" / "we'll" / "I will": a promise of something still to happen. Not "will not".
@@ -129,9 +133,8 @@ function hasUnbackedRefund(text: string, backing: CommitmentBacking): boolean {
   if (!promised && !done) return false;
   const planned =
     backing.plannedKinds.includes("refund_order") || (backing.plannedKinds.includes("cancel_order") && backing.payloads.includes("refundMethod"));
-  const alreadyRefunded = /"refunds":\[\{/.test(backing.toolOutput);
   if (planned) return false;
-  return !(done && !promised && alreadyRefunded);
+  return !(done && !promised && backing.alreadyRefunded);
 }
 
 function hasUnbackedCancellation(text: string, backing: CommitmentBacking): boolean {
@@ -139,8 +142,7 @@ function hasUnbackedCancellation(text: string, backing: CommitmentBacking): bool
   const done = anyMatch(CANCEL_DONE, text);
   if (!promised && !done) return false;
   if (backing.plannedKinds.includes("cancel_order")) return false;
-  const alreadyCancelled = /"cancelledAt":"\d/.test(backing.toolOutput);
-  return !(done && !promised && alreadyCancelled);
+  return !(done && !promised && backing.alreadyCancelled);
 }
 
 function hasUnbackedAmount(text: string, backing: string): boolean {
@@ -148,12 +150,11 @@ function hasUnbackedAmount(text: string, backing: string): boolean {
   return [...text.matchAll(MONEY)].some((m) => !known.has(toNumber(m[0])));
 }
 
-function hasUnbackedDiscount(text: string, backing: string): boolean {
-  const lower = backing.toLowerCase();
+/** A discount offer is never backed: no tool or planned Action can grant one, whatever its output says. */
+function offersDiscount(text: string): boolean {
   for (const re of DISCOUNTS) {
     for (const m of text.matchAll(re)) {
-      if (NEGATION.test(text.slice(Math.max(0, m.index - 25), m.index + m[0].length))) continue;
-      if (!lower.includes((m.groups?.k ?? "").toLowerCase().replace(/\s+/g, " "))) return true;
+      if (!NEGATION.test(text.slice(Math.max(0, m.index - 25), m.index + m[0].length))) return true;
     }
   }
   return false;
@@ -175,17 +176,29 @@ function hasUnbackedDate(text: string, backing: string): boolean {
   return false;
 }
 
-/** Renders what backs a reply: every tool output and the planned Actions' payloads, as text. */
+/** The order facts that back an "already cancelled" or "already refunded" claim. */
+export interface OrderFacts {
+  cancelledAt?: string | null;
+  refunds?: readonly unknown[];
+}
+
+/**
+ * Renders what backs a reply: every tool output and the planned Actions' payloads as text, and the
+ * verified order's typed facts for claims about what has already happened.
+ */
 export function commitmentBacking(
   toolOutputs: readonly unknown[],
   actions: readonly { kind: ActionKind; payload?: unknown }[],
   citedPolicyAnswer: boolean,
+  order: OrderFacts | null = null,
 ): CommitmentBacking {
   return {
     toolOutput: toolOutputs.map((o) => JSON.stringify(o)).join(" "),
     plannedKinds: actions.map((a) => a.kind),
     payloads: actions.map((a) => JSON.stringify(a.payload ?? null)).join(" "),
     citedPolicyAnswer,
+    alreadyCancelled: order?.cancelledAt != null,
+    alreadyRefunded: (order?.refunds?.length ?? 0) > 0,
   };
 }
 
@@ -197,7 +210,7 @@ export function findUnbackedCommitments(reply: string, backing: CommitmentBackin
   if (hasUnbackedRefund(text, backing)) found.push("refund");
   if (hasUnbackedCancellation(text, backing)) found.push("cancellation");
   if (hasUnbackedAmount(text, support)) found.push("money");
-  if (hasUnbackedDiscount(text, support)) found.push("discount");
+  if (offersDiscount(text)) found.push("discount");
   if (hasUnbackedDate(text, support)) found.push("date");
   return found;
 }
