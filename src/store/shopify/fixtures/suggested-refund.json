@@ -1,0 +1,67 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "order": {
+        "suggestedRefund": {
+          "amountSet": {
+            "shopMoney": {
+              "amount": "18.0",
+              "currencyCode": "PKR"
+            }
+          },
+          "subtotalSet": {
+            "shopMoney": {
+              "amount": "18.0"
+            }
+          },
+          "totalTaxSet": {
+            "shopMoney": {
+              "amount": "0.0"
+            }
+          },
+          "refundLineItems": [
+            {
+              "quantity": 1,
+              "lineItem": {
+                "id": "gid://shopify/LineItem/51134660903099",
+                "title": "Ceramic Mug"
+              },
+              "subtotalSet": {
+                "shopMoney": {
+                  "amount": "18.0"
+                }
+              }
+            }
+          ],
+          "suggestedTransactions": [
+            {
+              "kind": "SUGGESTED_REFUND",
+              "gateway": "manual",
+              "amountSet": {
+                "shopMoney": {
+                  "amount": "18.0",
+                  "currencyCode": "PKR"
+                }
+              },
+              "parentTransaction": {
+                "id": "gid://shopify/OrderTransaction/21064239513787"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "extensions": {
+      "cost": {
+        "requestedQueryCost": 6,
+        "actualQueryCost": 6,
+        "throttleStatus": {
+          "maximumAvailable": 2000,
+          "currentlyAvailable": 1994,
+          "restoreRate": 100
+        }
+      }
+    }
+  }
+}

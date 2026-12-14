@@ -1,9 +1,11 @@
-import type { ActionPayload, ShippingAddressInput } from "./actions";
-import type { SnapshotAddress } from "./snapshot";
+import type { ActionPayload, RefundOrderVariables, ShippingAddressInput } from "./actions";
+import type { SnapshotAddress, SnapshotRefund } from "./snapshot";
 
 export type UpdateShippingAddressPayload = ActionPayload<{
   input: { id: string; shippingAddress: ShippingAddressInput };
 }>;
+
+export type RefundOrderPayload = ActionPayload<RefundOrderVariables>;
 
 /**
  * What the executor calls to run stored Action payloads and to reconcile them.
@@ -13,6 +15,14 @@ export type UpdateShippingAddressPayload = ActionPayload<{
 export interface StoreWrites {
   /** Sends the stored `orderUpdate` variables as they are. */
   updateShippingAddress(payload: UpdateShippingAddressPayload): Promise<void>;
+  /**
+   * Sends the stored `refundCreate` variables as they are. Shopify remembers the
+   * idempotency key for a limited time: a resend with the same key returns the same
+   * refund. The same key with a different payload is a `user_error` with no field.
+   */
+  createRefund(payload: RefundOrderPayload): Promise<{ refundId: string }>;
+  /** Reconcile read: the order's refunds whose note carries the Action id. Throws `not_found` for an unknown order. */
+  findRefundsByNote(orderId: string, actionId: string): Promise<SnapshotRefund[]>;
   /** Reconcile read. Throws `not_found` for an unknown order. Null when the order has no address. */
   readShippingAddress(orderId: string): Promise<SnapshotAddress | null>;
 }

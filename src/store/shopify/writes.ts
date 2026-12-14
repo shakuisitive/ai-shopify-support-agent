@@ -1,5 +1,5 @@
 import { StoreError } from "../errors";
-import { address as addressSchema, type SnapshotAddress } from "../snapshot";
+import { address as addressSchema, type SnapshotAddress, type SnapshotRefund } from "../snapshot";
 import type { StoreWrites } from "../writes";
 import type { ShopifyClient } from "./client";
 
@@ -9,6 +9,19 @@ const UPDATE_SHIPPING_ADDRESS = `mutation($input: OrderInput!) {
   orderUpdate(input: $input) {
     order { id shippingAddress { ${ADDRESS_FIELDS} } }
     userErrors { field message }
+  }
+}`;
+
+const CREATE_REFUND = `mutation refund($input: RefundInput!, $key: String!) {
+  refundCreate(input: $input) @idempotent(key: $key) {
+    refund { id }
+    userErrors { field message }
+  }
+}`;
+
+const READ_REFUNDS = `query($id: ID!) {
+  order(id: $id) {
+    refunds { id createdAt note totalRefundedSet { shopMoney { amount currencyCode } } }
   }
 }`;
 
@@ -46,6 +59,48 @@ export function createShopifyWrites(client: ShopifyClient): StoreWrites {
       }
       // The write ran only if Shopify says so. A reply without the result is unclear.
       if (!data.orderUpdate) throw new StoreError({ kind: "unclear", message: "response carried no orderUpdate result" });
+    },
+
+    async createRefund(payload) {
+      const data = await client.write<{
+        refundCreate: {
+          refund: { id: string } | null;
+          userErrors: { field: string[] | null; message: string }[];
+        } | null;
+      }>(CREATE_REFUND, payload.variables);
+      const errors = data.refundCreate?.userErrors ?? [];
+      if (errors.length) {
+        throw new StoreError({
+          kind: "user_error",
+          errors: errors.map((e) => ({ message: e.message, field: e.field })),
+        });
+      }
+      const refund = data.refundCreate?.refund;
+      // The refund exists only if Shopify says so. A reply without it is unclear.
+      if (!refund) throw new StoreError({ kind: "unclear", message: "response carried no refund" });
+      return { refundId: refund.id };
+    },
+
+    async findRefundsByNote(orderId, actionId): Promise<SnapshotRefund[]> {
+      const data = await client.read<{
+        order: {
+          refunds: {
+            id: string;
+            createdAt: string;
+            note: string | null;
+            totalRefundedSet: { shopMoney: { amount: string; currencyCode: string } };
+          }[];
+        } | null;
+      }>(READ_REFUNDS, { id: orderId });
+      if (!data.order) throw new StoreError({ kind: "not_found", what: "order" });
+      return data.order.refunds
+        .filter((r) => r.note?.includes(actionId))
+        .map((r) => ({
+          id: r.id,
+          createdAt: r.createdAt,
+          amount: { amount: r.totalRefundedSet.shopMoney.amount, currencyCode: r.totalRefundedSet.shopMoney.currencyCode },
+          note: r.note,
+        }));
     },
 
     async readShippingAddress(orderId): Promise<SnapshotAddress | null> {

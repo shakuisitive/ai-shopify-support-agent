@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { SuggestedRefund } from "./snapshot";
 
 export type ActionKind = "send_reply" | "cancel_order" | "refund_order" | "update_shipping_address";
 
@@ -110,5 +111,60 @@ export function buildUpdateShippingAddress(input: {
     orderId: input.orderId,
     operation: "orderUpdate",
     variables: { input: { id: input.orderId, shippingAddress } },
+  };
+}
+
+export type RefundOrderVariables = {
+  input: {
+    orderId: string;
+    notify: false;
+    note: string;
+    refundLineItems: { lineItemId: string; quantity: number; restockType: "NO_RESTOCK" }[];
+    transactions: { orderId: string; parentId: string; kind: "REFUND"; gateway: string; amount: string }[];
+  };
+  /** The `@idempotent` key: the Action id, so a resend is the same refund. */
+  key: string;
+};
+
+/**
+ * Turns a previewed refund into the exact `refundCreate` variables. The note
+ * carries the Ticket and Action ids so reconcile can find this refund. Checks
+ * the shape only: whether the refund may happen is decided by `route()`.
+ */
+export function buildRefundOrder(input: {
+  actionId: string;
+  ticketId: string;
+  orderId: string;
+  preview: SuggestedRefund;
+}): ActionPayload<RefundOrderVariables> {
+  const { preview } = input;
+  if (!preview.refundLineItems.length) throw new Error("refund preview has no lines");
+  if (!preview.transactions.length) throw new Error("refund preview has no transactions");
+  return {
+    kind: "refund_order",
+    actionId: input.actionId,
+    ticketId: input.ticketId,
+    orderId: input.orderId,
+    operation: "refundCreate",
+    variables: {
+      input: {
+        orderId: input.orderId,
+        notify: false,
+        note: `ticket ${input.ticketId} action ${input.actionId}`,
+        refundLineItems: preview.refundLineItems.map((l) => ({
+          lineItemId: l.lineItemId,
+          quantity: l.quantity,
+          restockType: "NO_RESTOCK" as const,
+        })),
+        transactions: preview.transactions.map((t) => ({
+          orderId: input.orderId,
+          parentId: t.parentId,
+          kind: "REFUND" as const,
+          gateway: t.gateway,
+          amount: t.amount.amount,
+        })),
+      },
+      key: input.actionId,
+    },
   };
 }

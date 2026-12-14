@@ -1,7 +1,7 @@
 import { StoreError } from "../errors";
 import { normaliseEmail, selectEmailMatches } from "../email-match";
 import { normaliseOrderNumber } from "../order-number";
-import { snapshotSchema, type OrderRef, type Snapshot, type Store } from "../snapshot";
+import { snapshotSchema, type Money, type OrderRef, type RefundLines, type Snapshot, type Store, type SuggestedRefund } from "../snapshot";
 import type { ShopifyClient } from "./client";
 
 const FIND_BY_NAME = `query($query: String!) {
@@ -32,14 +32,30 @@ const SNAPSHOT_QUERY = `query($id: ID!) {
   }
 }`;
 
+const REFUNDABLE_LINES = `query($id: ID!) {
+  order(id: $id) { lineItems(first: 100) { nodes { id refundableQuantity } } }
+}`;
+
+const SUGGESTED_REFUND = `query($id: ID!, $lines: [RefundLineItemInput!]) {
+  order(id: $id) {
+    suggestedRefund(refundLineItems: $lines) {
+      amountSet { shopMoney { amount currencyCode } }
+      refundLineItems { quantity lineItem { id title } }
+      suggestedTransactions {
+        kind gateway
+        amountSet { shopMoney { amount currencyCode } }
+        parentTransaction { id }
+      }
+    }
+  }
+}`;
+
 interface OrderNode {
   id: string;
   name: string;
   email: string | null;
   processedAt: string;
 }
-
-type Money = { amount: string; currencyCode: string };
 
 interface SnapshotNode extends OrderNode {
   currencyCode: string;
@@ -109,6 +125,51 @@ export function createShopifyStore(client: ShopifyClient, opts: ShopifyStoreOpti
         processedAt: o.processedAt,
       }));
       return selectEmailMatches(refs, wanted, opts.emailLookupLimit);
+    },
+
+    async previewRefund(orderId, lines: RefundLines): Promise<SuggestedRefund> {
+      let wanted: { lineItemId: string; quantity: number }[];
+      if (lines === "whole_order") {
+        const data = await client.read<{
+          order: { lineItems: { nodes: { id: string; refundableQuantity: number }[] } } | null;
+        }>(REFUNDABLE_LINES, { id: orderId });
+        if (!data.order) throw new StoreError({ kind: "not_found", what: "order" });
+        wanted = data.order.lineItems.nodes
+          .filter((l) => l.refundableQuantity > 0)
+          .map((l) => ({ lineItemId: l.id, quantity: l.refundableQuantity }));
+      } else {
+        wanted = lines;
+      }
+      const data = await client.read<{
+        order: {
+          suggestedRefund: {
+            amountSet: { shopMoney: Money };
+            refundLineItems: { quantity: number; lineItem: { id: string; title: string } }[];
+            suggestedTransactions: {
+              kind: "SUGGESTED_REFUND";
+              gateway: string;
+              amountSet: { shopMoney: Money };
+              parentTransaction: { id: string } | null;
+            }[];
+          };
+        } | null;
+      }>(SUGGESTED_REFUND, { id: orderId, lines: wanted });
+      if (!data.order) throw new StoreError({ kind: "not_found", what: "order" });
+      const r = data.order.suggestedRefund;
+      return {
+        amount: r.amountSet.shopMoney,
+        refundLineItems: r.refundLineItems.map((l) => ({
+          lineItemId: l.lineItem.id,
+          title: l.lineItem.title,
+          quantity: l.quantity,
+        })),
+        // A transaction without a parent cannot be refunded against, so it is left out.
+        transactions: r.suggestedTransactions.flatMap((t) =>
+          t.parentTransaction
+            ? [{ kind: t.kind, gateway: t.gateway, amount: t.amountSet.shopMoney, parentId: t.parentTransaction.id }]
+            : [],
+        ),
+      };
     },
 
     async buildSnapshot(orderId): Promise<Snapshot> {

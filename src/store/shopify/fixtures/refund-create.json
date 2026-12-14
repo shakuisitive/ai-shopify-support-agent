@@ -1,0 +1,34 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "refundCreate": {
+        "refund": {
+          "id": "gid://shopify/Refund/1121274167483",
+          "note": "spike: ticket T-001 action 0f324fc0-31c4-46b9-a945-30e56da2b602",
+          "totalRefundedSet": {
+            "shopMoney": {
+              "amount": "18.0",
+              "currencyCode": "PKR"
+            }
+          }
+        },
+        "order": {
+          "displayFinancialStatus": "PARTIALLY_REFUNDED"
+        },
+        "userErrors": []
+      }
+    },
+    "extensions": {
+      "cost": {
+        "requestedQueryCost": 20,
+        "actualQueryCost": 20,
+        "throttleStatus": {
+          "maximumAvailable": 2000,
+          "currentlyAvailable": 1980,
+          "restoreRate": 100
+        }
+      }
+    }
+  }
+}

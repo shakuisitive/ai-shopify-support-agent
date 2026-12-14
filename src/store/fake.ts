@@ -2,7 +2,7 @@ import { sharedOrders, type SharedOrder } from "../evals/orders";
 import { StoreError } from "./errors";
 import { selectEmailMatches } from "./email-match";
 import { normaliseOrderNumber } from "./order-number";
-import { snapshotSchema, type SnapshotAddress, type Store } from "./snapshot";
+import { snapshotSchema, type RefundLines, type SnapshotAddress, type Store, type SuggestedRefund } from "./snapshot";
 import type { StoreWrites } from "./writes";
 
 export interface FakeStoreOptions {
@@ -23,6 +23,18 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
   const guard = (op: keyof Store | keyof StoreWrites) => {
     if (opts.unreachable?.[op]) throw new StoreError({ kind: "unreachable", message: "injected fault" });
   };
+
+  const hundredths = (amount: string) => Math.round(parseFloat(amount) * 100);
+  // Shopify writes money as "18.0": at least one decimal, no padding.
+  const money = (h: number) => (h / 100).toFixed(2).replace(/(\.\d)0$/, "$1");
+  const unitPrice = (o: SharedOrder, l: SharedOrder["lineItems"][number]) =>
+    l.unitPrice !== undefined
+      ? hundredths(l.unitPrice)
+      : Math.round(hundredths(o.total) / o.lineItems.reduce((n, x) => n + x.quantity, 0));
+  const refundable = (l: SharedOrder["lineItems"][number]) => l.quantity - (l.refundedQuantity ?? 0);
+  // Shopify remembers a key with the payload it came with. The fake remembers it for good.
+  const idempotent = new Map<string, { sent: string; refundId: string }>();
+  let refundCount = 0;
 
   return {
     async findOrdersByNumber(rawText) {
@@ -74,6 +86,77 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
         shippingAddress: o.shippingAddress ? { ...o.shippingAddress } : null,
         fulfillments: (o.fulfillments ?? []).map((f) => structuredClone(f)),
       });
+    },
+
+    async previewRefund(orderId, lines: RefundLines): Promise<SuggestedRefund> {
+      guard("previewRefund");
+      const o = orders.find((x) => x.id === orderId);
+      if (!o) throw new StoreError({ kind: "not_found", what: "order" });
+      const wanted =
+        lines === "whole_order"
+          ? o.lineItems.filter((l) => refundable(l) > 0).map((l) => ({ lineItemId: l.id, quantity: refundable(l) }))
+          : lines;
+      const refundLineItems: SuggestedRefund["refundLineItems"] = [];
+      let total = 0;
+      for (const w of wanted) {
+        const l = o.lineItems.find((x) => x.id === w.lineItemId);
+        // Not recorded: what Shopify does with an unknown line or too large a quantity. The fake skips and caps.
+        if (!l) continue;
+        const quantity = Math.min(w.quantity, refundable(l));
+        if (quantity <= 0) continue;
+        refundLineItems.push({ lineItemId: l.id, title: l.title, quantity });
+        total += quantity * unitPrice(o, l);
+      }
+      const amount = { amount: money(total), currencyCode: o.currency };
+      const parentId = `gid://shopify/OrderTransaction/${o.id.split("/").pop()}`;
+      return {
+        amount,
+        refundLineItems,
+        transactions: total ? [{ kind: "SUGGESTED_REFUND", gateway: "manual", amount, parentId }] : [],
+      };
+    },
+
+    async createRefund(payload) {
+      guard("createRefund");
+      const { input, key } = payload.variables;
+      const sent = JSON.stringify(input);
+      const seen = idempotent.get(key);
+      if (seen) {
+        if (seen.sent !== sent) {
+          throw new StoreError({
+            kind: "user_error",
+            errors: [{ message: "Idempotency key has been used with a different request payload", field: null }],
+          });
+        }
+        return { refundId: seen.refundId };
+      }
+      const o = orders.find((x) => x.id === input.orderId);
+      if (!o) throw new StoreError({ kind: "user_error", errors: [{ message: "Order does not exist", field: ["orderId"] }] });
+      const amount = input.transactions.reduce((n, t) => n + hundredths(t.amount), 0);
+      for (const l of input.refundLineItems) {
+        const line = o.lineItems.find((x) => x.id === l.lineItemId);
+        if (line) line.refundedQuantity = (line.refundedQuantity ?? 0) + l.quantity;
+      }
+      const refundId = `gid://shopify/Refund/fake-${++refundCount}`;
+      o.refunds = [
+        ...(o.refunds ?? []),
+        {
+          id: refundId,
+          createdAt: opts.now.toISOString().replace(".000Z", "Z"),
+          amount: { amount: money(amount), currencyCode: o.currency },
+          note: input.note,
+        },
+      ];
+      o.totalRefunded = money(hundredths(o.totalRefunded) + amount);
+      o.financialStatus = hundredths(o.totalRefunded) >= hundredths(o.total) ? "REFUNDED" : "PARTIALLY_REFUNDED";
+      idempotent.set(key, { sent, refundId });
+      return { refundId };
+    },
+    async findRefundsByNote(orderId, actionId) {
+      guard("findRefundsByNote");
+      const o = orders.find((x) => x.id === orderId);
+      if (!o) throw new StoreError({ kind: "not_found", what: "order" });
+      return (o.refunds ?? []).filter((r) => r.note?.includes(actionId)).map((r) => structuredClone(r));
     },
 
     async updateShippingAddress(payload) {

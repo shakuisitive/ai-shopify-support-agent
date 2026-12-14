@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const money = z.object({ amount: z.string(), currencyCode: z.string() });
+export const money = z.object({ amount: z.string(), currencyCode: z.string() });
 const nullableString = z.string().nullable();
 
 export const address = z.strictObject({
@@ -74,6 +74,19 @@ export type SnapshotAddress = z.infer<typeof address>;
 export type SnapshotFulfillment = z.infer<typeof fulfillment>;
 export type SnapshotRefund = Snapshot["refunds"][number];
 
+export type Money = z.infer<typeof money>;
+
+/** Which lines to preview a refund for: each with a quantity, or every refundable line. */
+export type RefundLines = { lineItemId: string; quantity: number }[] | "whole_order";
+
+/** Shopify's own suggested refund for some lines. Previewing creates nothing. */
+export interface SuggestedRefund {
+  /** Total Shopify suggests refunding. */
+  amount: Money;
+  refundLineItems: { lineItemId: string; title: string; quantity: number }[];
+  transactions: { kind: "SUGGESTED_REFUND"; gateway: string; amount: Money; parentId: string }[];
+}
+
 export interface OrderRef {
   id: string;
   name: string;
@@ -92,4 +105,6 @@ export interface Store {
   findOrdersByEmail(email: string): Promise<OrderRef[]>;
   /** Throws StoreError `not_found` for an unknown order. */
   buildSnapshot(orderId: string): Promise<Snapshot>;
+  /** Shopify's suggested refund for the lines, or the whole order. Creates nothing. Throws `not_found` for an unknown order. */
+  previewRefund(orderId: string, lines: RefundLines): Promise<SuggestedRefund>;
 }

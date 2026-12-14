@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSendReply, buildUpdateShippingAddress, serialisePayload } from "./actions";
+import { buildRefundOrder, buildSendReply, buildUpdateShippingAddress, serialisePayload } from "./actions";
 
 const ACTION_ID = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 const TICKET_ID = "0190a1b2-0000-7000-8000-000000000001";
@@ -114,5 +114,58 @@ describe("serialisePayload", () => {
     expect(serialisePayload(buildSendReply({ actionId: "a", ticketId: "t", text: "Hi" }))).toBe(
       '{"actionId":"a","kind":"send_reply","operation":"send_reply","ticketId":"t","variables":{"text":"Hi"}}',
     );
+  });
+});
+
+describe("refund_order builder", () => {
+  // Shaped like the recorded suggested refund for one Ceramic Mug (18.0 PKR).
+  const preview = {
+    amount: { amount: "18.0", currencyCode: "PKR" },
+    refundLineItems: [{ lineItemId: "gid://shopify/LineItem/51134660903099", title: "Ceramic Mug", quantity: 1 }],
+    transactions: [
+      {
+        kind: "SUGGESTED_REFUND" as const,
+        gateway: "manual",
+        amount: { amount: "18.0", currencyCode: "PKR" },
+        parentId: "gid://shopify/OrderTransaction/21064239513787",
+      },
+    ],
+  };
+  const build = (p = preview) =>
+    buildRefundOrder({ actionId: ACTION_ID, ticketId: TICKET_ID, orderId: ORDER_ID, preview: p });
+
+  it("sends refundCreate with the Action id as the idempotency key", () => {
+    const payload = build();
+    expect(payload).toMatchObject({ kind: "refund_order", operation: "refundCreate", orderId: ORDER_ID });
+    expect(payload.variables.key).toBe(ACTION_ID);
+  });
+
+  it("takes lines and transactions from the preview, with no restock and notifications off", () => {
+    expect(build().variables.input).toEqual({
+      orderId: ORDER_ID,
+      notify: false,
+      note: `ticket ${TICKET_ID} action ${ACTION_ID}`,
+      refundLineItems: [
+        { lineItemId: "gid://shopify/LineItem/51134660903099", quantity: 1, restockType: "NO_RESTOCK" },
+      ],
+      transactions: [
+        {
+          orderId: ORDER_ID,
+          parentId: "gid://shopify/OrderTransaction/21064239513787",
+          kind: "REFUND",
+          gateway: "manual",
+          amount: "18.0",
+        },
+      ],
+    });
+  });
+
+  it("gives identical bytes for identical input", () => {
+    expect(serialisePayload(build())).toBe(serialisePayload(build(structuredClone(preview))));
+  });
+
+  it("rejects a preview that refunds nothing", () => {
+    expect(() => build({ ...preview, refundLineItems: [] })).toThrow();
+    expect(() => build({ ...preview, transactions: [] })).toThrow();
   });
 });

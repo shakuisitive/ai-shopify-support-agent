@@ -20,6 +20,8 @@ export interface SharedOrder {
     fulfilledQuantity?: number;
     refundedQuantity?: number;
     unfulfilledQuantity?: number;
+    /** Price of one unit, as a decimal string. Needed only to preview a refund. Defaults to an even share of the total. */
+    unitPrice?: string;
   }[];
   total: string;
   totalRefunded: string;
