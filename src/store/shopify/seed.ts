@@ -51,7 +51,7 @@ const FIND_BY_TAG = `query($query: String!) {
   }
 }`;
 
-// Loose on purpose: the seed owns the order shape (ticket 13). Notification flags are
+// Loose on purpose: the seed owns the order shape. Notification flags are
 // not part of these types because this module fixes them.
 export type SeedOrderInput = Record<string, unknown>;
 export type SeedFulfillmentInput = Record<string, unknown> & {
