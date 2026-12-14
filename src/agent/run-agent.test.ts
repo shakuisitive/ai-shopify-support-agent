@@ -253,7 +253,7 @@ describe("runAgent: Escalate paths that need no Action", () => {
 });
 
 describe("runAgent: temporary mutating Intents", () => {
-  it.each(["cancel_order", "refund_request", "address_change"] as const)("Escalates %s with the temporary code", async (intent) => {
+  it.each(["refund_request", "address_change"] as const)("Escalates %s with the temporary code", async (intent) => {
     const model = mockModel(classification({ intents: [intent] }), draftStep());
     const result = await runAgent(ticket(), deps(model));
 
@@ -612,5 +612,174 @@ describe("runAgent: Draft checks tighten a Run", () => {
     const result = await runAgent(ticket(), deps(model));
 
     expect(result).toMatchObject({ route: "escalate", reasonCodes: ["legal_threat"] });
+  });
+});
+
+describe("runAgent: cancel_order", () => {
+  const unfulfilledOrder = (over: Partial<SharedOrder> = {}) =>
+    order(9001, {
+      fulfillmentStatus: "UNFULFILLED",
+      fulfillments: [],
+      lineItems: [{ id: "gid://shopify/LineItem/9001", title: "Canvas Tote", quantity: 1, fulfilledQuantity: 0 }],
+      ...over,
+    });
+  const storeWith = (o: SharedOrder) => createFakeStore({ now: NOW, timeZone: ZONE, extraOrders: [o] });
+  const counter = () => {
+    let n = 0;
+    return () => `action-${(n += 1)}`;
+  };
+  const cancelCls = classification({ intents: ["cancel_order"] });
+  const cancelReply = "Hi Dana, your order #9001 is being cancelled.";
+
+  it("builds a cancel Action and its paired send_reply, ids from newActionId, sharing the Approval Route", async () => {
+    const model = mockModel(cancelCls, draftStep({ reply: cancelReply }));
+    const result = await runAgent(ticket(), deps(model, { store: storeWith(unfulfilledOrder()), newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["mutating_action"], outcome: "completed", intents: ["cancel_order"] });
+    expect(result.actions).toEqual([
+      {
+        kind: "cancel_order",
+        actionId: "action-1",
+        ticketId: TICKET_ID,
+        orderId: "gid://shopify/Order/9001",
+        operation: "orderCancel",
+        variables: {
+          orderId: "gid://shopify/Order/9001",
+          reason: "CUSTOMER",
+          restock: true,
+          notifyCustomer: false,
+          staffNote: TICKET_ID,
+        },
+      },
+      { kind: "send_reply", actionId: "action-2", ticketId: TICKET_ID, operation: "send_reply", variables: { text: cancelReply } },
+    ]);
+    expect(result.snapshot?.name).toBe("#9001");
+  });
+
+  it("describes the planned cancel to the Draft in plain words, without the order id or the Action id", async () => {
+    const model = mockModel(cancelCls, draftStep({ reply: cancelReply }));
+    await runAgent(ticket(), deps(model, { store: storeWith(unfulfilledOrder()), newActionId: () => "0192f3a4-5b6c-7d8e-9f01-23456789abce" }));
+
+    const sent = sentText(model);
+    expect(sent).toContain("cancel the order");
+    expect(sent).not.toContain("gid://shopify/Order/9001");
+    expect(sent).not.toContain("0192f3a4-5b6c-7d8e-9f01-23456789abce");
+  });
+
+  it("Escalates with no Action when the Draft fails", async () => {
+    const model = mockModel(cancelCls, textStep("nope"), textStep("still nope"));
+    const result = await runAgent(ticket(), deps(model, { store: storeWith(unfulfilledOrder()), newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "escalate", outcome: "draft_failed", actions: [] });
+    expect(result.reasonCodes).toContain("draft_failed");
+  });
+
+  it.each([
+    { name: "payment pending", over: { financialStatus: "PENDING" } },
+    { name: "payment authorized", over: { financialStatus: "AUTHORIZED" } },
+    { name: "a return requested", over: { returnStatus: "RETURN_REQUESTED" } },
+    { name: "a return in progress", over: { returnStatus: "IN_PROGRESS" } },
+  ])("Escalates a blocked cancel as cancel_blocked with a holding reply and no Action: $name", async ({ over }) => {
+    const model = mockModel(cancelCls, draftStep({ reply: "A member of the team will look at this." }));
+    const result = await runAgent(ticket(), deps(model, { store: storeWith(unfulfilledOrder(over)), newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "escalate", reasonCodes: ["cancel_blocked"], actions: [], draft: { reply: "A member of the team will look at this." } });
+  });
+
+  it.each([
+    { name: "a shipped order", o: order(9001) },
+    {
+      name: "a partly fulfilled order",
+      o: order(9001, {
+        fulfillmentStatus: "PARTIALLY_FULFILLED",
+        lineItems: [{ id: "gid://shopify/LineItem/9001", title: "Canvas Tote", quantity: 2, fulfilledQuantity: 1 }],
+      }),
+    },
+  ])("answers a cancel after fulfillment with a reply-only Approval and policy_decline: $name", async ({ o }) => {
+    const model = mockModel(
+      cancelCls,
+      toolStep("getPolicySection", { id: "returns" }),
+      draftStep({ reply: "Hi Dana, your order has shipped, so it can no longer be cancelled.", citedSectionIds: ["returns"] }),
+    );
+    const result = await runAgent(ticket(), deps(model, { store: storeWith(o), newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["policy_decline"], actions: [], outcome: "completed" });
+    expect(result.draft?.reply).toContain("can no longer be cancelled");
+  });
+
+  const cancelled = () => unfulfilledOrder({ cancelledAt: "2026-12-10T12:00:00Z", cancelReason: "CUSTOMER" });
+
+  it("confirms an already cancelled order as Auto, with no Action", async () => {
+    const model = mockModel(cancelCls, toolStep("getOrderDetails", {}), draftStep({ reply: "Hi Dana, your order #9001 has already been cancelled." }));
+    const result = await runAgent(ticket(), deps(model, { store: storeWith(cancelled()), newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "auto", reasonCodes: [], actions: [], outcome: "completed" });
+  });
+
+  it("drops an already-cancelled confirmation that promises a new cancel or a refund to Approval", async () => {
+    const model = mockModel(cancelCls, draftStep({ reply: "Hi Dana, we will refund you for the cancelled order." }));
+    const result = await runAgent(ticket(), deps(model, { store: storeWith(cancelled()), newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["unbacked_commitment"], actions: [] });
+  });
+
+  it("builds no Action when the order cannot be found, asking for the order number", async () => {
+    const model = mockModel(classification({ intents: ["cancel_order"], orderNumbers: ["#4242"] }), draftStep({ reply: "Hi, what is your order number?" }));
+    const result = await runAgent(ticket(), deps(model, { newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "auto", reasonCodes: [], actions: [], snapshot: null });
+  });
+
+  it("builds no Action for an order under another email", async () => {
+    const model = mockModel(cancelCls, draftStep({ reply: "A member of the team will look at this." }));
+    const result = await runAgent(ticket(), deps(model, { store: storeWith(unfulfilledOrder({ email: "someone.else@example.com" })), newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "escalate", reasonCodes: ["email_mismatch"], actions: [], snapshot: null });
+  });
+
+  it("builds no Action when cancel comes with another real Intent", async () => {
+    const model = mockModel(classification({ intents: ["cancel_order", "order_status"] }), draftStep());
+    const result = await runAgent(ticket(), deps(model, { store: storeWith(unfulfilledOrder()), newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "escalate", reasonCodes: ["mutating_multi_intent"], actions: [] });
+  });
+
+  it("keeps the cancel Action and adds the floor code when a Message has an attachment", async () => {
+    const model = mockModel(cancelCls, draftStep({ reply: cancelReply }));
+    const result = await runAgent(
+      ticket({ messages: [message("Please cancel #9001", { hasAttachment: true })] }),
+      deps(model, { store: storeWith(unfulfilledOrder()), newActionId: counter() }),
+    );
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["mutating_action", "has_attachment"] });
+    expect(result.actions.map((a) => a.kind)).toEqual(["cancel_order", "send_reply"]);
+  });
+
+  describe("prompts", () => {
+    const cases: [string, unknown[], () => Store][] = [
+      ["a planned cancel", [cancelCls, draftStep({ reply: cancelReply })], () => storeWith(unfulfilledOrder())],
+      ["a blocked cancel", [cancelCls, draftStep()], () => storeWith(unfulfilledOrder({ financialStatus: "PENDING" }))],
+      ["a cancel after fulfillment", [cancelCls, draftStep()], () => storeWith(order(9001))],
+      ["an already cancelled order", [cancelCls, draftStep()], () => storeWith(cancelled())],
+    ];
+    const ACTION_ID = "0192f3a4-5b6c-7d8e-9f01-23456789abce";
+
+    it.each(cases)("are identical on a second run and hold no date, UUID, Ticket id or Action id: %s", async (_name, steps, makeStore) => {
+      const run = async () => {
+        const model = mockModel(...steps);
+        await runAgent(ticket(), deps(model, { store: makeStore(), newActionId: () => ACTION_ID }));
+        return model.doGenerateCalls.flatMap((c) => c.prompt);
+      };
+      const first = await run();
+      const second = await run();
+      expect(JSON.stringify(first)).toBe(JSON.stringify(second));
+
+      const written = JSON.stringify(first.filter((m) => m.role === "system" || m.role === "user"));
+      expect(written).not.toMatch(ISO_DATE);
+      expect(written).not.toMatch(UUID);
+      expect(written).not.toContain(TICKET_ID);
+      expect(written).not.toContain(ACTION_ID);
+      expect(written).not.toContain(NOW.toISOString());
+    });
   });
 });

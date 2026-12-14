@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Snapshot, SnapshotFulfillment } from "../store/snapshot";
+import { policyConfig } from "../store/policy";
 import { agentConfig } from "./config";
 import { UNHANDLED_INTENT_CODE, type Intent, type ModelFlag } from "./result";
 import { route, type RouteInput } from "./route";
@@ -50,7 +51,7 @@ const snapshot = (over: Partial<Snapshot> = {}): Snapshot => ({
 
 const verified = (snap: Snapshot = snapshot()): VerifyOutcome => ({ kind: "verified", snapshot: snap, refundWindowDays: 30 });
 
-const routeFor = (over: {
+const inputFor = (over: {
   intents?: Intent[];
   confidence?: number;
   flags?: ModelFlag[];
@@ -74,9 +75,11 @@ const routeFor = (over: {
     now: NOW,
     timeZone: ZONE,
     config: agentConfig,
+    policyConfig,
   };
-  return route(input);
+  return input;
 };
+const routeFor = (over: Parameters<typeof inputFor>[0] = {}) => route(inputFor(over));
 
 describe("route: order_status on a verified order", () => {
   it.each([
@@ -273,7 +276,7 @@ describe("route: Intent combinations", () => {
   });
 
   it("does not count other as a second Intent beside a mutating one", () => {
-    expect(routeFor({ intents: ["other", "cancel_order"] })).toMatchObject({ route: "escalate", reasonCodes: [UNHANDLED_INTENT_CODE] });
+    expect(routeFor({ intents: ["other", "refund_request"] })).toMatchObject({ route: "escalate", reasonCodes: [UNHANDLED_INTENT_CODE] });
   });
 
   it("Escalates a lone mutating Intent with the temporary code until it is routed", () => {
@@ -490,5 +493,140 @@ describe("route: PICKED_UP counts as delivered", () => {
   it("combines with a moving fulfillment as the strictest result", () => {
     const out = routeFor({ verify: verified(snapshot({ fulfillments: [fulfillment(), pickedUp()] })) });
     expect(out).toMatchObject({ route: "approval", reasonCodes: ["delivered_status"] });
+  });
+});
+
+const unfulfilled = (over: Partial<Snapshot> = {}) =>
+  snapshot({
+    fulfillmentStatus: "UNFULFILLED",
+    fulfillments: [],
+    lineItems: [{ id: "gid://shopify/LineItem/1", title: "Canvas Tote", quantity: 1, fulfilledQuantity: 0, refundedQuantity: 0, unfulfilledQuantity: 1 }],
+    ...over,
+  });
+const CANCEL_ACTION = { kind: "cancel_order", orderId: "gid://shopify/Order/1", refund: false };
+const cancelRoute = (snap: Snapshot, over: Parameters<typeof routeFor>[0] = {}) =>
+  routeFor({ intents: ["cancel_order"], verify: verified(snap), ...over });
+
+describe("route: cancel_order", () => {
+  it.each([
+    { name: "an unfulfilled order", snap: unfulfilled() },
+    { name: "an unfulfilled order that is paid and has no return", snap: unfulfilled({ financialStatus: "PAID", returnStatus: "NO_RETURN" }) },
+    { name: "an unfulfilled order with a partial refund", snap: unfulfilled({ financialStatus: "PARTIALLY_REFUNDED" }) },
+    { name: "an unfulfilled order with a declined return", snap: unfulfilled({ returnStatus: "RETURN_FAILED" }) },
+  ])("builds a cancel Action for Approval as mutating_action: $name", ({ snap }) => {
+    expect(cancelRoute(snap)).toMatchObject({
+      route: "approval",
+      reasonCodes: ["mutating_action"],
+      actions: [CANCEL_ACTION],
+      draft: { kind: "confirm_cancel" },
+    });
+  });
+
+  it("keeps mutating_action alone when the confidence is low, since the Run is already Approval", () => {
+    expect(cancelRoute(unfulfilled(), { confidence: 0.3 })).toMatchObject({ route: "approval", reasonCodes: ["mutating_action"], actions: [CANCEL_ACTION] });
+  });
+
+  it("adds the floors beside mutating_action", () => {
+    expect(cancelRoute(unfulfilled(), { hasAttachment: true, historyTruncated: true }).reasonCodes).toEqual([
+      "mutating_action",
+      "history_truncated",
+      "has_attachment",
+    ]);
+  });
+
+  it.each([
+    { name: "payment pending", over: { financialStatus: "PENDING" } },
+    { name: "payment authorized only", over: { financialStatus: "AUTHORIZED" } },
+    { name: "a return requested", over: { returnStatus: "RETURN_REQUESTED" } },
+    { name: "a return in progress", over: { returnStatus: "IN_PROGRESS" } },
+  ])("Escalates a blocked cancel as cancel_blocked with no Action: $name", ({ over }) => {
+    expect(cancelRoute(unfulfilled(over))).toMatchObject({
+      route: "escalate",
+      reasonCodes: ["cancel_blocked"],
+      actions: [],
+      draft: { kind: "hand_off" },
+    });
+  });
+
+  it.each([
+    { name: "a fully fulfilled order", snap: snapshot() },
+    {
+      name: "a partly fulfilled order",
+      snap: snapshot({
+        fulfillmentStatus: "PARTIALLY_FULFILLED",
+        lineItems: [
+          { id: "gid://shopify/LineItem/1", title: "Canvas Tote", quantity: 2, fulfilledQuantity: 1, refundedQuantity: 0, unfulfilledQuantity: 1 },
+        ],
+      }),
+    },
+    {
+      name: "an order whose status says unfulfilled but one unit is fulfilled",
+      snap: unfulfilled({
+        lineItems: [{ id: "gid://shopify/LineItem/1", title: "Canvas Tote", quantity: 1, fulfilledQuantity: 1, refundedQuantity: 0, unfulfilledQuantity: 0 }],
+      }),
+    },
+    { name: "a fulfilled order with a return in progress, which is a decline and not a blocked cancel", snap: snapshot({ returnStatus: "IN_PROGRESS" }) },
+    { name: "a fulfilled order with a pending payment", snap: snapshot({ financialStatus: "PENDING" }) },
+  ])("declines a cancel after fulfillment as a reply-only Approval with policy_decline: $name", ({ snap }) => {
+    expect(cancelRoute(snap)).toMatchObject({
+      route: "approval",
+      reasonCodes: ["policy_decline"],
+      actions: [],
+      draft: { kind: "decline_cancel" },
+    });
+  });
+
+  it("confirms an already cancelled order as Auto, with no Action", () => {
+    expect(cancelRoute(snapshot({ cancelledAt: daysAgo(2), cancelReason: "CUSTOMER" }))).toMatchObject({
+      route: "auto",
+      reasonCodes: [],
+      actions: [],
+      draft: { kind: "confirm_cancelled" },
+    });
+  });
+
+  it("confirms an already cancelled order even when its payment or return state would block a cancel", () => {
+    expect(cancelRoute(snapshot({ cancelledAt: daysAgo(2), financialStatus: "PENDING", returnStatus: "IN_PROGRESS" }))).toMatchObject({
+      route: "auto",
+      actions: [],
+    });
+  });
+
+  it("lifts the cancelled confirmation to Approval on low confidence", () => {
+    expect(cancelRoute(snapshot({ cancelledAt: daysAgo(2) }), { confidence: 0.5 })).toMatchObject({ route: "approval", reasonCodes: ["low_confidence"] });
+  });
+
+  it("builds no Action when the order is not found, asking for the order number instead", () => {
+    expect(routeFor({ intents: ["cancel_order"], verify: { kind: "ask_order_number" } })).toMatchObject({ route: "auto", actions: [], draft: { kind: "ask_order_number" } });
+  });
+
+  it("builds no Action when several orders are named", () => {
+    expect(routeFor({ intents: ["cancel_order"], verify: { kind: "ambiguous_order", snapshot: null } })).toMatchObject({
+      route: "approval",
+      reasonCodes: ["ambiguous_order"],
+      actions: [],
+    });
+  });
+
+  it("builds no Action for an order under another email", () => {
+    expect(routeFor({ intents: ["cancel_order"], verify: { kind: "email_mismatch", snapshot: null, draftTools: ["getPolicySection"] } })).toMatchObject({
+      route: "escalate",
+      reasonCodes: ["email_mismatch"],
+      actions: [],
+    });
+  });
+
+  it("builds no Action for a cancel that is Escalated for a flag", () => {
+    expect(cancelRoute(unfulfilled(), { flags: ["legal"] })).toMatchObject({ route: "escalate", reasonCodes: ["legal_threat"], actions: [] });
+  });
+
+  it("builds no Action for a repeated contact", () => {
+    expect(cancelRoute(unfulfilled(), { inboundCount: 3 })).toMatchObject({ route: "escalate", reasonCodes: ["repeated_contact"], actions: [] });
+  });
+
+  it("lets a cancel of a fulfilled order through when the policy config does not limit cancels to before fulfillment", () => {
+    const loosened = { cancel: { onlyBeforeFulfillment: { ...policyConfig.cancel.onlyBeforeFulfillment, value: false } } };
+    const out = route({ ...inputFor({ intents: ["cancel_order"], verify: verified(snapshot()) }), policyConfig: loosened });
+    expect(out).toMatchObject({ route: "approval", reasonCodes: ["mutating_action"], actions: [CANCEL_ACTION] });
   });
 });

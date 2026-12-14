@@ -4,6 +4,7 @@ import type { Snapshot } from "../store/snapshot";
 import { parsePolicy } from "../store/policy/loader";
 import { agentConfig } from "./config";
 import { draft, type DraftInput } from "./draft";
+import type { PlannedAction } from "./route";
 import type { TicketMessage } from "./ticket-input";
 
 const ISO_DATE = /\d{4}-\d{2}-\d{2}/;
@@ -78,6 +79,7 @@ const msg = (text: string, over: Partial<TicketMessage> = {}): TicketMessage => 
   ...over,
 });
 
+const CANCEL: PlannedAction = { kind: "cancel_order", orderId: "gid://shopify/Order/1001", refund: false };
 const ALL_TOOLS = ["getOrderDetails", "getTrackingHistory", "getPolicySection"] as const;
 
 const input = (over: Partial<DraftInput> = {}): DraftInput => ({
@@ -145,7 +147,7 @@ describe("draft", () => {
   it("puts the order number, first name, Intents, Route, plan and policy ids and titles in the prompt, but not the policy text", async () => {
     const model = mockModel(textStep(validDraft));
     await draft(
-      input({ intents: ["order_status", "policy_question"], route: "approval", actions: [{ kind: "send_reply" }] }),
+      input({ intents: ["order_status", "policy_question"], route: "approval", actions: [CANCEL] }),
       deps(model),
     );
 
@@ -301,7 +303,9 @@ describe("draft prompts", () => {
     ["answer", input()],
     ["ask for the order number", input({ plan: { kind: "ask_order_number", tools: ["getPolicySection"] }, snapshot: null })],
     ["hand off", input({ route: "escalate", plan: { kind: "hand_off", tools: [...ALL_TOOLS] }, reasonCodes: ["chargeback_threat"] })],
-    ["a planned cancel", input({ route: "approval", actions: [{ kind: "cancel_order" }, { kind: "send_reply" }] })],
+    ["a planned cancel", input({ route: "approval", plan: { kind: "confirm_cancel", tools: [...ALL_TOOLS] }, actions: [CANCEL] })],
+    ["an already cancelled order", input({ route: "auto", plan: { kind: "confirm_cancelled", tools: [...ALL_TOOLS] } })],
+    ["a cancel declined after fulfillment", input({ route: "approval", plan: { kind: "decline_cancel", tools: [...ALL_TOOLS] }, reasonCodes: ["policy_decline"] })],
     ["a long Ticket", longTicket],
   ];
 
@@ -314,6 +318,28 @@ describe("draft prompts", () => {
     expect(sentText(first)).not.toMatch(ISO_DATE);
     expect(sentText(first)).not.toMatch(UUID);
     expect(sentText(first)).toBe(sentText(second));
+  });
+
+  it("describes a planned cancel in plain words, without the order id, and tells the model not to promise a refund", async () => {
+    const model = mockModel(textStep(validDraft));
+    await draft(input({ route: "approval", plan: { kind: "confirm_cancel", tools: [...ALL_TOOLS] }, actions: [CANCEL] }), deps(model));
+
+    const sent = sentText(model);
+    expect(sent).toContain("cancel the order");
+    expect(sent).toMatch(/being cancelled/);
+    expect(sent).toMatch(/refund/);
+    expect(sent).not.toContain(CANCEL.orderId);
+  });
+
+  it("tells the model what to say about a cancel declined after fulfillment and about one already cancelled", async () => {
+    const declined = mockModel(textStep(validDraft));
+    await draft(input({ route: "approval", plan: { kind: "decline_cancel", tools: [...ALL_TOOLS] }, reasonCodes: ["policy_decline"] }), deps(declined));
+    expect(sentText(declined)).toMatch(/can no longer be cancelled/);
+    expect(sentText(declined)).toMatch(/cancellation/i);
+
+    const already = mockModel(textStep(validDraft));
+    await draft(input({ route: "auto", plan: { kind: "confirm_cancelled", tools: [...ALL_TOOLS] } }), deps(already));
+    expect(sentText(already)).toMatch(/already (been )?cancelled/);
   });
 
   it("holds the fixed earlier-messages marker, and no other count, for a long Ticket", async () => {

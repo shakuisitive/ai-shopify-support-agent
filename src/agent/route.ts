@@ -1,7 +1,7 @@
 import type { AgentConfig } from "./config";
 import type { Classification } from "./classify";
 import { isTrackingStale, isWithinRepeatedContactWindow } from "./dates";
-import type { ActionKind } from "../store/actions";
+import type { PolicyConfig } from "../store/policy/config";
 import type { Snapshot, SnapshotFulfillment } from "../store/snapshot";
 import { MUTATING_INTENTS, UNHANDLED_INTENT_CODE, type Intent, type ModelFlag, type ReasonCode, type Route } from "./result";
 import type { TicketFacts } from "./ticket-input";
@@ -16,12 +16,14 @@ export interface RouteInput {
   now: Date;
   timeZone: string;
   config: Pick<AgentConfig, "confidenceThreshold" | "staleTrackingDays" | "repeatedContact">;
+  policyConfig: Pick<PolicyConfig, "cancel">;
 }
 
-/** An Action the Run proposes. Empty until the mutating Intents are routed. */
-export interface PlannedAction {
-  kind: ActionKind;
-}
+/**
+ * An Action that changes the order, with the inputs its payload is built from. The paired
+ * `send_reply` is not listed: it is built once the reply is written.
+ */
+export type PlannedAction = { kind: "cancel_order"; orderId: string; refund: boolean };
 
 /** The Intents a Draft answers from read-only data. */
 export type ReadOnlyIntent = "order_status" | "policy_question";
@@ -36,6 +38,12 @@ export type DraftPlan =
   | { kind: "answer"; answers: ReadOnlyIntent[]; tools: DraftToolName[] }
   | { kind: "ask_order_number"; tools: DraftToolName[] }
   | { kind: "ask_which_order"; tools: DraftToolName[] }
+  /** A cancel Action is planned: tell the customer the order is being cancelled. */
+  | { kind: "confirm_cancel"; tools: DraftToolName[] }
+  /** The order was already cancelled: confirm it. */
+  | { kind: "confirm_cancelled"; tools: DraftToolName[] }
+  /** The order has a fulfilled item, so it can no longer be cancelled: explain from the Store policy. */
+  | { kind: "decline_cancel"; tools: DraftToolName[] }
   /** An Escalate: an optional holding reply while the Operator takes over. */
   | { kind: "hand_off"; tools: DraftToolName[] };
 
@@ -143,9 +151,36 @@ function escalateDraft(verify: VerifyOutcome, codes: readonly ReasonCode[]): Dra
   return { kind: "hand_off", tools: verify.kind === "verified" ? ALL_TOOLS : POLICY_ONLY };
 }
 
+/** Payment and return states in which Shopify blocks a cancel. */
+const CANCEL_BLOCKING_FINANCIAL_STATUSES = ["PENDING", "AUTHORIZED"];
+const CANCEL_BLOCKING_RETURN_STATUSES = ["RETURN_REQUESTED", "IN_PROGRESS"];
+
+const hasFulfilledItem = (s: Snapshot): boolean =>
+  s.fulfillmentStatus !== "UNFULFILLED" || s.fulfillments.length > 0 || s.lineItems.some((l) => l.fulfilledQuantity > 0);
+
+const isCancelBlocked = (s: Snapshot): boolean =>
+  (s.financialStatus !== null && CANCEL_BLOCKING_FINANCIAL_STATUSES.includes(s.financialStatus)) ||
+  CANCEL_BLOCKING_RETURN_STATUSES.includes(s.returnStatus);
+
+/** What a `cancel_order` request on a verified order comes to. */
+type CancelOutcome =
+  | { kind: "blocked" }
+  | { kind: "action"; action: PlannedAction }
+  | { kind: "decline" }
+  | { kind: "already_cancelled" };
+
+/** An already cancelled order is only confirmed; any fulfilled item is a policy decline; Shopify blockers Escalate. */
+function planCancel(snapshot: Snapshot, policy: RouteInput["policyConfig"]): CancelOutcome {
+  if (snapshot.cancelledAt !== null) return { kind: "already_cancelled" };
+  if (policy.cancel.onlyBeforeFulfillment.value && hasFulfilledItem(snapshot)) return { kind: "decline" };
+  if (isCancelBlocked(snapshot)) return { kind: "blocked" };
+  // A plain cancel keeps the payment as it is: refunds are a separate request.
+  return { kind: "action", action: { kind: "cancel_order", orderId: snapshot.orderId, refund: false } };
+}
+
 /**
  * Chooses the Route and its Reason codes before any Draft. The Route is the strictest of its parts.
- * A mutating Intent is not routed yet and Escalates with the temporary `UNHANDLED_INTENT_CODE`.
+ * A refund or address-change Intent is not routed yet and Escalates with the temporary `UNHANDLED_INTENT_CODE`.
  */
 export function route(input: RouteInput): RouteResult {
   const { verify, classification } = input;
@@ -157,7 +192,7 @@ export function route(input: RouteInput): RouteResult {
     return { route: "escalate", reasonCodes: escalate, actions: [], draft: escalateDraft(verify, escalate) };
   }
 
-  if (intents.some(isMutating)) {
+  if (intents.some((i) => isMutating(i) && i !== "cancel_order")) {
     const codes = [UNHANDLED_INTENT_CODE];
     return { route: "escalate", reasonCodes: codes, actions: [], draft: escalateDraft(verify, codes) };
   }
@@ -165,6 +200,7 @@ export function route(input: RouteInput): RouteResult {
 
   let level: Route = "auto";
   const codes: ReasonCode[] = [];
+  const actions: PlannedAction[] = [];
   let draft: DraftPlan;
   switch (verify.kind) {
     case "ask_order_number":
@@ -179,6 +215,26 @@ export function route(input: RouteInput): RouteResult {
       draft = { kind: "answer", answers, tools: verify.draftTools };
       break;
     case "verified":
+      if (intents.includes("cancel_order")) {
+        const cancel = planCancel(verify.snapshot, input.policyConfig);
+        if (cancel.kind === "blocked") {
+          const blocked: ReasonCode[] = ["cancel_blocked"];
+          return { route: "escalate", reasonCodes: blocked, actions: [], draft: escalateDraft(verify, blocked) };
+        }
+        if (cancel.kind === "action") {
+          level = "approval";
+          codes.push("mutating_action");
+          actions.push(cancel.action);
+          draft = { kind: "confirm_cancel", tools: ALL_TOOLS };
+        } else if (cancel.kind === "decline") {
+          level = "approval";
+          codes.push("policy_decline");
+          draft = { kind: "decline_cancel", tools: ALL_TOOLS };
+        } else {
+          draft = { kind: "confirm_cancelled", tools: ALL_TOOLS };
+        }
+        break;
+      }
       if (answers.includes("order_status")) codes.push(...orderStatusCodes(verify.snapshot, input));
       if (codes.length > 0) level = "approval";
       draft = { kind: "answer", answers, tools: ALL_TOOLS };
@@ -199,5 +255,5 @@ export function route(input: RouteInput): RouteResult {
     level = "approval";
     codes.push(...floors);
   }
-  return { route: level, reasonCodes: unique(codes), actions: [], draft };
+  return { route: level, reasonCodes: unique(codes), actions, draft };
 }

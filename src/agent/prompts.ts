@@ -1,6 +1,5 @@
 import { capHistory, type TicketInput } from "./ticket-input";
 import type { AgentConfig } from "./config";
-import type { ActionKind } from "../store/actions";
 import type { StorePolicy } from "../store/policy/loader";
 import type { Snapshot } from "../store/snapshot";
 import { INTENTS, MODEL_FLAGS, type Intent, type Route } from "./result";
@@ -73,12 +72,13 @@ const INTENT_WORDS: Record<Intent, string> = {
   other: "something else",
 };
 
-const ACTION_WORDS: Record<ActionKind, string> = {
-  send_reply: "send this reply",
-  cancel_order: "cancel the order",
-  refund_order: "refund the order",
-  update_shipping_address: "change the shipping address",
-};
+/** A planned Action in plain words: no order id, amount or date. */
+function actionWords(action: PlannedAction): string {
+  switch (action.kind) {
+    case "cancel_order":
+      return action.refund ? "cancel the order and refund the customer" : "cancel the order (no refund is part of this)";
+  }
+}
 
 function planWords(plan: DraftPlan): string {
   switch (plan.kind) {
@@ -88,6 +88,12 @@ function planWords(plan: DraftPlan): string {
       return "Ask the customer for their order number. Say nothing else about any order.";
     case "ask_which_order":
       return "Ask the customer which order they mean. Say nothing else about any order.";
+    case "confirm_cancel":
+      return "Tell the customer their order is being cancelled once the team has approved it. Say nothing about a refund, an amount or a date: nothing in the plan promises any.";
+    case "confirm_cancelled":
+      return "Tell the customer their order has already been cancelled. Promise nothing else, and say nothing about a refund, an amount or a date.";
+    case "decline_cancel":
+      return "Tell the customer kindly that their order has already been fulfilled, so it can no longer be cancelled under the Store policy. Read the cancellation section and cite it. You may say a refund can be requested after delivery. Offer nothing else.";
     case "hand_off":
       return "Write a short holding reply: tell the customer a member of the team will look at this and get back to them. Promise nothing else.";
   }
@@ -105,7 +111,7 @@ export interface DraftPromptInput {
 
 /** Everything the Draft needs in one fixed layout; the policy text is read through the tool, not pasted. */
 export function renderDraftPrompt(input: DraftPromptInput, limits: AgentConfig["historyCap"]): string {
-  const actions = input.actions.length === 0 ? ["- none"] : input.actions.map((a) => `- ${ACTION_WORDS[a.kind]}`);
+  const actions = input.actions.length === 0 ? ["- none"] : input.actions.map((a) => `- ${actionWords(a)}`);
   return [
     "Write the reply for this support Ticket.",
     `Order number: ${input.snapshot?.name ?? "none verified"}`,

@@ -1,13 +1,14 @@
 import type { LanguageModel } from "ai";
 import type { StorePolicy } from "../store/policy/loader";
 import { getStorePolicy, policyConfig as defaultPolicyConfig, type PolicyConfig } from "../store/policy";
+import { buildCancelOrder, buildSendReply, type ActionPayload } from "../store/actions";
 import type { Store } from "../store/snapshot";
 import { classify } from "./classify";
 import { resolveAgentConfig, type AgentConfigOverrides } from "./config";
 import { draft } from "./draft";
 import { applyDraftChecks } from "./draft-checks";
 import type { AgentResult, ModelCallRecord, ReasonCode } from "./result";
-import { route } from "./route";
+import { route, type PlannedAction } from "./route";
 import { capHistory, readTicketFacts, type TicketInput } from "./ticket-input";
 import { verifyOrder } from "./verify";
 
@@ -47,6 +48,14 @@ const EMPTY: AgentResult = {
 
 const escalated = (code: ReasonCode, over: Partial<AgentResult>): AgentResult => ({ ...EMPTY, reasonCodes: [code], ...over });
 
+/** The payload of a planned Action, with its id from the caller. */
+function buildPlanned(action: PlannedAction, ticketId: string, newActionId: () => string): ActionPayload {
+  switch (action.kind) {
+    case "cancel_order":
+      return buildCancelOrder({ actionId: newActionId(), ticketId, orderId: action.orderId, refund: action.refund });
+  }
+}
+
 /**
  * One customer email in, one decision out: Classify, verify the order, route in code, then Draft.
  * Every dependency is an argument, so the same inputs give the same prompts. A store outage, an
@@ -82,6 +91,7 @@ export async function runAgent(ticket: TicketInput, deps: AgentDeps): Promise<Ag
     now: deps.now,
     timeZone: deps.timeZone,
     config,
+    policyConfig,
   });
 
   const snapshot = verify.kind === "verified" ? verify.snapshot : null;
@@ -98,6 +108,9 @@ export async function runAgent(ticket: TicketInput, deps: AgentDeps): Promise<Ag
     retryable: verify.kind === "store_unavailable",
     outcome: verify.kind === "store_unavailable" ? "store_unavailable" : "completed",
   };
+
+  // An Escalate carries no Actions. The ids are taken in a fixed order: the planned Actions, then the reply.
+  const planned = routed.route === "escalate" ? [] : routed.actions.map((a) => buildPlanned(a, ticket.ticketId, deps.newActionId));
 
   const drafted = await draft(
     {
@@ -124,13 +137,19 @@ export async function runAgent(ticket: TicketInput, deps: AgentDeps): Promise<Ag
         reply: drafted.draft,
         toolResults: drafted.toolResults,
         snapshot,
-        actions: routed.actions,
+        actions: planned.map((payload) => ({ kind: payload.kind, payload })),
         floors: facts,
       });
+      // The reply travels with the Actions it describes, so both are approved or rejected together.
+      const actions =
+        planned.length > 0 && checked.route !== "escalate"
+          ? [...planned, buildSendReply({ actionId: deps.newActionId(), ticketId: ticket.ticketId, text: drafted.draft.reply })]
+          : [];
       return {
         ...base,
         route: checked.route,
         reasonCodes: checked.reasonCodes,
+        actions,
         draft: drafted.draft,
         toolCalls: drafted.toolCalls,
         modelCalls: [...modelCalls, ...drafted.modelCalls],
