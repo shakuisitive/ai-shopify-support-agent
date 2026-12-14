@@ -64,10 +64,12 @@ export async function draft(input: DraftInput, deps: DraftDeps): Promise<DraftOu
   const modelCalls: ModelCallRecord[] = [];
   const record = (usage: unknown) => modelCalls.push({ role: "draft", modelId, usage });
 
-  const allTools = createDraftTools(input.snapshot, { timeZone: deps.timeZone, policy: deps.policy }) as ToolSet;
+  // After an email mismatch the order is not the sender's: nothing of it is registered or shown, whatever the caller passed.
+  const snapshot = input.reasonCodes.includes("email_mismatch") ? null : input.snapshot;
+  const allTools = createDraftTools(snapshot, { timeZone: deps.timeZone, policy: deps.policy }) as ToolSet;
   const tools = Object.fromEntries(Object.entries(allTools).filter(([name]) => (plan.tools as readonly string[]).includes(name)));
 
-  const prompt = renderDraftPrompt({ ...input, plan, policyIndex: deps.policy.index }, deps.config.historyCap);
+  const prompt = renderDraftPrompt({ ...input, plan, snapshot, policyIndex: deps.policy.index }, deps.config.historyCap);
 
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     try {

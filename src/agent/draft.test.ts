@@ -210,6 +210,15 @@ describe("draft tools", () => {
     expect(sentText(model)).not.toContain("Dana");
   });
 
+  it("registers only the policy tool and shows nothing of the order after an email mismatch, even if given a Snapshot", async () => {
+    const model = mockModel(textStep(validDraft));
+    await draft(input({ route: "escalate", reasonCodes: ["email_mismatch"], plan: { kind: "hand_off", tools: [...ALL_TOOLS] } }), deps(model));
+
+    expect(registeredTools(model)).toEqual(["getPolicySection"]);
+    expect(sentText(model)).not.toContain("Dana");
+    expect(sentText(model)).toContain("Order number: none verified");
+  });
+
   it("registers only the tools the plan names, even when the Snapshot would allow more", async () => {
     const model = mockModel(textStep(validDraft));
     await draft(input({ plan: { kind: "ask_which_order", tools: ["getPolicySection"] } }), deps(model));
@@ -281,22 +290,22 @@ describe("draft failures", () => {
 });
 
 describe("draft prompts", () => {
+  const longTicket = input({
+    ticket: { messages: Array.from({ length: 12 }, (_, i) => msg(`Message number ${i}`, { direction: i % 2 ? "outbound" : "inbound" })) },
+  });
   const cases: [string, DraftInput][] = [
     ["answer", input()],
     ["ask for the order number", input({ plan: { kind: "ask_order_number", tools: ["getPolicySection"] }, snapshot: null })],
     ["hand off", input({ route: "escalate", plan: { kind: "hand_off", tools: [...ALL_TOOLS] }, reasonCodes: ["chargeback_threat"] })],
     ["a planned cancel", input({ route: "approval", actions: [{ kind: "cancel_order" }, { kind: "send_reply" }] })],
-    [
-      "a long Ticket",
-      input({ ticket: { messages: Array.from({ length: 12 }, (_, i) => msg(`Message number ${i}`, { direction: i % 2 ? "outbound" : "inbound" })) } }),
-    ],
+    ["a long Ticket", longTicket],
   ];
 
-  it.each(cases)("holds no ISO date or UUID, and is identical on a second run: %s", async (_name, one) => {
+  it.each(cases)("holds no ISO date or UUID, and is identical on a second run: %s", async (_name, ticketCase) => {
     const first = mockModel(textStep(validDraft));
     const second = mockModel(textStep(validDraft));
-    await draft(one, deps(first));
-    await draft(one, deps(second));
+    await draft(ticketCase, deps(first));
+    await draft(ticketCase, deps(second));
 
     expect(sentText(first)).not.toMatch(ISO_DATE);
     expect(sentText(first)).not.toMatch(UUID);
@@ -305,8 +314,7 @@ describe("draft prompts", () => {
 
   it("holds the fixed earlier-messages marker, and no other count, for a long Ticket", async () => {
     const model = mockModel(textStep(validDraft));
-    const long = cases.find(([name]) => name === "a long Ticket")![1];
-    await draft(long, deps(model));
+    await draft(longTicket, deps(model));
 
     expect(sentText(model)).toContain("[4 earlier messages not shown]");
   });
