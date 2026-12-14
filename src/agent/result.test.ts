@@ -14,13 +14,12 @@ describe("closed lists", () => {
   });
 
   it("has no read time or trace id on the result", () => {
-    const keys: (keyof AgentResult)[] = [
-      "intents", "confidence", "extracted", "flags", "route", "reasonCodes", "snapshot",
-      "draft", "toolCalls", "actions", "modelCalls", "retryable", "outcome",
-    ];
-    expect(keys).toHaveLength(13);
+    const result: AgentResult = {
+      intents: [], confidence: null, extracted: null, flags: [], route: "escalate", reasonCodes: [],
+      snapshot: null, draft: null, toolCalls: [], actions: [], modelCalls: [], retryable: false, outcome: "completed",
+    };
+    expect(Object.keys(result).filter((k) => /time|trace|readAt|At$/i.test(k))).toEqual([]);
     // @ts-expect-error no such key
-    const bad: keyof AgentResult = "traceId";
-    expect(bad).toBe("traceId");
+    void result.traceId;
   });
 });

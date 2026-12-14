@@ -21,7 +21,8 @@ export const agentConfigSchema = z.strictObject({
 
 export type AgentConfig = z.infer<typeof agentConfigSchema>;
 
-export type AgentConfigOverrides = { [K in keyof AgentConfig]?: Partial<AgentConfig[K]> | AgentConfig[K] };
+/** Top-level keys may be overridden; a nested object is replaced whole, not merged. */
+export type AgentConfigOverrides = Partial<AgentConfig>;
 
 /** The refund window is not here: it comes from the policy config. */
 export const agentConfig: AgentConfig = agentConfigSchema.parse({
