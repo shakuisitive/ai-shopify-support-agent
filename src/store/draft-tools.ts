@@ -1,22 +1,31 @@
 import { tool } from "ai";
 import { z } from "zod";
+import type { StorePolicy } from "./policy/loader";
 import type { Snapshot } from "./snapshot";
 import { formatInZone } from "./time";
 
 export interface DraftToolsOptions {
   /** IANA zone every date-time is rendered in. */
   timeZone: string;
+  /** The Store policy `getPolicySection` reads from. */
+  policy: StorePolicy;
 }
 
 /**
  * Read-only Draft tools bound to one verified order. They read the Snapshot
  * passed in and make no Shopify call. Outputs are explicit allow-lists, never
  * spreads of the Snapshot: no address, tags, test flag or volatile values.
- * Without a Snapshot nothing is registered.
+ * Without a Snapshot only `getPolicySection` is registered.
  */
 export function createDraftTools(snapshot: Snapshot | null, opts: DraftToolsOptions) {
-  if (!snapshot) return {};
   const when = (iso: string | null) => (iso === null ? null : formatInZone(iso, opts.timeZone));
+
+  const getPolicySection = tool({
+    description: "Read one Policy section of the Store policy by id. Returns { id, title, text }.",
+    inputSchema: z.object({ id: z.string() }),
+    execute: async ({ id }) => opts.policy.getSection(id) ?? { error: "unknown_section" as const },
+  });
+  if (!snapshot) return { getPolicySection };
 
   return {
     getOrderDetails: tool({
@@ -65,5 +74,6 @@ export function createDraftTools(snapshot: Snapshot | null, opts: DraftToolsOpti
         })),
       }),
     }),
+    getPolicySection,
   };
 }

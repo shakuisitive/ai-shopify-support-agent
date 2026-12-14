@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { createDraftTools } from "./draft-tools";
+import { parsePolicy } from "./policy/loader";
 import { formatInZone } from "./time";
 import type { Snapshot } from "./snapshot";
 import { states } from "./testing/snapshot-states";
 
 const TZ = "America/New_York";
+const policy = parsePolicy("## Returns {#returns}\nReturn within 30 days.\n");
+const OPTS = { timeZone: TZ, policy };
 const byLabel = (label: string): Snapshot => {
   const s = states.find((x) => x.label === label);
   if (!s) throw new Error(`no state ${label}`);
@@ -13,28 +16,41 @@ const byLabel = (label: string): Snapshot => {
 
 type Tools = ReturnType<typeof createDraftTools>;
 
-async function call(tools: Tools, name: "getOrderDetails" | "getTrackingHistory") {
+async function call(tools: Tools, name: "getOrderDetails" | "getTrackingHistory" | "getPolicySection", input: object = {}) {
   const t = tools[name];
   if (!t?.execute) throw new Error(`${name} missing`);
-  return t.execute({}, { toolCallId: "1", messages: [] } as never);
+  return t.execute(input as never, { toolCallId: "1", messages: [] } as never);
 }
 
 describe("createDraftTools", () => {
-  it("registers nothing without a verified order", () => {
-    expect(Object.keys(createDraftTools(null, { timeZone: TZ }))).toEqual([]);
+  it("registers only getPolicySection without a verified order", () => {
+    expect(Object.keys(createDraftTools(null, OPTS))).toEqual(["getPolicySection"]);
   });
 
-  it("registers both order tools with a snapshot", () => {
-    expect(Object.keys(createDraftTools(byLabel("unfulfilled"), { timeZone: TZ }))).toEqual([
+  it("registers all three tools with a snapshot", () => {
+    expect(Object.keys(createDraftTools(byLabel("unfulfilled"), OPTS))).toEqual([
       "getOrderDetails",
       "getTrackingHistory",
+      "getPolicySection",
     ]);
+  });
+});
+
+describe("getPolicySection", () => {
+  it("returns id, title and text, with or without an order", async () => {
+    const expected = { id: "returns", title: "Returns", text: "Return within 30 days." };
+    expect(await call(createDraftTools(null, OPTS), "getPolicySection", { id: "returns" })).toEqual(expected);
+    expect(await call(createDraftTools(byLabel("unfulfilled"), OPTS), "getPolicySection", { id: "returns" })).toEqual(expected);
+  });
+
+  it("returns unknown_section for an unknown id", async () => {
+    expect(await call(createDraftTools(null, OPTS), "getPolicySection", { id: "nope" })).toEqual({ error: "unknown_section" });
   });
 });
 
 describe("getOrderDetails", () => {
   it("returns per-line state, refund state, totals and the delivered date", async () => {
-    const out = await call(createDraftTools(byLabel("partly refunded"), { timeZone: TZ }), "getOrderDetails");
+    const out = await call(createDraftTools(byLabel("partly refunded"), OPTS), "getOrderDetails");
     expect(out).toEqual({
       orderNumber: "#5901",
       customerFirstName: "Ana",
@@ -54,11 +70,11 @@ describe("getOrderDetails", () => {
 
   it("reports the delivered date and cancel time in the store timezone", async () => {
     const delivered = await call(
-      createDraftTools(byLabel("partly fulfilled with two fulfillments"), { timeZone: TZ }),
+      createDraftTools(byLabel("partly fulfilled with two fulfillments"), OPTS),
       "getOrderDetails",
     );
     expect(delivered).toMatchObject({ deliveredAt: "2026-12-12 05:15 -05:00", fulfillmentStatus: "PARTIALLY_FULFILLED" });
-    const cancelled = await call(createDraftTools(byLabel("cancelled"), { timeZone: TZ }), "getOrderDetails");
+    const cancelled = await call(createDraftTools(byLabel("cancelled"), OPTS), "getOrderDetails");
     expect(cancelled).toMatchObject({ cancelledAt: "2026-12-13 19:04 -05:00", financialStatus: "REFUNDED" });
   });
 });
@@ -66,7 +82,7 @@ describe("getOrderDetails", () => {
 describe("getTrackingHistory", () => {
   it("returns every fulfillment with events, carrier, tracking URL and estimate", async () => {
     const out = await call(
-      createDraftTools(byLabel("partly fulfilled with two fulfillments"), { timeZone: TZ }),
+      createDraftTools(byLabel("partly fulfilled with two fulfillments"), OPTS),
       "getTrackingHistory",
     );
     expect(out).toEqual({
@@ -94,7 +110,7 @@ describe("getTrackingHistory", () => {
   });
 
   it("returns an empty list for an order with no fulfillments", async () => {
-    const out = await call(createDraftTools(byLabel("unfulfilled"), { timeZone: TZ }), "getTrackingHistory");
+    const out = await call(createDraftTools(byLabel("unfulfilled"), OPTS), "getTrackingHistory");
     expect(out).toEqual({ fulfillments: [] });
   });
 });
@@ -127,12 +143,12 @@ describe("allow-lists", () => {
     const polluted = { ...expected, tags: ["seed:x"], test: true, phone: "+15550100" } as Snapshot;
 
     it.each(["getOrderDetails", "getTrackingHistory"] as const)("%s exposes only allow-listed keys", async (name) => {
-      const out = await call(createDraftTools(polluted, { timeZone: TZ }), name);
+      const out = await call(createDraftTools(polluted, OPTS), name);
       expect([...keysOf(out)].filter((k) => !allowed[name].has(k))).toEqual([]);
     });
 
     it.each(["getOrderDetails", "getTrackingHistory"] as const)("%s never exposes the address, tags or test flag", async (name) => {
-      const text = JSON.stringify(await call(createDraftTools(polluted, { timeZone: TZ }), name));
+      const text = JSON.stringify(await call(createDraftTools(polluted, OPTS), name));
       const address = expected.shippingAddress;
       for (const secret of ["seed:x", "tags", '"test"', "+15550100", address?.address1, address?.city, address?.lastName]) {
         if (secret) expect(text).not.toContain(secret);
@@ -140,8 +156,8 @@ describe("allow-lists", () => {
     });
 
     it.each(["getOrderDetails", "getTrackingHistory"] as const)("%s gives identical output for identical input", async (name) => {
-      expect(await call(createDraftTools(expected, { timeZone: TZ }), name)).toEqual(
-        await call(createDraftTools(structuredClone(expected), { timeZone: TZ }), name),
+      expect(await call(createDraftTools(expected, OPTS), name)).toEqual(
+        await call(createDraftTools(structuredClone(expected), OPTS), name),
       );
     });
   });
