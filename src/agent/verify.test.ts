@@ -102,6 +102,12 @@ describe("verifyOrder: a named order", () => {
     expect(out).toEqual({ kind: "ambiguous_order", snapshot: null });
   });
 
+  it("gives ambiguous_order when one name matches more than one order", async () => {
+    const twin = order(9001, { id: "gid://shopify/Order/9901" });
+    const out = await run(storeWith(order(9001), twin), { orderNumbers: ["#9001"] });
+    expect(out).toEqual({ kind: "ambiguous_order", snapshot: null });
+  });
+
   it("counts the same order named twice, in different spellings, as one", async () => {
     const out = await run(storeWith(order(9001)), { orderNumbers: ["#9001", "order 9001"] });
     expect(out.kind).toBe("verified");
@@ -150,29 +156,31 @@ describe("verifyOrder: the 60-day rule", () => {
 });
 
 describe("verifyOrder: no order named", () => {
-  const emailOnly = (...orders: SharedOrder[]) => storeWith(...orders);
-
   it("uses the one order found by the sender's email", async () => {
-    const out = await run(emailOnly(order(9001)));
+    const out = await run(storeWith(order(9001)));
     expect(out.kind === "verified" && out.snapshot.name).toBe("#9001");
   });
 
   it("asks for the order number when the email matches nothing", async () => {
-    expect(await run(emailOnly(), { senderEmail: "nobody@example.com" })).toEqual({ kind: "ask_order_number" });
+    expect(await run(storeWith(), { senderEmail: "nobody@example.com" })).toEqual({ kind: "ask_order_number" });
   });
 
-  it("ignores orders older than 60 days when matching by email", async () => {
-    const out = await run(emailOnly(order(9001, { processedDaysAgo: 61 })));
-    expect(out).toEqual({ kind: "ask_order_number" });
+  it.each([
+    { days: 59, kind: "verified" },
+    { days: 60, kind: "verified" },
+    { days: 61, kind: "ask_order_number" },
+  ])("an email-matched order processed $days days ago gives $kind", async ({ days, kind }) => {
+    const out = await run(storeWith(order(9001, { processedDaysAgo: days })));
+    expect(out.kind).toBe(kind);
   });
 
   it("uses the one recent order when an older one also matches", async () => {
-    const out = await run(emailOnly(order(9001, { processedDaysAgo: 80 }), order(9002, { processedDaysAgo: 10 })));
+    const out = await run(storeWith(order(9001, { processedDaysAgo: 80 }), order(9002, { processedDaysAgo: 10 })));
     expect(out.kind === "verified" && out.snapshot.name).toBe("#9002");
   });
 
   describe("with several recent orders", () => {
-    const several = () => emailOnly(order(9001, { processedDaysAgo: 20 }), order(9002, { processedDaysAgo: 2 }), order(9003, { processedDaysAgo: 9 }));
+    const several = () => storeWith(order(9001, { processedDaysAgo: 20 }), order(9002, { processedDaysAgo: 2 }), order(9003, { processedDaysAgo: 9 }));
 
     it("uses the newest for order_status", async () => {
       const out = await run(several(), { intents: ["order_status"] });
@@ -184,7 +192,7 @@ describe("verifyOrder: no order named", () => {
       expect(out.kind === "verified" && out.snapshot.name).toBe("#9002");
     });
 
-    it.each<Intent>(["cancel_order", "refund_request", "address_change"])("gives ambiguous_order for %s", async (intent) => {
+    it.each<Intent>(["cancel_order", "refund_request", "address_change", "policy_question", "other"])("gives ambiguous_order for %s", async (intent) => {
       expect(await run(several(), { intents: [intent] })).toEqual({ kind: "ambiguous_order", snapshot: null });
     });
   });

@@ -44,7 +44,7 @@ const AMBIGUOUS: VerifyOutcome = { kind: "ambiguous_order", snapshot: null };
  */
 export async function verifyOrder(input: VerifyInput, deps: VerifyDeps): Promise<VerifyOutcome> {
   try {
-    return await verify(input, deps);
+    return await resolveOrder(input, deps);
   } catch (error) {
     if (error instanceof StoreError && (error.detail.kind === "unreachable" || error.detail.kind === "unclear")) {
       return { kind: "store_unavailable", retryable: true };
@@ -53,7 +53,7 @@ export async function verifyOrder(input: VerifyInput, deps: VerifyDeps): Promise
   }
 }
 
-async function verify(input: VerifyInput, deps: VerifyDeps): Promise<VerifyOutcome> {
+async function resolveOrder(input: VerifyInput, deps: VerifyDeps): Promise<VerifyOutcome> {
   const named = [...new Set(input.orderNumbers.map(normaliseOrderNumber).filter((n): n is string => n !== null))];
   if (named.length > 1) return AMBIGUOUS;
 
@@ -75,9 +75,11 @@ async function verify(input: VerifyInput, deps: VerifyDeps): Promise<VerifyOutco
     // The store already keeps exact owner matches, newest first.
     const recent = (await deps.store.findOrdersByEmail(input.senderEmail)).filter((ref) => !tooOld(ref));
     if (recent.length === 0) return ASK;
-    // Newest wins only when nothing is being changed; otherwise the customer must say which order.
+    // Several orders: the newest answers an order-status question (read-only Intents may sit beside it).
+    // For anything else the customer must say which order.
     const changesOrder = input.intents.some((i) => (MUTATING_INTENTS as readonly Intent[]).includes(i));
-    if (recent.length > 1 && changesOrder) return AMBIGUOUS;
+    const newestIsEnough = input.intents.includes("order_status") && !changesOrder;
+    if (recent.length > 1 && !newestIsEnough) return AMBIGUOUS;
     chosen = recent[0]!;
   }
 
