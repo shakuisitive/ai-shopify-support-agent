@@ -1,5 +1,5 @@
 import { StoreError } from "../errors";
-import { DEFAULT_EMAIL_LOOKUP_LIMIT, normaliseEmail, selectEmailMatches } from "../email-match";
+import { normaliseEmail, selectEmailMatches } from "../email-match";
 import { normaliseOrderNumber } from "../order-number";
 import { snapshotSchema, type OrderRef, type Snapshot, type Store } from "../snapshot";
 import type { ShopifyClient } from "./client";
@@ -61,7 +61,7 @@ export function createShopifyStore(client: ShopifyClient, opts: ShopifyStoreOpti
       const wanted = normaliseEmail(email);
       if (!wanted) return [];
       const data = await client.read<{ orders: { nodes: OrderNode[] } }>(FIND_BY_EMAIL, {
-        query: `email:${wanted}`,
+        query: `email:"${wanted.replace(/["\\]/g, "")}"`,
       });
       const refs = data.orders.nodes.map((o) => ({
         id: o.id,
@@ -69,7 +69,7 @@ export function createShopifyStore(client: ShopifyClient, opts: ShopifyStoreOpti
         email: o.email,
         processedAt: o.processedAt,
       }));
-      return selectEmailMatches(refs, wanted, opts.emailLookupLimit ?? DEFAULT_EMAIL_LOOKUP_LIMIT);
+      return selectEmailMatches(refs, wanted, opts.emailLookupLimit);
     },
 
     async buildSnapshot(orderId): Promise<Snapshot> {

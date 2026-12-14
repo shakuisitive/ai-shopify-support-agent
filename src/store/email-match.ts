@@ -7,7 +7,7 @@ export function normaliseEmail(email: string): string {
 }
 
 /** Keeps exact address matches, newest first, up to `limit`. */
-export function selectEmailMatches(refs: OrderRef[], email: string, limit: number): OrderRef[] {
+export function selectEmailMatches(refs: OrderRef[], email: string, limit: number = DEFAULT_EMAIL_LOOKUP_LIMIT): OrderRef[] {
   const wanted = normaliseEmail(email);
   return refs
     .filter((r) => r.email !== null && normaliseEmail(r.email) === wanted)

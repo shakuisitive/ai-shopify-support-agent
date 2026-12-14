@@ -1,6 +1,6 @@
 import { sharedOrders, type SharedOrder } from "../evals/orders";
 import { StoreError } from "./errors";
-import { DEFAULT_EMAIL_LOOKUP_LIMIT, selectEmailMatches } from "./email-match";
+import { selectEmailMatches } from "./email-match";
 import { normaliseOrderNumber } from "./order-number";
 import { snapshotSchema, type Store } from "./snapshot";
 
@@ -35,7 +35,7 @@ export function createFakeStore(opts: FakeStoreOptions): Store {
     async findOrdersByEmail(email) {
       guard("findOrdersByEmail");
       const refs = orders.map((o) => ({ id: o.id, name: o.name, email: o.email, processedAt: processedAt(o) }));
-      return selectEmailMatches(refs, email, opts.emailLookupLimit ?? DEFAULT_EMAIL_LOOKUP_LIMIT);
+      return selectEmailMatches(refs, email, opts.emailLookupLimit);
     },
     async buildSnapshot(orderId) {
       guard("buildSnapshot");

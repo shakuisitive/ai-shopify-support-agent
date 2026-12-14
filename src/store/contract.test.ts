@@ -127,6 +127,10 @@ describe.each<[string, (opts?: StoreOptions) => Store]>([
       expect(await make().findOrdersByEmail("  ANA.Example@example.COM \n")).toEqual([anaUpper, ana, anaOld]);
     });
 
+    it("returns nothing for a blank address", async () => {
+      expect(await make().findOrdersByEmail("   ")).toEqual([]);
+    });
+
     it("returns nothing when there are no orders", async () => {
       expect(await make().findOrdersByEmail("nobody@example.com")).toEqual([]);
     });
