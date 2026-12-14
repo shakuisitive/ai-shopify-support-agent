@@ -37,7 +37,7 @@ export function createShopifyStore(client: ShopifyClient): Store {
     async findOrdersByNumber(rawText): Promise<OrderRef[]> {
       const name = normaliseOrderNumber(rawText);
       if (!name) return [];
-      const data = await client.graphql<{ orders: { nodes: OrderNode[] } }>(FIND_BY_NAME, {
+      const data = await client.read<{ orders: { nodes: OrderNode[] } }>(FIND_BY_NAME, {
         query: `name:${name}`,
       });
       return data.orders.nodes
@@ -46,7 +46,7 @@ export function createShopifyStore(client: ShopifyClient): Store {
     },
 
     async buildSnapshot(orderId): Promise<Snapshot> {
-      const data = await client.graphql<{ order: SnapshotNode | null }>(SNAPSHOT_QUERY, { id: orderId });
+      const data = await client.read<{ order: SnapshotNode | null }>(SNAPSHOT_QUERY, { id: orderId });
       const o = data.order;
       if (!o) throw new StoreError({ kind: "not_found", what: "order" });
       return snapshotSchema.parse({
