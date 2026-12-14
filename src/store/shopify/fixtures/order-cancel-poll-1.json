@@ -1,0 +1,22 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "job": {
+        "id": "gid://shopify/Job/e5b71f8b-87ab-4a2f-8aff-425b4378b80b",
+        "done": true
+      }
+    },
+    "extensions": {
+      "cost": {
+        "requestedQueryCost": 1,
+        "actualQueryCost": 1,
+        "throttleStatus": {
+          "maximumAvailable": 2000,
+          "currentlyAvailable": 1999,
+          "restoreRate": 100
+        }
+      }
+    }
+  }
+}

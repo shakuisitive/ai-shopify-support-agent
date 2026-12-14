@@ -1,0 +1,26 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "orderCancel": {
+        "job": {
+          "id": "gid://shopify/Job/cc2beaa9-2a6a-437b-8703-c9cc0266288b",
+          "done": false
+        },
+        "orderCancelUserErrors": [],
+        "userErrors": []
+      }
+    },
+    "extensions": {
+      "cost": {
+        "requestedQueryCost": 10,
+        "actualQueryCost": 10,
+        "throttleStatus": {
+          "maximumAvailable": 2000,
+          "currentlyAvailable": 1990,
+          "restoreRate": 100
+        }
+      }
+    }
+  }
+}

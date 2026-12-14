@@ -170,3 +170,41 @@ export function buildRefundOrder(input: {
     },
   };
 }
+
+export type CancelOrderVariables = {
+  orderId: string;
+  reason: "CUSTOMER";
+  restock: true;
+  notifyCustomer: false;
+  /** The Ticket id, so the cancel can be traced back. */
+  staffNote: string;
+  /** Present only when the customer is refunded. Left out, Shopify cancels without a refund (checked live). */
+  refundMethod?: { originalPaymentMethodsRefund: true };
+};
+
+/**
+ * The exact `orderCancel` variables. Reason, restock and notifications are fixed.
+ * Checks the shape only: whether the order may be cancelled is decided by `route()`.
+ */
+export function buildCancelOrder(input: {
+  actionId: string;
+  ticketId: string;
+  orderId: string;
+  refund: boolean;
+}): ActionPayload<CancelOrderVariables> {
+  return {
+    kind: "cancel_order",
+    actionId: input.actionId,
+    ticketId: input.ticketId,
+    orderId: input.orderId,
+    operation: "orderCancel",
+    variables: {
+      orderId: input.orderId,
+      reason: "CUSTOMER",
+      restock: true,
+      notifyCustomer: false,
+      staffNote: input.ticketId,
+      ...(input.refund ? { refundMethod: { originalPaymentMethodsRefund: true as const } } : {}),
+    },
+  };
+}

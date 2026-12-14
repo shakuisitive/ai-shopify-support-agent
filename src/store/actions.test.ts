@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRefundOrder, buildSendReply, buildUpdateShippingAddress, serialisePayload } from "./actions";
+import { buildCancelOrder, buildRefundOrder, buildSendReply, buildUpdateShippingAddress, serialisePayload } from "./actions";
 
 const ACTION_ID = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 const TICKET_ID = "0190a1b2-0000-7000-8000-000000000001";
@@ -173,5 +173,44 @@ describe("refund_order builder", () => {
     const zero = { amount: "0.0", currencyCode: "PKR" };
     expect(() => build({ ...preview, amount: zero, transactions: [{ ...preview.transactions[0]!, amount: zero }] })).toThrow(/zero/);
     expect(() => build({ ...preview, amount: { amount: "-1.0", currencyCode: "PKR" } })).toThrow(/zero/);
+  });
+});
+
+describe("cancel_order builder", () => {
+  const cancel = (refund: boolean) => buildCancelOrder({ actionId: ACTION_ID, ticketId: TICKET_ID, orderId: ORDER_ID, refund });
+
+  it("refunds to the original payment methods when the refund flag is set", () => {
+    expect(cancel(true)).toEqual({
+      kind: "cancel_order",
+      actionId: ACTION_ID,
+      ticketId: TICKET_ID,
+      orderId: ORDER_ID,
+      operation: "orderCancel",
+      variables: {
+        orderId: ORDER_ID,
+        reason: "CUSTOMER",
+        restock: true,
+        notifyCustomer: false,
+        staffNote: TICKET_ID,
+        refundMethod: { originalPaymentMethodsRefund: true },
+      },
+    });
+  });
+
+  it("leaves refundMethod out when there is no refund, as recorded live", () => {
+    const { variables } = cancel(false);
+    expect(variables).toEqual({
+      orderId: ORDER_ID,
+      reason: "CUSTOMER",
+      restock: true,
+      notifyCustomer: false,
+      staffNote: TICKET_ID,
+    });
+    expect("refundMethod" in variables).toBe(false);
+  });
+
+  it("serialises the same input to the same bytes", () => {
+    expect(serialisePayload(cancel(true))).toBe(serialisePayload(cancel(true)));
+    expect(serialisePayload(cancel(true))).not.toBe(serialisePayload(cancel(false)));
   });
 });

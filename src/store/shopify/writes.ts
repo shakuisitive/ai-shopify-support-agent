@@ -12,6 +12,21 @@ const UPDATE_SHIPPING_ADDRESS = `mutation($input: OrderInput!) {
   }
 }`;
 
+const CANCEL_ORDER = `mutation cancel($orderId: ID!, $reason: OrderCancelReason!, $restock: Boolean!, $notifyCustomer: Boolean, $staffNote: String, $refundMethod: OrderCancelRefundMethodInput) {
+  orderCancel(orderId: $orderId, reason: $reason, restock: $restock, notifyCustomer: $notifyCustomer, staffNote: $staffNote, refundMethod: $refundMethod) {
+    job { id done }
+    orderCancelUserErrors { field message code }
+  }
+}`;
+
+const READ_JOB = `query($id: ID!) {
+  job(id: $id) { id done }
+}`;
+
+const READ_CANCEL_STATE = `query($id: ID!) {
+  order(id: $id) { cancelledAt }
+}`;
+
 const CREATE_REFUND = `mutation refund($input: RefundInput!, $key: String!) {
   refundCreate(input: $input) @idempotent(key: $key) {
     refund { id }
@@ -46,6 +61,38 @@ interface AddressNode {
 
 export function createShopifyWrites(client: ShopifyClient): StoreWrites {
   return {
+    async startCancel(payload) {
+      const data = await client.write<{
+        orderCancel: {
+          job: { id: string } | null;
+          orderCancelUserErrors: { field: string[] | null; message: string; code: string | null }[];
+        } | null;
+      }>(CANCEL_ORDER, payload.variables);
+      const errors = data.orderCancel?.orderCancelUserErrors ?? [];
+      if (errors.length) {
+        throw new StoreError({
+          kind: "user_error",
+          errors: errors.map((e) => ({ message: e.message, field: e.field, code: e.code })),
+        });
+      }
+      const job = data.orderCancel?.job;
+      // The cancel started only if Shopify gave a job. A reply without one is unclear.
+      if (!job) throw new StoreError({ kind: "unclear", message: "response carried no cancel job" });
+      return job.id;
+    },
+
+    async pollJob(jobId) {
+      const data = await client.read<{ job: { done: boolean } | null }>(READ_JOB, { id: jobId });
+      if (!data.job) throw new StoreError({ kind: "not_found", what: "job" });
+      return { done: data.job.done };
+    },
+
+    async readCancelState(orderId) {
+      const data = await client.read<{ order: { cancelledAt: string | null } | null }>(READ_CANCEL_STATE, { id: orderId });
+      if (!data.order) throw new StoreError({ kind: "not_found", what: "order" });
+      return { cancelledAt: data.order.cancelledAt };
+    },
+
     async updateShippingAddress(payload) {
       const data = await client.write<{
         orderUpdate: { userErrors: { field: string[] | null; message: string }[] } | null;

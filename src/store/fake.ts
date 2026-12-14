@@ -35,6 +35,8 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
   // Shopify remembers a key with the payload it came with. The fake remembers it for good.
   const idempotent = new Map<string, { sent: string; refundId: string }>();
   let refundCount = 0;
+  // A cancel job is not done on the first look, as with Shopify's async job.
+  const jobs = new Map<string, { orderId: string; refund: boolean; looks: number; applied: boolean }>();
 
   return {
     async findOrdersByNumber(rawText) {
@@ -157,6 +159,57 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
       const o = orders.find((x) => x.id === orderId);
       if (!o) throw new StoreError({ kind: "not_found", what: "order" });
       return (o.refunds ?? []).filter((r) => r.note?.includes(actionId)).map((r) => structuredClone(r));
+    },
+
+    async startCancel(payload) {
+      guard("startCancel");
+      const { orderId, refundMethod } = payload.variables;
+      const o = orders.find((x) => x.id === orderId);
+      if (!o) throw new StoreError({ kind: "user_error", errors: [{ message: "Order does not exist", field: ["orderId"], code: "NOT_FOUND" }] });
+      if (o.fulfillmentStatus === "FULFILLED" || o.fulfillmentStatus === "PARTIALLY_FULFILLED") {
+        throw new StoreError({
+          kind: "user_error",
+          errors: [{ message: "Cannot cancel an order that has outstanding fulfillments", field: ["orderId"], code: "INVALID" }],
+        });
+      }
+      const jobId = `gid://shopify/Job/fake-${jobs.size + 1}`;
+      jobs.set(jobId, { orderId, refund: !!refundMethod, looks: 0, applied: false });
+      return jobId;
+    },
+    async pollJob(jobId) {
+      guard("pollJob");
+      const job = jobs.get(jobId);
+      if (!job) throw new StoreError({ kind: "not_found", what: "job" });
+      job.looks++;
+      if (job.looks < 2) return { done: false };
+      if (!job.applied) {
+        job.applied = true;
+        const o = orders.find((x) => x.id === job.orderId)!;
+        o.cancelledAt = opts.now.toISOString().replace(".000Z", "Z");
+        o.cancelReason = "CUSTOMER";
+        if (job.refund) {
+          // The whole remaining balance goes back to the original payment methods.
+          const left = hundredths(o.total) - hundredths(o.totalRefunded);
+          o.refunds = [
+            ...(o.refunds ?? []),
+            {
+              id: `gid://shopify/Refund/fake-${++refundCount}`,
+              createdAt: o.cancelledAt,
+              amount: { amount: money(left), currencyCode: o.currency },
+              note: "Order canceled",
+            },
+          ];
+          o.totalRefunded = o.total;
+          o.financialStatus = "REFUNDED";
+        }
+      }
+      return { done: true };
+    },
+    async readCancelState(orderId) {
+      guard("readCancelState");
+      const o = orders.find((x) => x.id === orderId);
+      if (!o) throw new StoreError({ kind: "not_found", what: "order" });
+      return { cancelledAt: o.cancelledAt ?? null };
     },
 
     async updateShippingAddress(payload) {
