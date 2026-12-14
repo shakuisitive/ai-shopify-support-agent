@@ -1015,10 +1015,22 @@ describe("route: address_change on a verified order", () => {
     });
   });
 
+  it("only notes a cancelled order as cancelled, with no Action", () => {
+    const snap = unfulfilledOrder({ cancelledAt: daysAgo(1) });
+    expect(addressRoute(snap, GB_ADDRESS)).toEqual({
+      route: "approval",
+      reasonCodes: ["order_cancelled"],
+      actions: [],
+      draft: { kind: "confirm_cancelled", tools: ["getOrderDetails", "getTrackingHistory", "getPolicySection"] },
+    });
+  });
+
   it("follows the address-change rules in the policy config", () => {
     const loose = { ...policyConfig, addressChange: { sameCountryOnly: { ...policyConfig.addressChange.sameCountryOnly, value: false }, onlyBeforeFulfillment: { ...policyConfig.addressChange.onlyBeforeFulfillment, value: false } } };
-    const open = { ...inputFor({ intents: ["address_change"], verify: verified(snapshot()), newAddress: { ...GB_ADDRESS, countryCode: "FR" } }), policyConfig: loose };
+    const open = { ...inputFor({ intents: ["address_change"], verify: verified(snapshot({ shippingAddress: unfulfilledOrder().shippingAddress })), newAddress: { ...GB_ADDRESS, countryCode: "FR" } }), policyConfig: loose };
     expect(route(open)).toMatchObject({ route: "approval", reasonCodes: ["mutating_action"] });
+    const noAddress = { ...open, verify: verified(unfulfilledOrder({ shippingAddress: null })) };
+    expect(route(noAddress)).toMatchObject({ route: "escalate", reasonCodes: ["no_shipping_address"] });
   });
 
   it("floors the planned Action at Approval, keeping mutating_action, for an attachment", () => {

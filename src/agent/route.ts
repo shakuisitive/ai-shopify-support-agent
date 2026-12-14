@@ -329,24 +329,25 @@ function planRefund(snapshot: Snapshot, input: RouteInput, refundWindowDays: num
 /** What an `address_change` request on a verified order comes to. */
 type AddressOutcome =
   | { kind: "escalate"; code: ReasonCode }
+  | { kind: "already_cancelled" }
   | { kind: "ask_full_address" }
   | { kind: "action"; action: PlannedAction };
 
 /**
- * A partly or fully fulfilled order cannot change address. The order's own country must be known to
- * compare with, and a different country Escalates even when the rest of the address is incomplete.
+ * A cancelled order is only noted as cancelled. A partly or fully fulfilled order cannot change address.
+ * The order must have a shipping address with a country, and a different country Escalates even when
+ * the rest of the new address is incomplete.
  * Otherwise a missing part means asking for the full address, and a complete one plans the update.
  */
 function planAddressChange(snapshot: Snapshot, input: RouteInput): AddressOutcome {
   const rules = input.policyConfig.addressChange;
+  if (snapshot.cancelledAt !== null) return { kind: "already_cancelled" };
   if (rules.onlyBeforeFulfillment.value && hasFulfilledItem(snapshot)) return { kind: "escalate", code: "address_after_fulfillment" };
 
-  if (rules.sameCountryOnly.value) {
-    const current = normaliseCountryCode(snapshot.shippingAddress?.countryCode ?? null);
-    if (current === null) return { kind: "escalate", code: "no_shipping_address" };
-    const requested = normaliseCountryCode(input.newAddress?.countryCode ?? null);
-    if (requested !== null && requested !== current) return { kind: "escalate", code: "cross_country_address" };
-  }
+  const current = normaliseCountryCode(snapshot.shippingAddress?.countryCode ?? null);
+  if (current === null) return { kind: "escalate", code: "no_shipping_address" };
+  const requested = normaliseCountryCode(input.newAddress?.countryCode ?? null);
+  if (rules.sameCountryOnly.value && requested !== null && requested !== current) return { kind: "escalate", code: "cross_country_address" };
 
   const complete = completeAddress(input.newAddress);
   if (complete.kind === "incomplete") return { kind: "ask_full_address" };
@@ -422,7 +423,11 @@ export function route(input: RouteInput): RouteResult {
       if (intents.includes("address_change")) {
         const change = planAddressChange(verify.snapshot, input);
         if (change.kind === "escalate") return escalated(verify, [change.code]);
-        if (change.kind === "action") {
+        if (change.kind === "already_cancelled") {
+          level = "approval";
+          codes.push("order_cancelled");
+          draft = { kind: "confirm_cancelled", tools: ALL_TOOLS };
+        } else if (change.kind === "action") {
           level = "approval";
           codes.push("mutating_action");
           actions.push(change.action);

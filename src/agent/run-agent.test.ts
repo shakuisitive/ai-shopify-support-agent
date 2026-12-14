@@ -366,6 +366,13 @@ describe("runAgent: address_change", () => {
     expect(result).toMatchObject({ route: "escalate", reasonCodes: [code], actions: [], draft: { reply: "A member of the team will look at this." } });
   });
 
+  it("only tells the customer a cancelled order is cancelled, with no Action", async () => {
+    const o = unfulfilledOrder({ cancelledAt: "2026-12-13T12:00:00Z" });
+    const result = await runAgent(ticket(), deps(mockModel(cls(), draftStep()), { store: storeWith(o), newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["order_cancelled"], actions: [] });
+  });
+
   it("Escalates with no Action when the Draft fails", async () => {
     const model = mockModel(cls(), textStep("nope"), textStep("still nope"));
     const result = await runAgent(ticket(), deps(model, { store: storeWith(unfulfilledOrder()), newActionId: counter() }));
