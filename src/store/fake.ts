@@ -82,15 +82,24 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
       const o = orders.find((x) => x.id === id);
       // Shopify reports an unknown order as a user error, not a missing resource.
       if (!o) throw new StoreError({ kind: "user_error", errors: [{ message: "Order does not exist", field: ["id"] }] });
-      o.shippingAddress = {
-        ...(o.shippingAddress ?? emptyAddress),
-        ...shippingAddress,
-        address2: shippingAddress.address2 ?? null,
-        province: shippingAddress.province ?? null,
-        provinceCode: null,
+      // Like Shopify, this merges: a key that is left out keeps its value and only
+      // an explicit null clears it (recorded live, 2026-12-14).
+      const next = { ...(o.shippingAddress ?? emptyAddress) };
+      const sent = shippingAddress as Partial<Record<string, string | null>>;
+      for (const key of ["firstName", "lastName", "address1", "address2", "city", "zip"] as const) {
+        if (sent[key] !== undefined) next[key] = sent[key];
+      }
+      if (sent.provinceCode !== undefined) {
+        // Shopify stored the code it was given as the province name and left its own code empty.
+        next.province = sent.provinceCode;
+        next.provinceCode = null;
+      }
+      if (sent.countryCode !== undefined && sent.countryCode !== next.countryCode) {
         // The country name is unknown for a new code. Never keep the old one.
-        country: shippingAddress.countryCode === o.shippingAddress?.countryCode ? (o.shippingAddress?.country ?? null) : null,
-      };
+        next.country = null;
+        next.countryCode = sent.countryCode;
+      }
+      o.shippingAddress = next;
     },
     async readShippingAddress(orderId) {
       guard("readShippingAddress");

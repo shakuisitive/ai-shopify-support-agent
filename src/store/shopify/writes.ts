@@ -56,8 +56,19 @@ export function createShopifyWrites(client: ShopifyClient): StoreWrites {
       if (!data.order) throw new StoreError({ kind: "not_found", what: "order" });
       const a = data.order.shippingAddress;
       if (!a) return null;
-      const { countryCodeV2, ...rest } = a;
-      return addressSchema.parse({ ...rest, countryCode: countryCodeV2 });
+      // Named one by one: the node may carry fields the Snapshot address does not hold.
+      return addressSchema.parse({
+        firstName: a.firstName,
+        lastName: a.lastName,
+        address1: a.address1,
+        address2: a.address2,
+        city: a.city,
+        province: a.province,
+        provinceCode: a.provinceCode,
+        zip: a.zip,
+        country: a.country,
+        countryCode: a.countryCodeV2,
+      });
     },
   };
 }

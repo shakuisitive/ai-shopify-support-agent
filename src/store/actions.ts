@@ -46,19 +46,33 @@ export function buildSendReply(input: { actionId: string; ticketId: string; text
 
 const required = z.string().trim().min(1);
 
-/** A complete shipping address. Line 2 and province are optional. */
+// Shopify's orderUpdate merges the address fields it is sent: a missing key keeps
+// the old value, "" stores an empty string, and only null clears (checked live,
+// 2026-12-14). So a field the new address lacks is sent as an explicit null.
+const optional = z
+  .string()
+  .trim()
+  .nullish()
+  .transform((v) => (v ? v : null));
+
+/**
+ * A complete shipping address. Line 2, province code, company and phone are
+ * optional; each one left out becomes null in the payload.
+ */
 export const shippingAddressInputSchema = z.strictObject({
   firstName: required,
   lastName: required,
   address1: required,
-  address2: required.optional(),
+  address2: optional,
   city: required,
-  province: required.optional(),
+  provinceCode: optional,
   zip: required,
   countryCode: z.string().regex(/^[A-Z]{2}$/),
+  company: optional,
+  phone: optional,
 });
 
-export type ShippingAddressInput = z.infer<typeof shippingAddressInputSchema>;
+export type ShippingAddressInput = z.output<typeof shippingAddressInputSchema>;
 
 /**
  * Checks the shape of the address only. Whether the order may still change

@@ -26,6 +26,10 @@ describe("send_reply builder", () => {
   });
 });
 
+// What the payload carries for an address with no optional parts: every field
+// Shopify's address input supports is present, the missing ones as null.
+const cleared = { address2: null, provinceCode: null, company: null, phone: null };
+
 describe("update_shipping_address builder", () => {
   const build = (a: Record<string, unknown> = address) =>
     buildUpdateShippingAddress({ actionId: ACTION_ID, ticketId: TICKET_ID, orderId: ORDER_ID, address: a });
@@ -37,12 +41,24 @@ describe("update_shipping_address builder", () => {
       ticketId: TICKET_ID,
       orderId: ORDER_ID,
       operation: "orderUpdate",
-      variables: { input: { id: ORDER_ID, shippingAddress: address } },
+      variables: { input: { id: ORDER_ID, shippingAddress: { ...address, ...cleared } } },
     });
   });
 
-  it("keeps optional line 2 and province when given", () => {
-    const full = { ...address, address2: "Flat 4", province: "Sindh" };
+  it("sends every optional field as an explicit null when the new address lacks it", () => {
+    const sent = build().variables.input.shippingAddress;
+    expect(sent).toEqual({ ...address, ...cleared });
+    for (const key of Object.keys(cleared)) expect(sent).toHaveProperty(key, null);
+  });
+
+  it("treats blank optional values as missing, never as empty strings", () => {
+    const sent = build({ ...address, address2: "  ", provinceCode: "", company: null, phone: undefined }).variables.input
+      .shippingAddress;
+    expect(sent).toEqual({ ...address, ...cleared });
+  });
+
+  it("keeps optional line 2, province code, company and phone when given", () => {
+    const full = { ...address, address2: "Flat 4", provinceCode: "SD", company: "Example Co", phone: "+920000000000" };
     expect(build(full).variables).toEqual({ input: { id: ORDER_ID, shippingAddress: full } });
   });
 
@@ -60,7 +76,7 @@ describe("update_shipping_address builder", () => {
   });
 
   it("rejects unknown fields instead of passing them to Shopify", () => {
-    expect(() => build({ ...address, phone: "+920000000" })).toThrow();
+    expect(() => build({ ...address, email: "ana@example.com" })).toThrow();
   });
 });
 

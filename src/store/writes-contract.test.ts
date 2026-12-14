@@ -8,6 +8,9 @@ import { createShopifyClient } from "./shopify/client";
 import { createShopifyWrites } from "./shopify/writes";
 import orderUnfulfilled from "./shopify/fixtures/order-unfulfilled.json";
 import orderUpdate from "./shopify/fixtures/order-update.json";
+import changeBefore from "./shopify/fixtures/address-change-before.json";
+import changeUpdate from "./shopify/fixtures/address-change-update.json";
+import changeAfter from "./shopify/fixtures/address-change-after.json";
 
 const ORDER_ID = "gid://shopify/Order/19092573192379";
 const ACTION_ID = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
@@ -109,6 +112,95 @@ describe.each<[string, () => StoreWrites]>([
 
   it("accepts the stored address-change payload", async () => {
     await expect(make().updateShippingAddress(payload)).resolves.toBeUndefined();
+  });
+});
+
+// An order that has line 2 and a province, moved to an address that has neither.
+// Recorded live: Shopify merges what is sent, so only an explicit null clears a field.
+const MOVE_ORDER_ID = changeBefore.body.data.order.id;
+const moveBefore = changeBefore.body.data.order.shippingAddress;
+const movePayload = buildUpdateShippingAddress({
+  actionId: ACTION_ID,
+  ticketId: TICKET_ID,
+  orderId: MOVE_ORDER_ID,
+  address: { firstName: "Ana", lastName: "Example", address1: "5 Garden Road", city: "Lahore", zip: "54001", countryCode: "PK" },
+});
+
+function fakeMove(): StoreWrites {
+  return createFakeStore({
+    now: new Date("2026-12-17T00:03:44Z"),
+    extraOrders: [
+      {
+        ...order,
+        id: MOVE_ORDER_ID,
+        name: "#5990",
+        shippingAddress: {
+          firstName: moveBefore.firstName,
+          lastName: moveBefore.lastName,
+          address1: moveBefore.address1,
+          address2: moveBefore.address2,
+          city: moveBefore.city,
+          province: moveBefore.province,
+          provinceCode: moveBefore.provinceCode,
+          zip: moveBefore.zip,
+          country: moveBefore.country,
+          countryCode: moveBefore.countryCodeV2,
+        },
+      },
+    ],
+  });
+}
+
+/** Serves the recorded reads before the update, then the recorded reads after it. */
+function recordedMove(): StoreWrites {
+  let updated = false;
+  const transport: typeof fetch = async (url, init) => {
+    if (String(url).endsWith("/access_token")) return json({ access_token: "t", expires_in: 86400 });
+    const { query } = JSON.parse(String(init?.body)) as { query: string };
+    if (query.trimStart().startsWith("mutation")) {
+      updated = true;
+      return json(changeUpdate.body);
+    }
+    return json((updated ? changeAfter : changeBefore).body);
+  };
+  const client = createShopifyClient(
+    { storeDomain: "example-store.myshopify.com", clientId: "id", clientSecret: "secret", apiVersion: "2026-10" },
+    transport,
+    undefined,
+    { sleep: async () => {} },
+  );
+  return createShopifyWrites(client);
+}
+
+describe.each<[string, () => StoreWrites]>([
+  ["in-memory fake", fakeMove],
+  ["real Shopify (recorded responses)", recordedMove],
+])("address change contract: %s", (_label, make) => {
+  it("sends explicit nulls for the fields the new address lacks", () => {
+    expect(movePayload.variables.input.shippingAddress).toMatchObject({
+      address2: null,
+      provinceCode: null,
+      company: null,
+      phone: null,
+    });
+  });
+
+  it("update removes line 2 and province", async () => {
+    const writes = make();
+    expect(await writes.readShippingAddress(MOVE_ORDER_ID)).toMatchObject({ address2: "Apt 4", province: "PB" });
+    await writes.updateShippingAddress(movePayload);
+    expect(await writes.readShippingAddress(MOVE_ORDER_ID)).toEqual({
+      firstName: "Ana",
+      lastName: "Example",
+      address1: "5 Garden Road",
+      address2: null,
+      city: "Lahore",
+      province: null,
+      provinceCode: null,
+      zip: "54001",
+      country: "Pakistan",
+      countryCode: "PK",
+    });
   });
 });
 

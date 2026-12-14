@@ -1,0 +1,27 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "orderUpdate": {
+        "order": {
+          "id": "gid://shopify/Order/19092773142715",
+          "shippingAddress": {
+            "firstName": "Ana",
+            "lastName": "Example",
+            "address1": "5 Garden Road",
+            "address2": null,
+            "city": "Lahore",
+            "province": null,
+            "provinceCode": null,
+            "zip": "54001",
+            "country": "Pakistan",
+            "countryCodeV2": "PK",
+            "company": null,
+            "phone": null
+          }
+        },
+        "userErrors": []
+      }
+    }
+  }
+}
