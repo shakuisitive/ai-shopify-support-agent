@@ -9,7 +9,7 @@ export const agentConfigSchema = z.strictObject({
   staleTrackingDays: positiveInt,
   /** `repeated_contact`: this many inbound Messages, or another open Ticket within `days`. */
   repeatedContact: z.strictObject({ inboundMessages: positiveInt, days: positiveInt }),
-  /** What the model sees of a long thread. */
+  /** What the model sees of a long TicketInput. */
   historyCap: z.strictObject({ messages: positiveInt, chars: positiveInt }),
   /** Most steps in the Draft tool loop. */
   draftStepCap: positiveInt,

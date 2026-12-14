@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { agentConfig } from "./config";
-import { capHistory, readThreadFacts, type ThreadMessage } from "./thread";
+import { capHistory, readTicketFacts, type TicketMessage } from "./ticket-input";
 
 const limits = agentConfig.historyCap;
 
-const msg = (text: string, over: Partial<ThreadMessage> = {}): ThreadMessage => ({
+const msg = (text: string, over: Partial<TicketMessage> = {}): TicketMessage => ({
   direction: "inbound",
   newContent: text,
   hasAttachment: false,
@@ -12,15 +12,15 @@ const msg = (text: string, over: Partial<ThreadMessage> = {}): ThreadMessage => 
   ...over,
 });
 /** Messages "m1".."mN", alternating inbound/outbound ending on inbound. */
-const thread = (n: number) =>
+const messageRun = (n: number) =>
   Array.from({ length: n }, (_, i) => msg(`m${i + 1}`, { direction: (n - i) % 2 === 1 ? "inbound" : "outbound" }));
 
 describe("capHistory", () => {
   it.each([
-    { name: "empty thread", messages: [], kept: 0, dropped: 0 },
-    { name: "exactly at the message limit", messages: thread(8), kept: 8, dropped: 0 },
-    { name: "one over the message limit", messages: thread(9), kept: 8, dropped: 1 },
-    { name: "far over the message limit", messages: thread(20), kept: 8, dropped: 12 },
+    { name: "empty TicketInput", messages: [], kept: 0, dropped: 0 },
+    { name: "exactly at the message limit", messages: messageRun(8), kept: 8, dropped: 0 },
+    { name: "one over the message limit", messages: messageRun(9), kept: 8, dropped: 1 },
+    { name: "far over the message limit", messages: messageRun(20), kept: 8, dropped: 12 },
   ])("$name", ({ messages, kept, dropped }) => {
     const out = capHistory(messages, limits);
     expect(out.messages).toHaveLength(kept);
@@ -30,7 +30,7 @@ describe("capHistory", () => {
   });
 
   it("keeps the newest messages, oldest first, unmodified", () => {
-    const messages = thread(10);
+    const messages = messageRun(10);
     expect(capHistory(messages, limits).messages).toEqual(messages.slice(2));
   });
 
@@ -61,25 +61,25 @@ describe("capHistory", () => {
   });
 
   it("exposes the dropped count only through the fixed marker, and leaves kept messages untouched", () => {
-    const messages = thread(30);
+    const messages = messageRun(30);
     const out = capHistory(messages, limits);
     expect(out.marker).toBe("[22 earlier messages not shown]");
     expect(out.messages).toEqual(messages.slice(22));
   });
 });
 
-describe("readThreadFacts", () => {
+describe("readTicketFacts", () => {
   it("reads the inbound count and flags from messages the cap would drop", () => {
     const messages = [
       msg("old", { hasAttachment: true, bodyTruncated: true }),
-      ...thread(9).slice(1).map((m) => ({ ...m, direction: "outbound" as const })),
+      ...messageRun(9).slice(1).map((m) => ({ ...m, direction: "outbound" as const })),
       msg("newest"),
     ];
     expect(capHistory(messages, limits).droppedCount).toBeGreaterThan(0);
-    expect(readThreadFacts({ messages })).toEqual({ inboundCount: 2, hasAttachment: true, bodyTruncated: true });
+    expect(readTicketFacts({ messages })).toEqual({ inboundCount: 2, hasAttachment: true, bodyTruncated: true });
   });
 
-  it("is all zero and false for an empty thread", () => {
-    expect(readThreadFacts({ messages: [] })).toEqual({ inboundCount: 0, hasAttachment: false, bodyTruncated: false });
+  it("is all zero and false for an empty TicketInput", () => {
+    expect(readTicketFacts({ messages: [] })).toEqual({ inboundCount: 0, hasAttachment: false, bodyTruncated: false });
   });
 });
