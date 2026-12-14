@@ -466,3 +466,29 @@ describe("route: delivery exceptions from the display status", () => {
     expect(routeFor({ verify: verified(snapshot({ fulfillments: [f] })) }).reasonCodes).toEqual(["delivered_status"]);
   });
 });
+
+describe("route: PICKED_UP counts as delivered", () => {
+  const pickedUp = (over: Partial<SnapshotFulfillment> = {}) => fulfillment({ displayStatus: "PICKED_UP", ...over });
+
+  it.each([
+    { name: "no events", events: [] },
+    { name: "a normal latest event", events: [{ status: "IN_TRANSIT", happenedAt: daysAgo(1), message: null }] },
+    { name: "an old latest event", events: [{ status: "IN_TRANSIT", happenedAt: daysAgo(20), message: null }] },
+  ])("gives delivered_status and never tracking_stale with $name", ({ events }) => {
+    const f = pickedUp({ createdAt: daysAgo(20), events });
+    expect(routeFor({ verify: verified(snapshot({ fulfillments: [f] })) })).toMatchObject({
+      route: "approval",
+      reasonCodes: ["delivered_status"],
+    });
+  });
+
+  it("lets PICKED_UP win over an exception event", () => {
+    const f = pickedUp({ events: [{ status: "READY_FOR_PICKUP", happenedAt: daysAgo(1), message: null }] });
+    expect(routeFor({ verify: verified(snapshot({ fulfillments: [f] })) }).reasonCodes).toEqual(["delivered_status"]);
+  });
+
+  it("combines with a moving fulfillment as the strictest result", () => {
+    const out = routeFor({ verify: verified(snapshot({ fulfillments: [fulfillment(), pickedUp()] })) });
+    expect(out).toMatchObject({ route: "approval", reasonCodes: ["delivered_status"] });
+  });
+});

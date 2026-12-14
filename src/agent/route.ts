@@ -68,7 +68,7 @@ const latestEventStatus = (f: SnapshotFulfillment): string | null =>
   )?.status ?? null;
 
 const isDelivered = (f: SnapshotFulfillment): boolean =>
-  f.deliveredAt !== null || f.displayStatus === "DELIVERED" || latestEventStatus(f) === "DELIVERED";
+  f.deliveredAt !== null || f.displayStatus === "DELIVERED" || f.displayStatus === "PICKED_UP" || latestEventStatus(f) === "DELIVERED";
 
 /** Codes one fulfillment earns for an order-status reply; none means it is moving normally. */
 function trackingCodes(f: SnapshotFulfillment, input: RouteInput): ReasonCode[] {
