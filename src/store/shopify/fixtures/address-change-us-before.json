@@ -1,0 +1,24 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "order": {
+        "id": "gid://shopify/Order/19092828258491",
+        "shippingAddress": {
+          "firstName": "Ana",
+          "lastName": "Example",
+          "address1": "350 Fifth Avenue",
+          "address2": "Suite 9",
+          "city": "New York",
+          "province": "New York",
+          "provinceCode": "NY",
+          "zip": "10118",
+          "country": "United States",
+          "countryCodeV2": "US",
+          "company": "Example Co",
+          "phone": null
+        }
+      }
+    }
+  }
+}

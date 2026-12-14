@@ -1,0 +1,27 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "orderUpdate": {
+        "order": {
+          "id": "gid://shopify/Order/19092828258491",
+          "shippingAddress": {
+            "firstName": "Ana",
+            "lastName": "Example",
+            "address1": "742 Evergreen Terrace",
+            "address2": null,
+            "city": "Los Angeles",
+            "province": "California",
+            "provinceCode": "CA",
+            "zip": "90001",
+            "country": "United States",
+            "countryCodeV2": "US",
+            "company": "Example Co",
+            "phone": null
+          }
+        },
+        "userErrors": []
+      }
+    }
+  }
+}

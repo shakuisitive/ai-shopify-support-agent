@@ -90,9 +90,11 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
         if (sent[key] !== undefined) next[key] = sent[key];
       }
       if (sent.provinceCode !== undefined) {
-        // Shopify stored the code it was given as the province name and left its own code empty.
-        next.province = sent.provinceCode;
-        next.provinceCode = null;
+        const known = sent.provinceCode === null ? undefined : RECORDED_PROVINCES[sent.provinceCode];
+        // Shopify resolves a code it knows to the province name and keeps the code. For a code it
+        // did not know (Pakistan "PB") it stored the code as the name and left its own code empty.
+        next.province = sent.provinceCode === null ? null : (known ?? sent.provinceCode);
+        next.provinceCode = known ? sent.provinceCode : null;
       }
       if (sent.countryCode !== undefined && sent.countryCode !== next.countryCode) {
         // The country name is unknown for a new code. Never keep the old one.
@@ -109,6 +111,9 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
     },
   };
 }
+
+/** Province codes whose names Shopify returned in recorded runs (US). */
+const RECORDED_PROVINCES: Record<string, string> = { NY: "New York", CA: "California" };
 
 const emptyAddress: SnapshotAddress = {
   firstName: null, lastName: null, address1: null, address2: null, city: null,
