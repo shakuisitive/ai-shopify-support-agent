@@ -19,6 +19,7 @@
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
+    "ai": "^7.1.5",
     "drizzle-orm": "^0.45.4",
     "next": "^16.5.1",
     "pg": "^8.23.1",

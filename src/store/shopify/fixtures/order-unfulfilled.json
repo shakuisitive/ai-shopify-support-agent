@@ -1,0 +1,83 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "order": {
+        "id": "gid://shopify/Order/19092573192379",
+        "name": "#5901",
+        "email": "ana.example@example.com",
+        "processedAt": "2026-12-14T00:03:44Z",
+        "currencyCode": "PKR",
+        "displayFulfillmentStatus": "UNFULFILLED",
+        "displayFinancialStatus": "PAID",
+        "returnStatus": "NO_RETURN",
+        "cancelledAt": null,
+        "cancelReason": null,
+        "test": true,
+        "tags": [
+          "seed:spike-a"
+        ],
+        "customer": {
+          "firstName": "Ana"
+        },
+        "lineItems": {
+          "nodes": [
+            {
+              "id": "gid://shopify/LineItem/51134660870331",
+              "title": "Canvas Tote",
+              "quantity": 1,
+              "unfulfilledQuantity": 1,
+              "refundableQuantity": 1,
+              "nonFulfillableQuantity": 0
+            },
+            {
+              "id": "gid://shopify/LineItem/51134660903099",
+              "title": "Ceramic Mug",
+              "quantity": 2,
+              "unfulfilledQuantity": 2,
+              "refundableQuantity": 2,
+              "nonFulfillableQuantity": 0
+            }
+          ]
+        },
+        "totalPriceSet": {
+          "shopMoney": {
+            "amount": "61.0",
+            "currencyCode": "PKR"
+          }
+        },
+        "totalRefundedSet": {
+          "shopMoney": {
+            "amount": "0.0",
+            "currencyCode": "PKR"
+          }
+        },
+        "refunds": [],
+        "shippingAddress": {
+          "firstName": "Ana",
+          "lastName": "Example",
+          "address1": "1 Example Street",
+          "address2": null,
+          "city": "Springfield",
+          "province": null,
+          "provinceCode": null,
+          "zip": "00000",
+          "country": "Exampleland",
+          "countryCodeV2": "PK"
+        },
+        "fulfillments": []
+      }
+    },
+    "extensions": {
+      "cost": {
+        "requestedQueryCost": 20,
+        "actualQueryCost": 8,
+        "throttleStatus": {
+          "maximumAvailable": 2000,
+          "currentlyAvailable": 1992,
+          "restoreRate": 100
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "orders": {
+        "nodes": [
+          {
+            "id": "gid://shopify/Order/19092573192379",
+            "name": "#5901",
+            "email": "ana.example@example.com",
+            "processedAt": "2026-12-14T00:03:44Z"
+          }
+        ]
+      }
+    },
+    "extensions": {
+      "cost": {
+        "requestedQueryCost": 5,
+        "actualQueryCost": 3,
+        "throttleStatus": {
+          "maximumAvailable": 2000,
+          "currentlyAvailable": 1997,
+          "restoreRate": 100
+        }
+      }
+    }
+  }
+}
