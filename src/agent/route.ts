@@ -23,6 +23,9 @@ export interface PlannedAction {
   kind: ActionKind;
 }
 
+/** The Intents a Draft answers from read-only data. */
+export type ReadOnlyIntent = "order_status" | "policy_question";
+
 export type DraftToolName = "getOrderDetails" | "getTrackingHistory" | "getPolicySection";
 
 /**
@@ -30,7 +33,7 @@ export type DraftToolName = "getOrderDetails" | "getTrackingHistory" | "getPolic
  * one reply covers.
  */
 export type DraftPlan =
-  | { kind: "answer"; answers: ("order_status" | "policy_question")[]; tools: DraftToolName[] }
+  | { kind: "answer"; answers: ReadOnlyIntent[]; tools: DraftToolName[] }
   | { kind: "ask_order_number"; tools: DraftToolName[] }
   | { kind: "ask_which_order"; tools: DraftToolName[] }
   /** An Escalate: an optional holding reply while the Operator takes over. */
@@ -134,9 +137,9 @@ export function route(input: RouteInput): RouteResult {
   }
 
   if (intents.some(isMutating)) throw new Error(`Intent ${intents.join(", ")} is not routed yet`);
-  const answers = intents.filter((i): i is "order_status" | "policy_question" => i === "order_status" || i === "policy_question");
+  const answers = intents.filter((i): i is ReadOnlyIntent => i === "order_status" || i === "policy_question");
 
-  let base: Route = "auto";
+  let level: Route = "auto";
   const codes: ReasonCode[] = [];
   let draft: DraftPlan;
   switch (verify.kind) {
@@ -144,7 +147,7 @@ export function route(input: RouteInput): RouteResult {
       draft = { kind: "ask_order_number", tools: POLICY_ONLY };
       break;
     case "ambiguous_order":
-      base = "approval";
+      level = "approval";
       codes.push("ambiguous_order");
       draft = { kind: "ask_which_order", tools: POLICY_ONLY };
       break;
@@ -153,7 +156,7 @@ export function route(input: RouteInput): RouteResult {
       break;
     case "verified":
       if (answers.includes("order_status")) codes.push(...orderStatusCodes(verify.snapshot, input));
-      if (codes.length > 0) base = "approval";
+      if (codes.length > 0) level = "approval";
       draft = { kind: "answer", answers, tools: ALL_TOOLS };
       break;
     default:
@@ -162,15 +165,15 @@ export function route(input: RouteInput): RouteResult {
   }
 
   // Low confidence only lifts an Auto Run; it never changes an Approval or Escalate.
-  if (base === "auto" && classification.confidence < input.config.confidenceThreshold) {
-    base = "approval";
+  if (level === "auto" && classification.confidence < input.config.confidenceThreshold) {
+    level = "approval";
     codes.push("low_confidence");
   }
 
   const floors = floorCodes(input.facts);
   if (floors.length > 0) {
-    base = "approval";
+    level = "approval";
     codes.push(...floors);
   }
-  return { route: base, reasonCodes: unique(codes), actions: [], draft };
+  return { route: level, reasonCodes: unique(codes), actions: [], draft };
 }
