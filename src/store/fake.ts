@@ -1,5 +1,6 @@
 import { sharedOrders, type SharedOrder } from "../evals/orders";
 import { StoreError } from "./errors";
+import { DEFAULT_EMAIL_LOOKUP_LIMIT, selectEmailMatches } from "./email-match";
 import { normaliseOrderNumber } from "./order-number";
 import { snapshotSchema, type Store } from "./snapshot";
 
@@ -8,6 +9,8 @@ export interface FakeStoreOptions {
   now: Date;
   /** Extra orders that exist only for this fake. */
   extraOrders?: SharedOrder[];
+  /** Most orders `findOrdersByEmail` returns. */
+  emailLookupLimit?: number;
   /** Make an operation fail as if the store could not be reached. */
   unreachable?: Partial<Record<keyof Store, boolean>>;
 }
@@ -28,6 +31,11 @@ export function createFakeStore(opts: FakeStoreOptions): Store {
       return orders
         .filter((o) => o.name === name)
         .map((o) => ({ id: o.id, name: o.name, email: o.email, processedAt: processedAt(o) }));
+    },
+    async findOrdersByEmail(email) {
+      guard("findOrdersByEmail");
+      const refs = orders.map((o) => ({ id: o.id, name: o.name, email: o.email, processedAt: processedAt(o) }));
+      return selectEmailMatches(refs, email, opts.emailLookupLimit ?? DEFAULT_EMAIL_LOOKUP_LIMIT);
     },
     async buildSnapshot(orderId) {
       guard("buildSnapshot");

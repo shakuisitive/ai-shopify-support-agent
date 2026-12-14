@@ -31,6 +31,12 @@ export interface OrderRef {
 export interface Store {
   /** Exact-name matches only. Applies no ownership or window rule. */
   findOrdersByNumber(rawText: string): Promise<OrderRef[]>;
+  /**
+   * Orders whose email equals the input (trimmed, lowercased, `+tags` kept),
+   * newest first by `processedAt`, up to a configured limit. Applies no
+   * ownership or window rule.
+   */
+  findOrdersByEmail(email: string): Promise<OrderRef[]>;
   /** Throws StoreError `not_found` for an unknown order. */
   buildSnapshot(orderId: string): Promise<Snapshot>;
 }

@@ -7,6 +7,7 @@ import { createShopifyClient } from "./shopify/client";
 import { createShopifyStore } from "./shopify/store";
 import lookupByName from "./shopify/fixtures/lookup-by-name.json";
 import orderUnfulfilled from "./shopify/fixtures/order-unfulfilled.json";
+import searchByEmail from "./shopify/fixtures/search-by-email.json";
 
 const ORDER_ID = "gid://shopify/Order/19092573192379";
 
@@ -27,12 +28,34 @@ const fixtureOrder: SharedOrder = {
   totalRefunded: "0.0",
 };
 
-function fakeStore(): Store {
-  return createFakeStore({ now: new Date("2026-12-17T00:03:44Z"), extraOrders: [fixtureOrder] });
+const emailOrder = (n: number, id: string, email: string, daysAgo: number): SharedOrder => ({
+  ...fixtureOrder,
+  id: `gid://shopify/Order/${id}`,
+  name: `#${n}`,
+  email,
+  processedDaysAgo: daysAgo,
+});
+
+const emailOrders = [
+  emailOrder(5902, "19092573192402", "ana.example@example.com", 10),
+  emailOrder(5903, "19092573192400", "Ana.Example@Example.com", 1),
+  emailOrder(5904, "19092573192401", "ana.example+promo@example.com", 2),
+];
+
+interface StoreOptions {
+  emailLookupLimit?: number;
+}
+
+function fakeStore(opts: StoreOptions = {}): Store {
+  return createFakeStore({
+    now: new Date("2026-12-17T00:03:44Z"),
+    extraOrders: [fixtureOrder, ...emailOrders],
+    ...opts,
+  });
 }
 
 /** Serves recorded responses through the injected transport. No network. */
-function recordedStore(): Store {
+function recordedStore(opts: StoreOptions = {}): Store {
   const json = (body: unknown) =>
     new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
   const transport: typeof fetch = async (url, init) => {
@@ -41,6 +64,12 @@ function recordedStore(): Store {
       query: string;
       variables: { query?: string; id?: string };
     };
+    if (query.includes("orders(") && variables.query?.startsWith("email:")) {
+      // Shopify's search is broader than an exact match, so the recording
+      // includes near misses (+tag, case) for any ana.example address.
+      const hit = variables.query.trim().toLowerCase().includes("ana.example");
+      return json({ data: { orders: { nodes: hit ? searchByEmail.body.data.orders.nodes : [] } } });
+    }
     if (query.includes("orders(")) {
       const hit = variables.query === "name:#5901";
       return json({ data: { orders: { nodes: hit ? lookupByName.body.data.orders.nodes : [] } } });
@@ -52,10 +81,10 @@ function recordedStore(): Store {
     { storeDomain: "example-store.myshopify.com", clientId: "id", clientSecret: "secret", apiVersion: "2026-10" },
     transport,
   );
-  return createShopifyStore(client);
+  return createShopifyStore(client, opts);
 }
 
-describe.each([
+describe.each<[string, (opts?: StoreOptions) => Store]>([
   ["in-memory fake", fakeStore],
   ["real Shopify (recorded responses)", recordedStore],
 ])("store contract: %s", (_label, make) => {
@@ -70,6 +99,44 @@ describe.each([
     const store = make();
     expect(await store.findOrdersByNumber("order 5999")).toEqual([]);
     expect(await store.findOrdersByNumber("where is my parcel")).toEqual([]);
+  });
+
+  describe("findOrdersByEmail", () => {
+    const ref = (n: number, id: string, email: string, processedAt: string) => ({
+      id: `gid://shopify/Order/${id}`,
+      name: `#${n}`,
+      email,
+      processedAt,
+    });
+    const ana = ref(5901, "19092573192379", "ana.example@example.com", "2026-12-14T00:03:44Z");
+    const anaUpper = ref(5903, "19092573192400", "Ana.Example@Example.com", "2026-12-16T00:03:44Z");
+    const anaOld = ref(5902, "19092573192402", "ana.example@example.com", "2026-12-07T00:03:44Z");
+    const promo = ref(5904, "19092573192401", "ana.example+promo@example.com", "2026-12-15T00:03:44Z");
+
+    it("finds exact matches, newest first", async () => {
+      expect(await make().findOrdersByEmail("ana.example@example.com")).toEqual([anaUpper, ana, anaOld]);
+    });
+
+    it("keeps +tag addresses separate in both directions", async () => {
+      const store = make();
+      expect(await store.findOrdersByEmail("ana.example+promo@example.com")).toEqual([promo]);
+      expect(await store.findOrdersByEmail("ana.example@example.com")).not.toContainEqual(promo);
+    });
+
+    it("ignores case and surrounding whitespace in the input", async () => {
+      expect(await make().findOrdersByEmail("  ANA.Example@example.COM \n")).toEqual([anaUpper, ana, anaOld]);
+    });
+
+    it("returns nothing when there are no orders", async () => {
+      expect(await make().findOrdersByEmail("nobody@example.com")).toEqual([]);
+    });
+
+    it("returns at most the configured limit, keeping the newest", async () => {
+      expect(await make({ emailLookupLimit: 2 }).findOrdersByEmail("ana.example@example.com")).toEqual([
+        anaUpper,
+        ana,
+      ]);
+    });
   });
 
   it("builds a minimal snapshot", async () => {

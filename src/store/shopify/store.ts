@@ -1,10 +1,17 @@
 import { StoreError } from "../errors";
+import { DEFAULT_EMAIL_LOOKUP_LIMIT, normaliseEmail, selectEmailMatches } from "../email-match";
 import { normaliseOrderNumber } from "../order-number";
 import { snapshotSchema, type OrderRef, type Snapshot, type Store } from "../snapshot";
 import type { ShopifyClient } from "./client";
 
 const FIND_BY_NAME = `query($query: String!) {
   orders(first: 10, query: $query) { nodes { id name email processedAt } }
+}`;
+
+// Newest first from Shopify, wide enough that exact-match filtering still
+// leaves a full page of results.
+const FIND_BY_EMAIL = `query($query: String!) {
+  orders(first: 50, query: $query, sortKey: PROCESSED_AT, reverse: true) { nodes { id name email processedAt } }
 }`;
 
 const SNAPSHOT_QUERY = `query($id: ID!) {
@@ -32,7 +39,12 @@ interface SnapshotNode extends OrderNode {
   totalRefundedSet: { shopMoney: { amount: string; currencyCode: string } };
 }
 
-export function createShopifyStore(client: ShopifyClient): Store {
+export interface ShopifyStoreOptions {
+  /** Most orders `findOrdersByEmail` returns. */
+  emailLookupLimit?: number;
+}
+
+export function createShopifyStore(client: ShopifyClient, opts: ShopifyStoreOptions = {}): Store {
   return {
     async findOrdersByNumber(rawText): Promise<OrderRef[]> {
       const name = normaliseOrderNumber(rawText);
@@ -43,6 +55,21 @@ export function createShopifyStore(client: ShopifyClient): Store {
       return data.orders.nodes
         .filter((o) => o.name === name)
         .map((o) => ({ id: o.id, name: o.name, email: o.email, processedAt: o.processedAt }));
+    },
+
+    async findOrdersByEmail(email): Promise<OrderRef[]> {
+      const wanted = normaliseEmail(email);
+      if (!wanted) return [];
+      const data = await client.read<{ orders: { nodes: OrderNode[] } }>(FIND_BY_EMAIL, {
+        query: `email:${wanted}`,
+      });
+      const refs = data.orders.nodes.map((o) => ({
+        id: o.id,
+        name: o.name,
+        email: o.email,
+        processedAt: o.processedAt,
+      }));
+      return selectEmailMatches(refs, wanted, opts.emailLookupLimit ?? DEFAULT_EMAIL_LOOKUP_LIMIT);
     },
 
     async buildSnapshot(orderId): Promise<Snapshot> {

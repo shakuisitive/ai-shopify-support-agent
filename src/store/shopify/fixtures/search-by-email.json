@@ -1,0 +1,42 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "orders": {
+        "nodes": [
+          {
+            "id": "gid://shopify/Order/19092573192400",
+            "name": "#5903",
+            "email": "Ana.Example@Example.com",
+            "processedAt": "2026-12-16T00:03:44Z"
+          },
+          {
+            "id": "gid://shopify/Order/19092573192401",
+            "name": "#5904",
+            "email": "ana.example+promo@example.com",
+            "processedAt": "2026-12-15T00:03:44Z"
+          },
+          {
+            "id": "gid://shopify/Order/19092573192379",
+            "name": "#5901",
+            "email": "ana.example@example.com",
+            "processedAt": "2026-12-14T00:03:44Z"
+          },
+          {
+            "id": "gid://shopify/Order/19092573192402",
+            "name": "#5902",
+            "email": "ana.example@example.com",
+            "processedAt": "2026-12-07T00:03:44Z"
+          }
+        ]
+      }
+    },
+    "extensions": {
+      "cost": {
+        "requestedQueryCost": 52,
+        "actualQueryCost": 6,
+        "throttleStatus": { "maximumAvailable": 2000, "currentlyAvailable": 1994, "restoreRate": 100 }
+      }
+    }
+  }
+}
