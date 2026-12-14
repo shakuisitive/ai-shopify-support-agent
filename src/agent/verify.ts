@@ -3,7 +3,7 @@ import type { AgentConfig } from "./config";
 import { MUTATING_INTENTS, type Intent } from "./result";
 import { normaliseEmail } from "../store/email-match";
 import { StoreError } from "../store/errors";
-import { normaliseOrderNumber } from "../store/order-number";
+import { splitOrderNumbers } from "../store/order-number";
 import type { PolicyConfig } from "../store/policy/config";
 import type { OrderRef, Snapshot, Store } from "../store/snapshot";
 
@@ -28,6 +28,8 @@ export interface VerifyDeps {
  */
 export type VerifyOutcome =
   | { kind: "verified"; snapshot: Snapshot; refundWindowDays: number }
+  /** A Ticket that only asks about the Store policy and names no order: nothing was looked up. */
+  | { kind: "no_order_needed"; snapshot: null; draftTools: ["getPolicySection"] }
   | { kind: "ask_order_number" }
   | { kind: "ambiguous_order"; snapshot: null }
   /** The order exists under another email. A later Draft may read the Store policy only. */
@@ -37,16 +39,22 @@ export type VerifyOutcome =
 const ASK: VerifyOutcome = { kind: "ask_order_number" };
 const AMBIGUOUS: VerifyOutcome = { kind: "ambiguous_order", snapshot: null };
 
+/** Intents that need no order of their own. */
+const POLICY_ONLY_INTENTS: readonly Intent[] = ["policy_question", "other"];
+
+/** Store errors where trying again later may work. */
+const RETRYABLE_KINDS = ["unreachable", "unclear", "throttled"];
+
 /**
  * Turns a classification into a verified order or the reason there is none. Reads only the Store and
- * the injected clock. A `StoreError` of kind `unreachable` or `unclear` becomes a retryable
- * `store_unavailable`; any other error is thrown.
+ * the injected clock. A `StoreError` of kind `unreachable`, `unclear` or `throttled` becomes a
+ * retryable `store_unavailable`; any other error is thrown.
  */
 export async function verifyOrder(input: VerifyInput, deps: VerifyDeps): Promise<VerifyOutcome> {
   try {
     return await resolveOrder(input, deps);
   } catch (error) {
-    if (error instanceof StoreError && (error.detail.kind === "unreachable" || error.detail.kind === "unclear")) {
+    if (error instanceof StoreError && RETRYABLE_KINDS.includes(error.detail.kind)) {
       return { kind: "store_unavailable", retryable: true };
     }
     throw error;
@@ -54,8 +62,14 @@ export async function verifyOrder(input: VerifyInput, deps: VerifyDeps): Promise
 }
 
 async function resolveOrder(input: VerifyInput, deps: VerifyDeps): Promise<VerifyOutcome> {
-  const named = [...new Set(input.orderNumbers.map(normaliseOrderNumber).filter((n): n is string => n !== null))];
+  // Each extracted string is short and comes from Classify, never the email body. It may hold several numbers.
+  const named = [...new Set(input.orderNumbers.flatMap(splitOrderNumbers))];
   if (named.length > 1) return AMBIGUOUS;
+
+  // A question about the Store policy needs no order unless the customer named one.
+  if (named.length === 0 && input.intents.every((i) => POLICY_ONLY_INTENTS.includes(i))) {
+    return { kind: "no_order_needed", snapshot: null, draftTools: ["getPolicySection"] };
+  }
 
   const tooOld = (ref: OrderRef) =>
     isOrderOlderThanLookupWindow(ref.processedAt, deps.now, deps.timeZone, deps.config.orderLookupWindowDays);

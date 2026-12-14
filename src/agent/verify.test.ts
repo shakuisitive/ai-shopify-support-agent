@@ -192,7 +192,7 @@ describe("verifyOrder: no order named", () => {
       expect(out.kind === "verified" && out.snapshot.name).toBe("#9002");
     });
 
-    it.each<Intent>(["cancel_order", "refund_request", "address_change", "policy_question", "other"])("gives ambiguous_order for %s", async (intent) => {
+    it.each<Intent>(["cancel_order", "refund_request", "address_change"])("gives ambiguous_order for %s", async (intent) => {
       expect(await run(several(), { intents: [intent] })).toEqual({ kind: "ambiguous_order", snapshot: null });
     });
   });
@@ -226,5 +226,90 @@ describe("verifyOrder: store failures", () => {
       },
     };
     await expect(run(store, { orderNumbers: ["#9001"] })).rejects.toBeInstanceOf(StoreError);
+  });
+});
+
+describe("verifyOrder: several numbers in one extracted string", () => {
+  it("counts \"5001 and 5002\" as two orders and gives ambiguous_order", async () => {
+    const out = await run(storeWith(order(5001), order(5002)), { orderNumbers: ["5001 and 5002"] });
+    expect(out).toEqual({ kind: "ambiguous_order", snapshot: null });
+  });
+
+  it("splits a string before the lookup, so no lookup ever sees the whole string", async () => {
+    const real = storeWith(order(5001), order(5002));
+    const seen: string[] = [];
+    const store: Store = { ...real, findOrdersByNumber: (raw) => (seen.push(raw), real.findOrdersByNumber(raw)) };
+    await run(store, { orderNumbers: ["#5001, #5002"] });
+    expect(seen.every((s) => /^#\d+$/.test(s))).toBe(true);
+  });
+
+  it("counts a number repeated inside one string as one order", async () => {
+    const out = await run(storeWith(order(5001)), { orderNumbers: ["5001 or #5001"] });
+    expect(out.kind).toBe("verified");
+  });
+
+  it("combines numbers across entries and strings", async () => {
+    const out = await run(storeWith(order(5001), order(5002)), { orderNumbers: ["#5001", "5002"] });
+    expect(out.kind).toBe("ambiguous_order");
+  });
+});
+
+describe("verifyOrder: Tickets that only ask about the Store policy", () => {
+  const skipped = { kind: "no_order_needed", snapshot: null, draftTools: ["getPolicySection"] };
+
+  /** A store that fails the test if anything reads from it. */
+  const untouchedStore = (): Store => {
+    const fail = () => {
+      throw new Error("the store must not be read");
+    };
+    return { findOrdersByNumber: fail, findOrdersByEmail: fail, buildSnapshot: fail, previewRefund: fail };
+  };
+  const several = () =>
+    storeWith(order(9001, { processedDaysAgo: 20 }), order(9002, { processedDaysAgo: 2 }), order(9003, { processedDaysAgo: 9 }));
+
+  it.each<{ intents: Intent[] }>([
+    { intents: ["policy_question"] },
+    { intents: ["other"] },
+    { intents: ["policy_question", "other"] },
+  ])("skips verification for $intents with no order number, without reading the store", async ({ intents }) => {
+    expect(await run(untouchedStore(), { intents })).toEqual(skipped);
+  });
+
+  it("skips verification for a sender with several recent orders: no ambiguous_order, no Snapshot", async () => {
+    expect(await run(several(), { intents: ["policy_question"] })).toEqual(skipped);
+  });
+
+  it("skips verification when the extracted text holds no usable order number", async () => {
+    expect(await run(untouchedStore(), { intents: ["policy_question"], orderNumbers: ["my tote"] })).toEqual(skipped);
+  });
+
+  it("verifies a named order as normal when the Intent is a policy question", async () => {
+    const out = await run(several(), { intents: ["policy_question"], orderNumbers: ["#9001"] });
+    expect(out.kind === "verified" && out.snapshot.name).toBe("#9001");
+  });
+
+  it("still reports email_mismatch for a named order under another email", async () => {
+    const out = await run(storeWith(order(9001, { email: "someone.else@example.com" })), {
+      intents: ["policy_question"],
+      orderNumbers: ["#9001"],
+    });
+    expect(out.kind).toBe("email_mismatch");
+  });
+
+  it("does not skip when an order-related Intent is present", async () => {
+    expect(await run(several(), { intents: ["policy_question", "order_status"] })).toMatchObject({ kind: "verified" });
+  });
+});
+
+describe("verifyOrder: throttled reads", () => {
+  it("give a retryable store_unavailable", async () => {
+    const real = storeWith(order(9001));
+    const store: Store = {
+      ...real,
+      findOrdersByNumber: async () => {
+        throw new StoreError({ kind: "throttled", retryAfterMs: 1000 });
+      },
+    };
+    expect(await run(store, { orderNumbers: ["#9001"] })).toEqual({ kind: "store_unavailable", retryable: true });
   });
 });

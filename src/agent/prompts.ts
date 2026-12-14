@@ -17,7 +17,7 @@ export const CLASSIFY_SYSTEM_PROMPT = [
   "  address_change: change the delivery address of an order. policy_question: a general question about store rules (returns, refunds, shipping, cancellation).",
   "  other: anything else. Use other only when nothing else fits.",
   "- confidence: a number from 0 to 1 for how sure you are of the intents.",
-  "- extracted.orderNumbers: order numbers the customer names, exactly as written, without extra words. An empty list when none is named.",
+  "- extracted.orderNumbers: order numbers the customer names, exactly as written, without extra words, each order number in its own entry. An empty list when none is named.",
   "- extracted.lineItems: items the customer mentions for a refund, with the quantity when stated, otherwise null.",
   "- extracted.newAddress: the new delivery address when one is given, otherwise null. Leave any part the customer did not give as null. countryCode is the two-letter ISO country code only when the country is stated or obvious from the address.",
   `- flags: any of ${MODEL_FLAGS.join(", ")} that apply.`,

@@ -226,3 +226,9 @@ describe("classify prompts hold no volatile values", () => {
     expect(CLASSIFY_SYSTEM_PROMPT).not.toMatch(/\d{2,}/);
   });
 });
+
+describe("the Classify instructions for order numbers", () => {
+  it("tell the model to give each order number its own entry", () => {
+    expect(CLASSIFY_SYSTEM_PROMPT).toMatch(/each order number in its own entry/i);
+  });
+});
