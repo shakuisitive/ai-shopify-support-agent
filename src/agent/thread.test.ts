@@ -60,10 +60,11 @@ describe("capHistory", () => {
     expect(out.droppedCount).toBe(1);
   });
 
-  it("holds no count other than the marker's", () => {
-    const out = capHistory(thread(30), limits);
-    expect(JSON.stringify(out.messages)).not.toMatch(/\d{4}-\d\d-\d\d|[0-9a-f]{8}-[0-9a-f]{4}/);
+  it("exposes the dropped count only through the fixed marker, and leaves kept messages untouched", () => {
+    const messages = thread(30);
+    const out = capHistory(messages, limits);
     expect(out.marker).toBe("[22 earlier messages not shown]");
+    expect(out.messages).toEqual(messages.slice(22));
   });
 });
 
