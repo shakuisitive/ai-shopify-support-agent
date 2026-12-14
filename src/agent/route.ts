@@ -1,14 +1,16 @@
 import type { AgentConfig } from "./config";
 import type { Classification } from "./classify";
-import { isTrackingStale, isWithinRepeatedContactWindow } from "./dates";
+import { isInsideRefundWindow, isTrackingStale, isWithinRepeatedContactWindow } from "./dates";
 import type { PolicyConfig } from "../store/policy/config";
-import type { Snapshot, SnapshotFulfillment } from "../store/snapshot";
-import { MUTATING_INTENTS, UNHANDLED_INTENT_CODE, type Intent, type ModelFlag, type ReasonCode, type Route } from "./result";
+import type { RefundLines, Snapshot, SnapshotFulfillment } from "../store/snapshot";
+import { MUTATING_INTENTS, UNHANDLED_INTENT_CODE, type Extracted, type Intent, type ModelFlag, type ReasonCode, type Route } from "./result";
 import type { TicketFacts } from "./ticket-input";
 import type { VerifyOutcome } from "./verify";
 
 export interface RouteInput {
   classification: Pick<Classification, "intents" | "confidence" | "flags">;
+  /** The items the customer named for a refund, as Classify extracted them. */
+  mentionedItems: Extracted["lineItems"];
   /** Read from the full TicketInput before the history cap, plus whether the cap dropped Messages. */
   facts: TicketFacts & { historyTruncated: boolean };
   otherOpenTickets: { createdAt: Date }[];
@@ -23,7 +25,10 @@ export interface RouteInput {
  * An Action that changes the order, with the inputs its payload is built from. The paired
  * `send_reply` is not listed: it is built once the reply is written.
  */
-export type PlannedAction = { kind: "cancel_order"; orderId: string; refund: boolean };
+export type PlannedAction =
+  | { kind: "cancel_order"; orderId: string; refund: boolean }
+  /** Which lines to refund and how many each; the amounts come from Shopify's preview when the Action is built. */
+  | { kind: "refund_order"; orderId: string; lines: RefundLines };
 
 /** The Intents a Draft answers from read-only data. */
 export type ReadOnlyIntent = "order_status" | "policy_question";
@@ -44,6 +49,14 @@ export type DraftPlan =
   | { kind: "confirm_cancelled"; tools: DraftToolName[] }
   /** The order has a fulfilled item, so it can no longer be cancelled: explain from the Store policy. */
   | { kind: "decline_cancel"; tools: DraftToolName[] }
+  /** A refund Action is planned: tell the customer the refund is being arranged. */
+  | { kind: "confirm_refund"; tools: DraftToolName[] }
+  /** The Store policy rules the refund out (outside the window, already refunded, not yet delivered): explain it. */
+  | { kind: "decline_refund"; tools: DraftToolName[] }
+  /** The refund request names an item that matches no line, or too many of one: ask which item. */
+  | { kind: "ask_which_item"; tools: DraftToolName[] }
+  /** The order was cancelled and is not fully refunded: say so, and that the team will look at the refund. */
+  | { kind: "cancelled_refund"; tools: DraftToolName[] }
   /** An Escalate: an optional holding reply while the Operator takes over. */
   | { kind: "hand_off"; tools: DraftToolName[] };
 
@@ -152,7 +165,7 @@ function escalateDraft(verify: VerifyOutcome, codes: readonly ReasonCode[]): Dra
 }
 
 /** An Escalate carries no Actions and, unless a Draft is never allowed, a holding reply. */
-const escalated = (verify: VerifyOutcome, codes: ReasonCode[]): RouteResult => ({
+export const escalated = (verify: VerifyOutcome, codes: ReasonCode[]): RouteResult => ({
   route: "escalate",
   reasonCodes: codes,
   actions: [],
@@ -187,18 +200,102 @@ type CancelOutcome =
   | { kind: "decline" }
   | { kind: "already_cancelled" };
 
+/** The cancel Action, or a block. A paid order is refunded with its cancel, so a customer is never left charged for it. */
+function cancelAction(snapshot: Snapshot): { kind: "blocked" } | { kind: "action"; action: PlannedAction } {
+  if (isCancelBlocked(snapshot)) return { kind: "blocked" };
+  return { kind: "action", action: { kind: "cancel_order", orderId: snapshot.orderId, refund: hasCapturedMoney(snapshot) } };
+}
+
 /** An already cancelled order is only confirmed; any fulfilled item is a policy decline; Shopify blockers Escalate. */
 function planCancel(snapshot: Snapshot, policy: RouteInput["policyConfig"]): CancelOutcome {
   if (snapshot.cancelledAt !== null) return { kind: "already_cancelled" };
   if (policy.cancel.onlyBeforeFulfillment.value && hasFulfilledItem(snapshot)) return { kind: "decline" };
-  if (isCancelBlocked(snapshot)) return { kind: "blocked" };
-  // A paid order is refunded with its cancel, so a customer is never left charged for it.
-  return { kind: "action", action: { kind: "cancel_order", orderId: snapshot.orderId, refund: hasCapturedMoney(snapshot) } };
+  return cancelAction(snapshot);
+}
+
+const normaliseTitle = (title: string): string => title.trim().replace(/\s+/g, " ").toLowerCase();
+
+type LineItem = Snapshot["lineItems"][number];
+
+/** Which lines a refund covers: the whole order, named lines with quantities, or no match. */
+type LineMatch = { kind: "matched"; lines: RefundLines } | { kind: "unmatched" };
+
+/**
+ * A one-line order maps any mentioned item to that line; several lines match by exact normalised
+ * title (a title shared by two lines is no match). Nothing mentioned means the whole order. A
+ * quantity above what was bought on a line is no match.
+ */
+function matchRefundLines(lineItems: readonly LineItem[], mentioned: Extracted["lineItems"]): LineMatch {
+  if (mentioned.length === 0) return { kind: "matched", lines: "whole_order" };
+  const wanted = new Map<string, { line: LineItem; quantity: number }>();
+  for (const item of mentioned) {
+    const candidates = lineItems.length === 1 ? lineItems : lineItems.filter((l) => normaliseTitle(l.title) === normaliseTitle(item.title));
+    if (candidates.length !== 1) return { kind: "unmatched" };
+    const [line] = candidates;
+    if (line === undefined) return { kind: "unmatched" };
+    const quantity = (wanted.get(line.id)?.quantity ?? 0) + (item.quantity ?? line.quantity);
+    if (quantity > line.quantity) return { kind: "unmatched" };
+    wanted.set(line.id, { line, quantity });
+  }
+  return { kind: "matched", lines: [...wanted.values()].map(({ line, quantity }) => ({ lineItemId: line.id, quantity })) };
+}
+
+/** When a fulfillment was delivered: its `deliveredAt`, else its latest delivered event; null when neither is dated. */
+function deliveryDate(f: SnapshotFulfillment): string | null {
+  if (f.deliveredAt !== null) return f.deliveredAt;
+  const times = f.events.filter((e) => e.status === "DELIVERED").map((e) => e.happenedAt);
+  return times.length === 0 ? null : times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+}
+
+const amount = (m: { amount: string }): number => Number(m.amount);
+
+/** Money, lines or the financial status says nothing is left to refund. */
+const isFullyRefunded = (s: Snapshot): boolean =>
+  s.financialStatus === "REFUNDED" ||
+  (s.lineItems.length > 0 && s.lineItems.every((l) => l.refundedQuantity >= l.quantity)) ||
+  (amount(s.totals.orderTotal) > 0 && amount(s.totals.totalRefunded) >= amount(s.totals.orderTotal));
+
+/** What a `refund_request` on a verified order comes to. */
+type RefundOutcome =
+  | { kind: "blocked" }
+  | { kind: "action"; action: PlannedAction; draft: DraftPlan }
+  | { kind: "unmatched_item" }
+  | { kind: "order_cancelled" }
+  | { kind: "decline" };
+
+/**
+ * A cancelled order is only declined (fully refunded) or noted as cancelled. Otherwise a fully refunded
+ * order is declined, items that match no line ask which item, an unfulfilled order plans a cancel with
+ * a refund, and a fulfilled one plans a refund once every fulfilled unit is delivered and the latest
+ * delivery is inside the window.
+ */
+function planRefund(snapshot: Snapshot, input: RouteInput, refundWindowDays: number): RefundOutcome {
+  if (snapshot.cancelledAt !== null) return isFullyRefunded(snapshot) ? { kind: "decline" } : { kind: "order_cancelled" };
+  if (isFullyRefunded(snapshot)) return { kind: "decline" };
+
+  const match = matchRefundLines(snapshot.lineItems, input.mentionedItems);
+  if (match.kind === "unmatched") return { kind: "unmatched_item" };
+
+  if (!hasFulfilledItem(snapshot)) {
+    const cancel = cancelAction(snapshot);
+    return cancel.kind === "action" ? { kind: "action", action: cancel.action, draft: { kind: "confirm_cancel", tools: ALL_TOOLS } } : cancel;
+  }
+
+  const shipped = snapshot.fulfillments.filter((f) => f.status === "SUCCESS");
+  if (shipped.length === 0 || !shipped.every(isDelivered)) return { kind: "decline" };
+  const deliveredAts = shipped.map(deliveryDate);
+  if (deliveredAts.some((d) => d === null)) return { kind: "decline" };
+  if (!isInsideRefundWindow(deliveredAts as string[], input.now, input.timeZone, refundWindowDays)) return { kind: "decline" };
+  return {
+    kind: "action",
+    action: { kind: "refund_order", orderId: snapshot.orderId, lines: match.lines },
+    draft: { kind: "confirm_refund", tools: ALL_TOOLS },
+  };
 }
 
 /**
  * Chooses the Route and its Reason codes before any Draft. The Route is the strictest of its parts.
- * A refund or address-change Intent is not routed yet and Escalates with the temporary `UNHANDLED_INTENT_CODE`.
+ * An address-change Intent is not routed yet and Escalates with the temporary `UNHANDLED_INTENT_CODE`.
  */
 export function route(input: RouteInput): RouteResult {
   const { verify, classification } = input;
@@ -208,7 +305,7 @@ export function route(input: RouteInput): RouteResult {
   const escalate = escalateCodes(input, intents);
   if (escalate.length > 0) return escalated(verify, escalate);
 
-  if (intents.some((i) => isMutating(i) && i !== "cancel_order")) {
+  if (intents.includes("address_change")) {
     return escalated(verify, [UNHANDLED_INTENT_CODE]);
   }
   const answers = intents.filter((i): i is ReadOnlyIntent => i === "order_status" || i === "policy_question");
@@ -244,6 +341,26 @@ export function route(input: RouteInput): RouteResult {
           draft = { kind: "decline_cancel", tools: ALL_TOOLS };
         } else {
           draft = { kind: "confirm_cancelled", tools: ALL_TOOLS };
+        }
+        break;
+      }
+      if (intents.includes("refund_request")) {
+        const refund = planRefund(verify.snapshot, input, verify.refundWindowDays);
+        if (refund.kind === "blocked") return escalated(verify, ["cancel_blocked"]);
+        level = "approval";
+        if (refund.kind === "action") {
+          codes.push("mutating_action");
+          actions.push(refund.action);
+          draft = refund.draft;
+        } else if (refund.kind === "unmatched_item") {
+          codes.push("unmatched_item");
+          draft = { kind: "ask_which_item", tools: ALL_TOOLS };
+        } else if (refund.kind === "order_cancelled") {
+          codes.push("order_cancelled");
+          draft = { kind: "cancelled_refund", tools: ALL_TOOLS };
+        } else {
+          codes.push("policy_decline");
+          draft = { kind: "decline_refund", tools: ALL_TOOLS };
         }
         break;
       }

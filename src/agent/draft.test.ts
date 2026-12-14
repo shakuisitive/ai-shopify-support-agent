@@ -354,6 +354,21 @@ describe("draft prompts", () => {
     expect(sentText(already)).toMatch(/already (been )?cancelled/);
   });
 
+  it.each([
+    { kind: "confirm_refund", route: "approval", says: /refund is being arranged/, codes: ["mutating_action"] },
+    { kind: "decline_refund", route: "approval", says: /does not allow this refund/, codes: ["policy_decline"] },
+    { kind: "ask_which_item", route: "approval", says: /which item/, codes: ["unmatched_item"] },
+    { kind: "cancelled_refund", route: "approval", says: /has been cancelled/, codes: ["order_cancelled"] },
+  ] as const)("tells the model what to say for a $kind plan, with no ids, dates or amounts", async ({ kind, route, says, codes }) => {
+    const model = mockModel(textStep(validDraft));
+    await draft(input({ route, plan: { kind, tools: [...ALL_TOOLS] }, reasonCodes: [...codes] }), deps(model));
+
+    const sent = sentText(model);
+    expect(sent).toMatch(says);
+    expect(sent).not.toMatch(ISO_DATE);
+    expect(sent).not.toMatch(UUID);
+  });
+
   it("holds the fixed earlier-messages marker, and no other count, for a long Ticket", async () => {
     const model = mockModel(textStep(validDraft));
     await draft(longTicket, deps(model));

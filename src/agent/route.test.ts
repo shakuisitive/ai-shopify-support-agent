@@ -61,6 +61,7 @@ const inputFor = (over: {
   bodyTruncated?: boolean;
   historyTruncated?: boolean;
   otherOpenTickets?: Date[];
+  mentionedItems?: { title: string; quantity: number | null }[];
 } = {}) => {
   const input: RouteInput = {
     classification: { intents: over.intents ?? ["order_status"], confidence: over.confidence ?? 0.95, flags: over.flags ?? [] },
@@ -70,6 +71,7 @@ const inputFor = (over: {
       bodyTruncated: over.bodyTruncated ?? false,
       historyTruncated: over.historyTruncated ?? false,
     },
+    mentionedItems: over.mentionedItems ?? [],
     otherOpenTickets: (over.otherOpenTickets ?? []).map((createdAt) => ({ createdAt })),
     verify: over.verify ?? verified(),
     now: NOW,
@@ -276,11 +278,11 @@ describe("route: Intent combinations", () => {
   });
 
   it("does not count other as a second Intent beside a mutating one", () => {
-    expect(routeFor({ intents: ["other", "refund_request"] })).toMatchObject({ route: "escalate", reasonCodes: [UNHANDLED_INTENT_CODE] });
+    expect(routeFor({ intents: ["other", "address_change"] })).toMatchObject({ route: "escalate", reasonCodes: [UNHANDLED_INTENT_CODE] });
   });
 
-  it("Escalates a lone mutating Intent with the temporary code until it is routed", () => {
-    expect(routeFor({ intents: ["refund_request"] })).toMatchObject({ route: "escalate", reasonCodes: [UNHANDLED_INTENT_CODE] });
+  it("Escalates a lone address change with the temporary code until it is routed", () => {
+    expect(routeFor({ intents: ["address_change"] })).toMatchObject({ route: "escalate", reasonCodes: [UNHANDLED_INTENT_CODE] });
   });
 });
 
@@ -643,5 +645,228 @@ describe("route: cancel_order", () => {
     const loosened = { cancel: { onlyBeforeFulfillment: { ...policyConfig.cancel.onlyBeforeFulfillment, value: false } } };
     const out = route({ ...inputFor({ intents: ["cancel_order"], verify: verified(snapshot()) }), policyConfig: loosened });
     expect(out).toMatchObject({ route: "approval", reasonCodes: ["mutating_action"], actions: [CANCEL_ACTION] });
+  });
+});
+
+const TOTE = { id: "gid://shopify/LineItem/1", title: "Canvas Tote", quantity: 2, fulfilledQuantity: 2, refundedQuantity: 0, unfulfilledQuantity: 0 };
+const MUG = { id: "gid://shopify/LineItem/2", title: "Ceramic Mug", quantity: 3, fulfilledQuantity: 3, refundedQuantity: 0, unfulfilledQuantity: 0 };
+const deliveredOn = (days: number) =>
+  fulfillment({ displayStatus: "DELIVERED", deliveredAt: daysAgo(days), events: [{ status: "DELIVERED", happenedAt: daysAgo(days), message: null }] });
+const refundRoute = (snap: Snapshot, over: Parameters<typeof routeFor>[0] = {}) =>
+  routeFor({ intents: ["refund_request"], verify: verified(snap), ...over });
+const deliveredOrder = (days: number, over: Partial<Snapshot> = {}) => snapshot({ lineItems: [TOTE, MUG], fulfillments: [deliveredOn(days)], ...over });
+const refundAction = (lines: unknown) => ({ kind: "refund_order", orderId: "gid://shopify/Order/1", lines });
+
+describe("route: refund_request window and delivery", () => {
+  it.each([
+    { days: 0, inside: true },
+    { days: 29, inside: true },
+    { days: 30, inside: true },
+    { days: 31, inside: false },
+    { days: 45, inside: false },
+  ])("a refund of a delivered order $days days after delivery is inside the window: $inside", ({ days, inside }) => {
+    const out = refundRoute(deliveredOrder(days));
+    if (inside) {
+      expect(out).toMatchObject({ route: "approval", reasonCodes: ["mutating_action"], actions: [refundAction("whole_order")], draft: { kind: "confirm_refund" } });
+    } else {
+      expect(out).toMatchObject({ route: "approval", reasonCodes: ["policy_decline"], actions: [], draft: { kind: "decline_refund" } });
+    }
+  });
+
+  it("counts the window from the latest delivery when several fulfillments were delivered", () => {
+    const early = deliveredOn(40);
+    const late = { ...deliveredOn(10), id: "gid://shopify/Fulfillment/2" };
+    expect(refundRoute(deliveredOrder(0, { fulfillments: [early, late] }))).toMatchObject({ reasonCodes: ["mutating_action"] });
+    const stale = { ...deliveredOn(31), id: "gid://shopify/Fulfillment/2" };
+    expect(refundRoute(deliveredOrder(0, { fulfillments: [deliveredOn(40), stale] }))).toMatchObject({ reasonCodes: ["policy_decline"], actions: [] });
+  });
+
+  it("takes the delivery day from the delivered event when the fulfillment has no deliveredAt", () => {
+    const eventOnly = fulfillment({ displayStatus: "DELIVERED", deliveredAt: null, events: [{ status: "DELIVERED", happenedAt: daysAgo(30), message: null }] });
+    expect(refundRoute(deliveredOrder(0, { fulfillments: [eventOnly] })).reasonCodes).toEqual(["mutating_action"]);
+    const tooOld = fulfillment({ displayStatus: "DELIVERED", deliveredAt: null, events: [{ status: "DELIVERED", happenedAt: daysAgo(31), message: null }] });
+    expect(refundRoute(deliveredOrder(0, { fulfillments: [tooOld] })).reasonCodes).toEqual(["policy_decline"]);
+  });
+
+  it.each([
+    { name: "a fulfillment still in transit", fulfillments: [fulfillment()] },
+    { name: "one delivered and one in transit fulfillment", fulfillments: [deliveredOn(2), { ...fulfillment(), id: "gid://shopify/Fulfillment/2" }] },
+    { name: "a fulfilled item with no fulfillment record", fulfillments: [] },
+  ])("declines a refund as policy_decline when a fulfilled unit is not delivered: $name", ({ fulfillments }) => {
+    expect(refundRoute(deliveredOrder(0, { fulfillments }))).toMatchObject({
+      route: "approval",
+      reasonCodes: ["policy_decline"],
+      actions: [],
+      draft: { kind: "decline_refund" },
+    });
+  });
+
+  it("ignores a fulfillment that was not a success when checking delivery", () => {
+    const failed = { ...fulfillment({ status: "CANCELLED" }), id: "gid://shopify/Fulfillment/2" };
+    expect(refundRoute(deliveredOrder(5, { fulfillments: [deliveredOn(5), failed] })).reasonCodes).toEqual(["mutating_action"]);
+  });
+
+  it.each([
+    { name: "a refunded financial status", over: { financialStatus: "REFUNDED" } },
+    {
+      name: "every line refunded",
+      over: { lineItems: [{ ...TOTE, refundedQuantity: 2 }, { ...MUG, refundedQuantity: 3 }] },
+    },
+    { name: "the refunded total equal to the order total", over: { totals: { orderTotal: { amount: "24.0", currencyCode: "USD" }, totalRefunded: { amount: "24.0", currencyCode: "USD" } } } },
+  ])("declines a refund of an already fully refunded order as policy_decline: $name", ({ over }) => {
+    expect(refundRoute(deliveredOrder(3, over))).toMatchObject({ route: "approval", reasonCodes: ["policy_decline"], actions: [], draft: { kind: "decline_refund" } });
+  });
+
+  it("does not treat a partly refunded order as fully refunded", () => {
+    const partly = deliveredOrder(3, { financialStatus: "PARTIALLY_REFUNDED", lineItems: [{ ...TOTE, refundedQuantity: 1 }, MUG] });
+    expect(refundRoute(partly)).toMatchObject({ reasonCodes: ["mutating_action"] });
+  });
+
+  it("keeps the Approval route and adds the floors beside a refund plan", () => {
+    expect(refundRoute(deliveredOrder(3), { hasAttachment: true, confidence: 0.2 }).reasonCodes).toEqual(["mutating_action", "has_attachment"]);
+  });
+});
+
+describe("route: refund_request line matching", () => {
+  const one = (over: Partial<typeof TOTE> = {}) => deliveredOrder(3, { lineItems: [{ ...TOTE, ...over }] });
+  const many = () => deliveredOrder(3, { lineItems: [TOTE, MUG] });
+  const LINE_1 = "gid://shopify/LineItem/1";
+  const LINE_2 = "gid://shopify/LineItem/2";
+
+  it.each([
+    { name: "no item on one line", snap: one(), items: [], lines: "whole_order" },
+    { name: "no item on several lines", snap: many(), items: [], lines: "whole_order" },
+    { name: "an item with no quantity on one line takes the whole line", snap: one(), items: [{ title: "Canvas Tote", quantity: null }], lines: [{ lineItemId: LINE_1, quantity: 2 }] },
+    { name: "an item with a quantity on one line", snap: one(), items: [{ title: "Canvas Tote", quantity: 1 }], lines: [{ lineItemId: LINE_1, quantity: 1 }] },
+    { name: "any title on a one-line order maps to that line", snap: one(), items: [{ title: "that bag I got", quantity: 2 }], lines: [{ lineItemId: LINE_1, quantity: 2 }] },
+    { name: "the exact title on several lines", snap: many(), items: [{ title: "Ceramic Mug", quantity: 1 }], lines: [{ lineItemId: LINE_2, quantity: 1 }] },
+    { name: "the title in other case and spacing", snap: many(), items: [{ title: "  ceramic   MUG ", quantity: null }], lines: [{ lineItemId: LINE_2, quantity: 3 }] },
+    {
+      name: "two items on several lines",
+      snap: many(),
+      items: [{ title: "Canvas Tote", quantity: 1 }, { title: "Ceramic Mug", quantity: 2 }],
+      lines: [{ lineItemId: LINE_1, quantity: 1 }, { lineItemId: LINE_2, quantity: 2 }],
+    },
+    { name: "the full quantity bought", snap: many(), items: [{ title: "Ceramic Mug", quantity: 3 }], lines: [{ lineItemId: LINE_2, quantity: 3 }] },
+  ])("plans the refund for the matched lines: $name", ({ snap, items, lines }) => {
+    expect(refundRoute(snap, { mentionedItems: items })).toMatchObject({
+      route: "approval",
+      reasonCodes: ["mutating_action"],
+      actions: [refundAction(lines)],
+      draft: { kind: "confirm_refund" },
+    });
+  });
+
+  it.each([
+    { name: "a title that matches no line on several lines", snap: many(), items: [{ title: "Wool Hat", quantity: null }] },
+    { name: "a partial title on several lines", snap: many(), items: [{ title: "Mug", quantity: null }] },
+    { name: "one matched and one unmatched item", snap: many(), items: [{ title: "Canvas Tote", quantity: 1 }, { title: "Wool Hat", quantity: null }] },
+    { name: "a quantity above what was bought on one line", snap: one(), items: [{ title: "Canvas Tote", quantity: 3 }] },
+    { name: "a quantity above what was bought on several lines", snap: many(), items: [{ title: "Ceramic Mug", quantity: 4 }] },
+    { name: "two lines with the same title", snap: deliveredOrder(3, { lineItems: [TOTE, { ...TOTE, id: LINE_2 }] }), items: [{ title: "Canvas Tote", quantity: 1 }] },
+    { name: "the same item named twice that adds up above what was bought", snap: one(), items: [{ title: "Canvas Tote", quantity: 2 }, { title: "Canvas Tote", quantity: 1 }] },
+  ])("is Approval with unmatched_item and no Action: $name", ({ snap, items }) => {
+    expect(refundRoute(snap, { mentionedItems: items })).toMatchObject({
+      route: "approval",
+      reasonCodes: ["unmatched_item"],
+      actions: [],
+      draft: { kind: "ask_which_item" },
+    });
+  });
+
+  it("checks the items before the window, so an unmatched item outside the window is still unmatched_item", () => {
+    const old = deliveredOrder(60);
+    expect(refundRoute(old, { mentionedItems: [{ title: "Wool Hat", quantity: null }] }).reasonCodes).toEqual(["unmatched_item"]);
+  });
+});
+
+describe("route: refund_request on an unfulfilled order", () => {
+  it("plans a cancel with a refund of the captured money", () => {
+    expect(refundRoute(unfulfilled())).toMatchObject({
+      route: "approval",
+      reasonCodes: ["mutating_action"],
+      actions: [cancelAction(true)],
+      draft: { kind: "confirm_cancel" },
+    });
+  });
+
+  it("plans a cancel without a refund when nothing was captured", () => {
+    expect(refundRoute(unfulfilled({ financialStatus: null })).actions).toEqual([cancelAction(false)]);
+  });
+
+  it("Escalates a blocked cancel as cancel_blocked", () => {
+    expect(refundRoute(unfulfilled({ returnStatus: "RETURN_REQUESTED" }))).toMatchObject({ route: "escalate", reasonCodes: ["cancel_blocked"], actions: [] });
+  });
+
+  it("still asks which item when a mentioned item matches no line", () => {
+    const snap = unfulfilled({
+      lineItems: [
+        { id: "gid://shopify/LineItem/1", title: "Canvas Tote", quantity: 1, fulfilledQuantity: 0, refundedQuantity: 0, unfulfilledQuantity: 1 },
+        { id: "gid://shopify/LineItem/2", title: "Ceramic Mug", quantity: 1, fulfilledQuantity: 0, refundedQuantity: 0, unfulfilledQuantity: 1 },
+      ],
+    });
+    expect(refundRoute(snap, { mentionedItems: [{ title: "Wool Hat", quantity: null }] })).toMatchObject({ reasonCodes: ["unmatched_item"], actions: [] });
+  });
+
+  it("declines a refund of an unfulfilled order that is already fully refunded", () => {
+    expect(refundRoute(unfulfilled({ financialStatus: "REFUNDED" }))).toMatchObject({ reasonCodes: ["policy_decline"], actions: [], draft: { kind: "decline_refund" } });
+  });
+
+  it("treats a partly fulfilled order as fulfilled, and declines it while a fulfilled unit is undelivered", () => {
+    const partly = snapshot({
+      fulfillmentStatus: "PARTIALLY_FULFILLED",
+      lineItems: [{ ...TOTE, fulfilledQuantity: 1, unfulfilledQuantity: 1 }],
+      fulfillments: [fulfillment()],
+    });
+    expect(refundRoute(partly)).toMatchObject({ reasonCodes: ["policy_decline"], actions: [] });
+  });
+});
+
+describe("route: refund_request on a cancelled order", () => {
+  const cancelled = (over: Partial<Snapshot> = {}) => snapshot({ cancelledAt: daysAgo(2), cancelReason: "CUSTOMER", fulfillmentStatus: "UNFULFILLED", fulfillments: [], ...over });
+
+  it("is policy_decline when the order is fully refunded", () => {
+    expect(refundRoute(cancelled({ financialStatus: "REFUNDED" }))).toMatchObject({
+      route: "approval",
+      reasonCodes: ["policy_decline"],
+      actions: [],
+      draft: { kind: "decline_refund" },
+    });
+  });
+
+  it("is order_cancelled, reply-only, when the order is not fully refunded", () => {
+    expect(refundRoute(cancelled())).toMatchObject({ route: "approval", reasonCodes: ["order_cancelled"], actions: [], draft: { kind: "cancelled_refund" } });
+  });
+
+  it("is order_cancelled for a cancelled order that is only partly refunded", () => {
+    expect(refundRoute(cancelled({ financialStatus: "PARTIALLY_REFUNDED" })).reasonCodes).toEqual(["order_cancelled"]);
+  });
+
+  it("does not look at the items, the window or a blocked cancel", () => {
+    const snap = cancelled({ returnStatus: "IN_PROGRESS", financialStatus: "PENDING", fulfillmentStatus: "FULFILLED", fulfillments: [deliveredOn(90)] });
+    expect(refundRoute(snap, { mentionedItems: [{ title: "Wool Hat", quantity: 9 }] }).reasonCodes).toEqual(["order_cancelled"]);
+  });
+});
+
+describe("route: refund_request before an order is verified", () => {
+  it("asks for the order number as Auto when none is verified", () => {
+    expect(routeFor({ intents: ["refund_request"], verify: { kind: "ask_order_number" } })).toMatchObject({ route: "auto", actions: [], draft: { kind: "ask_order_number" } });
+  });
+
+  it("asks which order as Approval when several are named", () => {
+    expect(routeFor({ intents: ["refund_request"], verify: { kind: "ambiguous_order", snapshot: null } })).toMatchObject({
+      route: "approval",
+      reasonCodes: ["ambiguous_order"],
+      actions: [],
+    });
+  });
+
+  it("builds no refund for a refund request that is Escalated for a flag", () => {
+    expect(refundRoute(deliveredOrder(3), { flags: ["chargeback"] })).toMatchObject({ route: "escalate", reasonCodes: ["chargeback_threat"], actions: [] });
+  });
+
+  it("honours a refund window set in the verify outcome", () => {
+    const verify = { kind: "verified", snapshot: deliveredOrder(20), refundWindowDays: 14 } as const;
+    expect(routeFor({ intents: ["refund_request"], verify })).toMatchObject({ reasonCodes: ["policy_decline"] });
   });
 });

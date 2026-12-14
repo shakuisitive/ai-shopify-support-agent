@@ -77,6 +77,8 @@ function actionWords(action: PlannedAction): string {
   switch (action.kind) {
     case "cancel_order":
       return action.refund ? "cancel the order and refund the customer" : "cancel the order (no refund is part of this)";
+    case "refund_order":
+      return "refund the customer";
   }
 }
 
@@ -97,6 +99,14 @@ function planWords(plan: DraftPlan, actions: readonly PlannedAction[]): string {
       return "Tell the customer their order has already been cancelled. Promise nothing else, and say nothing about a refund, an amount or a date.";
     case "decline_cancel":
       return "Tell the customer kindly that their order has already been fulfilled, so it can no longer be cancelled under the Store policy. Read the cancellation section and cite it. Offer nothing else.";
+    case "confirm_refund":
+      return "Tell the customer their refund is being arranged once the team has approved it. Say nothing about an amount or a date: nothing in the plan promises any.";
+    case "decline_refund":
+      return "Tell the customer kindly that the Store policy does not allow this refund, because the order is outside the refund window, has already been refunded or has not been delivered yet. Read the refunds section and cite it. Offer nothing else, and state no amount or date.";
+    case "ask_which_item":
+      return "Ask the customer which item of the order they want refunded and how many. Say nothing else about a refund.";
+    case "cancelled_refund":
+      return "Tell the customer their order has been cancelled and that a member of the team will confirm the refund. Promise nothing else, and say nothing about an amount or a date.";
     case "hand_off":
       return "Write a short holding reply: tell the customer a member of the team will look at this and get back to them. Promise nothing else.";
   }

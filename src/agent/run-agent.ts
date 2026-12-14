@@ -7,8 +7,8 @@ import { classify } from "./classify";
 import { resolveAgentConfig, type AgentConfigOverrides } from "./config";
 import { draft } from "./draft";
 import { applyDraftChecks } from "./draft-checks";
-import type { AgentResult, ModelCallRecord, ReasonCode } from "./result";
-import { route, type PlannedAction } from "./route";
+import { UNHANDLED_INTENT_CODE, type AgentResult, type ModelCallRecord, type ReasonCode } from "./result";
+import { escalated as escalatedRoute, route, type PlannedAction } from "./route";
 import { capHistory, readTicketFacts, type TicketInput } from "./ticket-input";
 import { verifyOrder } from "./verify";
 
@@ -53,6 +53,9 @@ function buildPlanned(action: PlannedAction, ticketId: string, newActionId: () =
   switch (action.kind) {
     case "cancel_order":
       return buildCancelOrder({ actionId: newActionId(), ticketId, orderId: action.orderId, refund: action.refund });
+    case "refund_order":
+      // TEMPORARY: a refund request Escalates before any Action is built, until the refund Action is wired.
+      throw new Error("A refund Action is not built yet");
   }
 }
 
@@ -83,8 +86,9 @@ export async function runAgent(ticket: TicketInput, deps: AgentDeps): Promise<Ag
 
   // The facts come from the full TicketInput, so the history cap cannot hide a repeated contact.
   const facts = { ...readTicketFacts(ticket), historyTruncated: capHistory(ticket.messages, config.historyCap).droppedCount > 0 };
-  const routed = route({
+  const routedByRules = route({
     classification,
+    mentionedItems: classification.extracted.lineItems,
     facts,
     otherOpenTickets: ticket.otherOpenTickets,
     verify,
@@ -93,6 +97,11 @@ export async function runAgent(ticket: TicketInput, deps: AgentDeps): Promise<Ag
     config,
     policyConfig,
   });
+  // TEMPORARY: a refund request Escalates with the temporary code until its Action is built here.
+  const routed =
+    routedByRules.route !== "escalate" && classification.intents.includes("refund_request")
+      ? escalatedRoute(verify, [UNHANDLED_INTENT_CODE])
+      : routedByRules;
 
   const snapshot = verify.kind === "verified" ? verify.snapshot : null;
   const base: AgentResult = {
