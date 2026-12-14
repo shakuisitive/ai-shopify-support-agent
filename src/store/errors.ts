@@ -2,7 +2,7 @@ export type StoreErrorDetail =
   | { kind: "user_error"; errors: { message: string; field?: string[] | null; code?: string | null }[] }
   | { kind: "auth"; message: string }
   | { kind: "not_found"; what: string }
-  // Placeholder for the network cases; ticket 04 splits this into
+  // Placeholder for the network cases; to be split into
   // unreachable / unclear / throttled.
   | { kind: "unreachable"; message: string };
 

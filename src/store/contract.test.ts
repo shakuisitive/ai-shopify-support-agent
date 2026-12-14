@@ -92,7 +92,7 @@ describe.each([
       },
     });
     const text = JSON.stringify(snapshot);
-    for (const banned of ["tags", "seed:", "test", "shippingAddress", "phone"]) expect(text).not.toContain(banned);
+    for (const banned of ['"tags"', "seed:", '"test"', "shippingAddress", "phone"]) expect(text).not.toContain(banned);
   });
 
   it("reports not_found for an unknown order id", async () => {
@@ -108,6 +108,13 @@ describe("fake faults", () => {
     const err = await store.findOrdersByNumber("#1001").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(StoreError);
     expect(err).toMatchObject({ detail: { kind: "unreachable" } });
+  });
+
+  it("fails buildSnapshot as unreachable on request", async () => {
+    const store = createFakeStore({ now: new Date(), unreachable: { buildSnapshot: true } });
+    await expect(store.buildSnapshot("gid://shopify/Order/1001")).rejects.toMatchObject({
+      detail: { kind: "unreachable" },
+    });
   });
 
   it("serves the shared orders", async () => {

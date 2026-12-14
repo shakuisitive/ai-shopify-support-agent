@@ -1,7 +1,7 @@
 import { sharedOrders, type SharedOrder } from "../evals/orders";
 import { StoreError } from "./errors";
 import { normaliseOrderNumber } from "./order-number";
-import type { Snapshot, Store } from "./snapshot";
+import { snapshotSchema, type Store } from "./snapshot";
 
 export interface FakeStoreOptions {
   /** Fixed clock; order ages in the definition are relative to it. */
@@ -33,7 +33,7 @@ export function createFakeStore(opts: FakeStoreOptions): Store {
       guard("buildSnapshot");
       const o = orders.find((x) => x.id === orderId);
       if (!o) throw new StoreError({ kind: "not_found", what: "order" });
-      const snapshot: Snapshot = {
+      return snapshotSchema.parse({
         schemaVersion: 1,
         orderId: o.id,
         name: o.name,
@@ -46,8 +46,7 @@ export function createFakeStore(opts: FakeStoreOptions): Store {
           orderTotal: { amount: o.total, currencyCode: o.currency },
           totalRefunded: { amount: o.totalRefunded, currencyCode: o.currency },
         },
-      };
-      return snapshot;
+      });
     },
   };
 }
