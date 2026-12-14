@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { policyConfig, policyConfigSchema, refundWindowText } from "./config";
+import { listRules, policyConfig, policyConfigSchema } from "./config";
 import { getStorePolicy } from "./index";
 
 const storePolicy = getStorePolicy();
@@ -14,20 +14,20 @@ describe("store policy", () => {
 });
 
 describe("policy config agrees with the Store policy", () => {
-  it("states the refund window in its section in customer-facing form", () => {
-    const { section } = policyConfig.refundWindowDays;
+  it.each(listRules(policyConfig))("$rule is stated in section $section", ({ rule, section, phrase }) => {
     const text = storePolicy.getSection(section)?.text;
-    expect(text, `section ${section} exists`).toBeDefined();
-    expect(text).toContain(refundWindowText(policyConfig.refundWindowDays.value));
+    expect(text, `rule ${rule}: section "${section}" exists`).toBeDefined();
+    expect(text, `rule ${rule}: section "${section}" must contain "${phrase}"`).toContain(phrase);
   });
 
   it("holds only the customer-facing rules", () => {
     expect(policyConfig.refundWindowDays.value).toBe(30);
-    expect(policyConfig.addressChange).toEqual({ sameCountryOnly: true, onlyBeforeFulfillment: true });
-    expect(policyConfig.cancel).toEqual({ onlyBeforeFulfillment: true });
+    expect(policyConfig.addressChange.sameCountryOnly.value).toBe(true);
+    expect(policyConfig.addressChange.onlyBeforeFulfillment.value).toBe(true);
+    expect(policyConfig.cancel.onlyBeforeFulfillment.value).toBe(true);
   });
 
   it("rejects an invalid config", () => {
-    expect(() => policyConfigSchema.parse({ refundWindowDays: { value: -1, section: "returns" } })).toThrow();
+    expect(() => policyConfigSchema.parse({ refundWindowDays: { value: -1, section: "refunds" } })).toThrow();
   });
 });
