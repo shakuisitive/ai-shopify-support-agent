@@ -140,6 +140,8 @@ export function buildRefundOrder(input: {
   const { preview } = input;
   if (!preview.refundLineItems.length) throw new Error("refund preview has no lines");
   if (!preview.transactions.length) throw new Error("refund preview has no transactions");
+  // Shopify suggests 0 for lines that are already fully refunded. Sending that creates an empty refund.
+  if (!(Number(preview.amount.amount) > 0)) throw new Error("refund preview total is zero or less");
   return {
     kind: "refund_order",
     actionId: input.actionId,

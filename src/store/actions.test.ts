@@ -168,4 +168,10 @@ describe("refund_order builder", () => {
     expect(() => build({ ...preview, refundLineItems: [] })).toThrow();
     expect(() => build({ ...preview, transactions: [] })).toThrow();
   });
+
+  it("rejects a preview whose total is zero or less, which would create an empty refund", () => {
+    const zero = { amount: "0.0", currencyCode: "PKR" };
+    expect(() => build({ ...preview, amount: zero, transactions: [{ ...preview.transactions[0]!, amount: zero }] })).toThrow(/zero/);
+    expect(() => build({ ...preview, amount: { amount: "-1.0", currencyCode: "PKR" } })).toThrow(/zero/);
+  });
 });
