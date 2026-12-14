@@ -1,7 +1,7 @@
 import type { LanguageModel } from "ai";
 import type { StorePolicy } from "../store/policy/loader";
 import { getStorePolicy, policyConfig as defaultPolicyConfig, type PolicyConfig } from "../store/policy";
-import { buildCancelOrder, buildRefundOrder, buildSendReply, type ActionPayload } from "../store/actions";
+import { buildCancelOrder, buildRefundOrder, buildSendReply, buildUpdateShippingAddress, type ActionPayload } from "../store/actions";
 import type { Store, SuggestedRefund } from "../store/snapshot";
 import { classify } from "./classify";
 import { resolveAgentConfig, type AgentConfigOverrides } from "./config";
@@ -56,6 +56,8 @@ function buildPlanned(action: PlannedAction, ticketId: string, newActionId: () =
     case "refund_order":
       if (action.preview === undefined) throw new Error("A refund Action needs its preview");
       return buildRefundOrder({ actionId: newActionId(), ticketId, orderId: action.orderId, preview: action.preview });
+    case "update_shipping_address":
+      return buildUpdateShippingAddress({ actionId: newActionId(), ticketId, orderId: action.orderId, address: action.address });
   }
 }
 
@@ -130,6 +132,7 @@ export async function runAgent(ticket: TicketInput, deps: AgentDeps): Promise<Ag
   const routedByRules = route({
     classification,
     mentionedItems: classification.extracted.lineItems,
+    newAddress: classification.extracted.newAddress,
     facts,
     otherOpenTickets: ticket.otherOpenTickets,
     verify,

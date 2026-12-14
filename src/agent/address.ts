@@ -1,0 +1,62 @@
+import type { ShippingAddressInput } from "../store/actions";
+import type { Extracted } from "./result";
+
+/** The location fields of a new shipping address. The recipient stays as it is on the order. */
+export type PlannedAddress = Pick<ShippingAddressInput, "address1" | "address2" | "city" | "provinceCode" | "zip" | "countryCode">;
+
+export type AddressCompleteness = { kind: "complete"; address: PlannedAddress } | { kind: "incomplete" };
+
+const US_STATES: Record<string, string> = {
+  alabama: "AL", alaska: "AK", arizona: "AZ", arkansas: "AR", california: "CA", colorado: "CO", connecticut: "CT",
+  delaware: "DE", "district of columbia": "DC", florida: "FL", georgia: "GA", hawaii: "HI", idaho: "ID", illinois: "IL",
+  indiana: "IN", iowa: "IA", kansas: "KS", kentucky: "KY", louisiana: "LA", maine: "ME", maryland: "MD", massachusetts: "MA",
+  michigan: "MI", minnesota: "MN", mississippi: "MS", missouri: "MO", montana: "MT", nebraska: "NE", nevada: "NV",
+  "new hampshire": "NH", "new jersey": "NJ", "new mexico": "NM", "new york": "NY", "north carolina": "NC", "north dakota": "ND",
+  ohio: "OH", oklahoma: "OK", oregon: "OR", pennsylvania: "PA", "rhode island": "RI", "south carolina": "SC", "south dakota": "SD",
+  tennessee: "TN", texas: "TX", utah: "UT", vermont: "VT", virginia: "VA", washington: "WA", "west virginia": "WV",
+  wisconsin: "WI", wyoming: "WY",
+};
+const US_STATE_CODES = new Set(Object.values(US_STATES));
+
+const clean = (value: string | null): string | null => {
+  const trimmed = value?.trim().replace(/\s+/g, " ") ?? "";
+  return trimmed === "" ? null : trimmed;
+};
+
+/** The upper-case two-letter country code, or null when the text is anything else. */
+export function normaliseCountryCode(value: string | null): string | null {
+  const code = clean(value)?.toUpperCase() ?? null;
+  return code !== null && /^[A-Z]{2}$/.test(code) ? code : null;
+}
+
+/** A US state as its code, from the code or the full name. */
+function usStateCode(province: string | null): string | null {
+  const text = clean(province);
+  if (text === null) return null;
+  const upper = text.toUpperCase();
+  return US_STATE_CODES.has(upper) ? upper : (US_STATES[text.toLowerCase()] ?? null);
+}
+
+/**
+ * Whether the customer gave a full new address: line 1, city, postcode and a two-letter country code,
+ * plus the state for a US address. The recipient name is not needed. Outside the US the province is
+ * kept only when it is already a short code, since Shopify cannot place a free-text name as a code.
+ */
+export function completeAddress(newAddress: Extracted["newAddress"]): AddressCompleteness {
+  if (newAddress === null) return { kind: "incomplete" };
+  const address1 = clean(newAddress.line1);
+  const city = clean(newAddress.city);
+  const zip = clean(newAddress.postcode);
+  const countryCode = normaliseCountryCode(newAddress.countryCode);
+  if (address1 === null || city === null || zip === null || countryCode === null) return { kind: "incomplete" };
+
+  let provinceCode: string | null;
+  if (countryCode === "US") {
+    provinceCode = usStateCode(newAddress.province);
+    if (provinceCode === null) return { kind: "incomplete" };
+  } else {
+    const province = clean(newAddress.province)?.toUpperCase() ?? null;
+    provinceCode = province !== null && /^[A-Z0-9]{1,3}$/.test(province) ? province : null;
+  }
+  return { kind: "complete", address: { address1, address2: clean(newAddress.line2), city, provinceCode, zip, countryCode } };
+}

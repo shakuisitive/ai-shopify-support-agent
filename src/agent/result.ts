@@ -10,13 +10,6 @@ export const MUTATING_INTENTS = ["cancel_order", "refund_request", "address_chan
 export const ROUTES = ["auto", "approval", "escalate"] as const;
 export type Route = (typeof ROUTES)[number];
 
-/**
- * TEMPORARY: the one reason code for a mutating Intent (`cancel_order`, `refund_request`,
- * `address_change`) that is not handled yet. Each later piece of work removes it for its own Intent,
- * and the last one deletes this constant, its entry below and the Escalate in `route()`.
- */
-export const UNHANDLED_INTENT_CODE = "intent_not_handled" as const;
-
 /** Every Run-level reason code the agent can emit. */
 export const REASON_CODES = [
   "email_mismatch", "mutating_multi_intent", "legal_threat", "prompt_injection", "abuse",
@@ -25,8 +18,7 @@ export const REASON_CODES = [
   "other_intent", "repeated_contact", "cancel_blocked", "address_after_fulfillment", "ambiguous_order",
   "delivered_status", "delivery_exception", "tracking_stale", "mutating_action", "budget_exhausted",
   "history_truncated", "has_attachment", "body_truncated", "policy_decline", "order_cancelled", "unmatched_item",
-  "refund_needs_review",
-  UNHANDLED_INTENT_CODE,
+  "refund_needs_review", "no_shipping_address",
 ] as const;
 export type ReasonCode = (typeof REASON_CODES)[number];
 

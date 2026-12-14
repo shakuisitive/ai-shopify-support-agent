@@ -1,9 +1,10 @@
+import { completeAddress, normaliseCountryCode, type PlannedAddress } from "./address";
 import type { AgentConfig } from "./config";
 import type { Classification } from "./classify";
 import { isInsideRefundWindow, isTrackingStale, isWithinRepeatedContactWindow } from "./dates";
 import type { PolicyConfig } from "../store/policy/config";
 import type { RefundLines, Snapshot, SnapshotFulfillment, SuggestedRefund } from "../store/snapshot";
-import { MUTATING_INTENTS, UNHANDLED_INTENT_CODE, type Extracted, type Intent, type ModelFlag, type ReasonCode, type Route } from "./result";
+import { MUTATING_INTENTS, type Extracted, type Intent, type ModelFlag, type ReasonCode, type Route } from "./result";
 import type { TicketFacts } from "./ticket-input";
 import type { VerifyOutcome } from "./verify";
 
@@ -11,6 +12,8 @@ export interface RouteInput {
   classification: Pick<Classification, "intents" | "confidence" | "flags">;
   /** The items the customer named for a refund, as Classify extracted them. */
   mentionedItems: Extracted["lineItems"];
+  /** The new delivery address Classify extracted, or null when the customer gave none. */
+  newAddress: Extracted["newAddress"];
   /** Read from the full TicketInput before the history cap, plus whether the cap dropped Messages. */
   facts: TicketFacts & { historyTruncated: boolean };
   otherOpenTickets: { createdAt: Date }[];
@@ -18,7 +21,7 @@ export interface RouteInput {
   now: Date;
   timeZone: string;
   config: Pick<AgentConfig, "confidenceThreshold" | "staleTrackingDays" | "repeatedContact">;
-  policyConfig: Pick<PolicyConfig, "cancel">;
+  policyConfig: Pick<PolicyConfig, "cancel" | "addressChange">;
 }
 
 /**
@@ -34,7 +37,9 @@ export type PlannedAction =
       lines: RefundLines;
       /** Shopify's preview for these lines, set by `runAgent` once it has asked, so the Draft can say what is refunded. */
       preview?: SuggestedRefund;
-    };
+    }
+  /** The new location fields; the recipient on the order stays as it is. */
+  | { kind: "update_shipping_address"; orderId: string; address: PlannedAddress };
 
 /** Why the Store policy rules a refund out. */
 export type RefundDeclineReason = "outside_window" | "already_refunded" | "not_delivered";
@@ -66,6 +71,10 @@ export type DraftPlan =
   | { kind: "ask_which_item"; tools: DraftToolName[] }
   /** The order was cancelled and is not fully refunded: say so, and that the team will look at the refund. */
   | { kind: "cancelled_refund"; tools: DraftToolName[] }
+  /** An address-change Action is planned: tell the customer the delivery address is being updated. */
+  | { kind: "confirm_address_change"; tools: DraftToolName[] }
+  /** The new address is missing a part: ask for the full address. */
+  | { kind: "ask_full_address"; tools: DraftToolName[] }
   /** An Escalate: an optional holding reply while the Operator takes over. */
   | { kind: "hand_off"; tools: DraftToolName[] };
 
@@ -317,10 +326,34 @@ function planRefund(snapshot: Snapshot, input: RouteInput, refundWindowDays: num
   };
 }
 
+/** What an `address_change` request on a verified order comes to. */
+type AddressOutcome =
+  | { kind: "escalate"; code: ReasonCode }
+  | { kind: "ask_full_address" }
+  | { kind: "action"; action: PlannedAction };
+
 /**
- * Chooses the Route and its Reason codes before any Draft. The Route is the strictest of its parts.
- * An address-change Intent is not routed yet and Escalates with the temporary `UNHANDLED_INTENT_CODE`.
+ * A partly or fully fulfilled order cannot change address. The order's own country must be known to
+ * compare with, and a different country Escalates even when the rest of the address is incomplete.
+ * Otherwise a missing part means asking for the full address, and a complete one plans the update.
  */
+function planAddressChange(snapshot: Snapshot, input: RouteInput): AddressOutcome {
+  const rules = input.policyConfig.addressChange;
+  if (rules.onlyBeforeFulfillment.value && hasFulfilledItem(snapshot)) return { kind: "escalate", code: "address_after_fulfillment" };
+
+  if (rules.sameCountryOnly.value) {
+    const current = normaliseCountryCode(snapshot.shippingAddress?.countryCode ?? null);
+    if (current === null) return { kind: "escalate", code: "no_shipping_address" };
+    const requested = normaliseCountryCode(input.newAddress?.countryCode ?? null);
+    if (requested !== null && requested !== current) return { kind: "escalate", code: "cross_country_address" };
+  }
+
+  const complete = completeAddress(input.newAddress);
+  if (complete.kind === "incomplete") return { kind: "ask_full_address" };
+  return { kind: "action", action: { kind: "update_shipping_address", orderId: snapshot.orderId, address: complete.address } };
+}
+
+/** Chooses the Route and its Reason codes before any Draft. The Route is the strictest of its parts. */
 export function route(input: RouteInput): RouteResult {
   const { verify, classification } = input;
   // `other` carries no request of its own when a real Intent is present.
@@ -329,9 +362,6 @@ export function route(input: RouteInput): RouteResult {
   const escalate = escalateCodes(input, intents);
   if (escalate.length > 0) return escalated(verify, escalate);
 
-  if (intents.includes("address_change")) {
-    return escalated(verify, [UNHANDLED_INTENT_CODE]);
-  }
   const answers = intents.filter((i): i is ReadOnlyIntent => i === "order_status" || i === "policy_question");
 
   let level: Route = "auto";
@@ -386,6 +416,19 @@ export function route(input: RouteInput): RouteResult {
         } else {
           codes.push("policy_decline");
           draft = { kind: "decline_refund", reason: refund.reason, tools: ALL_TOOLS };
+        }
+        break;
+      }
+      if (intents.includes("address_change")) {
+        const change = planAddressChange(verify.snapshot, input);
+        if (change.kind === "escalate") return escalated(verify, [change.code]);
+        if (change.kind === "action") {
+          level = "approval";
+          codes.push("mutating_action");
+          actions.push(change.action);
+          draft = { kind: "confirm_address_change", tools: ALL_TOOLS };
+        } else {
+          draft = { kind: "ask_full_address", tools: POLICY_ONLY };
         }
         break;
       }

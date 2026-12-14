@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Snapshot, SnapshotFulfillment } from "../store/snapshot";
 import { policyConfig } from "../store/policy";
 import { agentConfig } from "./config";
-import { UNHANDLED_INTENT_CODE, type Intent, type ModelFlag } from "./result";
+import type { Extracted, Intent, ModelFlag } from "./result";
 import { route, type RouteInput } from "./route";
 import type { VerifyOutcome } from "./verify";
 
@@ -62,6 +62,7 @@ const inputFor = (over: {
   historyTruncated?: boolean;
   otherOpenTickets?: Date[];
   mentionedItems?: { title: string; quantity: number | null }[];
+  newAddress?: Extracted["newAddress"];
 } = {}) => {
   const input: RouteInput = {
     classification: { intents: over.intents ?? ["order_status"], confidence: over.confidence ?? 0.95, flags: over.flags ?? [] },
@@ -72,6 +73,7 @@ const inputFor = (over: {
       historyTruncated: over.historyTruncated ?? false,
     },
     mentionedItems: over.mentionedItems ?? [],
+    newAddress: over.newAddress ?? null,
     otherOpenTickets: (over.otherOpenTickets ?? []).map((createdAt) => ({ createdAt })),
     verify: over.verify ?? verified(),
     now: NOW,
@@ -82,6 +84,17 @@ const inputFor = (over: {
   return input;
 };
 const routeFor = (over: Parameters<typeof inputFor>[0] = {}) => route(inputFor(over));
+
+const GB_ADDRESS = { line1: "12 Elm Road", line2: null, city: "Leeds", province: null, postcode: "LS1 4AB", countryCode: "GB" };
+const US_ADDRESS = { line1: "500 Main St", line2: "Apt 4", city: "Springfield", province: "IL", postcode: "62701", countryCode: "US" };
+const unfulfilledOrder = (over: Partial<Snapshot> = {}) =>
+  snapshot({
+    fulfillmentStatus: "UNFULFILLED",
+    fulfillments: [],
+    lineItems: [{ id: "gid://shopify/LineItem/1", title: "Canvas Tote", quantity: 1, fulfilledQuantity: 0, refundedQuantity: 0, unfulfilledQuantity: 1 }],
+    shippingAddress: { firstName: "Dana", lastName: "Example", address1: "1 Old Street", address2: null, city: "London", province: null, provinceCode: null, zip: "N1 1AA", country: "United Kingdom", countryCode: "GB" },
+    ...over,
+  });
 
 describe("route: order_status on a verified order", () => {
   it.each([
@@ -278,11 +291,10 @@ describe("route: Intent combinations", () => {
   });
 
   it("does not count other as a second Intent beside a mutating one", () => {
-    expect(routeFor({ intents: ["other", "address_change"] })).toMatchObject({ route: "escalate", reasonCodes: [UNHANDLED_INTENT_CODE] });
-  });
-
-  it("Escalates a lone address change with the temporary code until it is routed", () => {
-    expect(routeFor({ intents: ["address_change"] })).toMatchObject({ route: "escalate", reasonCodes: [UNHANDLED_INTENT_CODE] });
+    expect(routeFor({ intents: ["other", "address_change"], newAddress: GB_ADDRESS, verify: verified(unfulfilledOrder()) })).toMatchObject({
+      route: "approval",
+      reasonCodes: ["mutating_action"],
+    });
   });
 });
 
@@ -642,7 +654,7 @@ describe("route: cancel_order", () => {
   });
 
   it("lets a cancel of a fulfilled order through when the policy config does not limit cancels to before fulfillment", () => {
-    const loosened = { cancel: { onlyBeforeFulfillment: { ...policyConfig.cancel.onlyBeforeFulfillment, value: false } } };
+    const loosened = { ...policyConfig, cancel: { onlyBeforeFulfillment: { ...policyConfig.cancel.onlyBeforeFulfillment, value: false } } };
     const out = route({ ...inputFor({ intents: ["cancel_order"], verify: verified(snapshot()) }), policyConfig: loosened });
     expect(out).toMatchObject({ route: "approval", reasonCodes: ["mutating_action"], actions: [CANCEL_ACTION] });
   });
@@ -906,5 +918,114 @@ describe("route: refund_request before an order is verified", () => {
   it("honours a refund window set in the verify outcome", () => {
     const verify = { kind: "verified", snapshot: deliveredOrder(20), refundWindowDays: 14 } as const;
     expect(routeFor({ intents: ["refund_request"], verify })).toMatchObject({ reasonCodes: ["policy_decline"] });
+  });
+});
+
+describe("route: address_change on a verified order", () => {
+  const addressRoute = (snap: Snapshot, newAddress: Extracted["newAddress"], over: Parameters<typeof inputFor>[0] = {}) =>
+    routeFor({ intents: ["address_change"], verify: verified(snap), newAddress, ...over });
+
+  it("plans an update Action for an unfulfilled order with a complete address, as Approval with mutating_action", () => {
+    expect(addressRoute(unfulfilledOrder(), GB_ADDRESS)).toEqual({
+      route: "approval",
+      reasonCodes: ["mutating_action"],
+      actions: [
+        {
+          kind: "update_shipping_address",
+          orderId: "gid://shopify/Order/1",
+          address: { address1: "12 Elm Road", address2: null, city: "Leeds", provinceCode: null, zip: "LS1 4AB", countryCode: "GB" },
+        },
+      ],
+      draft: { kind: "confirm_address_change", tools: ["getOrderDetails", "getTrackingHistory", "getPolicySection"] },
+    });
+  });
+
+  it("plans the update for a US address with its state code", () => {
+    const snap = unfulfilledOrder({ shippingAddress: { ...unfulfilledOrder().shippingAddress!, countryCode: "US", country: "United States" } });
+    expect(addressRoute(snap, { ...US_ADDRESS, province: "Illinois" }).actions).toEqual([
+      {
+        kind: "update_shipping_address",
+        orderId: "gid://shopify/Order/1",
+        address: { address1: "500 Main St", address2: "Apt 4", city: "Springfield", provinceCode: "IL", zip: "62701", countryCode: "US" },
+      },
+    ]);
+  });
+
+  it("compares country codes whatever their case", () => {
+    expect(addressRoute(unfulfilledOrder(), { ...GB_ADDRESS, countryCode: "gb" })).toMatchObject({ route: "approval", reasonCodes: ["mutating_action"] });
+  });
+
+  it.each([
+    ["no address given", null],
+    ["a missing line 1", { ...GB_ADDRESS, line1: null }],
+    ["a missing city", { ...GB_ADDRESS, city: null }],
+    ["a missing postcode", { ...GB_ADDRESS, postcode: null }],
+    ["a missing country", { ...GB_ADDRESS, countryCode: null }],
+    ["a US address without a state", { ...GB_ADDRESS, countryCode: "US" }],
+  ])("asks for the full address as Auto with no Action: %s", (_name, newAddress) => {
+    const snap = unfulfilledOrder({ shippingAddress: { ...unfulfilledOrder().shippingAddress!, countryCode: newAddress?.countryCode === "US" ? "US" : "GB" } });
+    expect(addressRoute(snap, newAddress)).toEqual({
+      route: "auto",
+      reasonCodes: [],
+      actions: [],
+      draft: { kind: "ask_full_address", tools: ["getPolicySection"] },
+    });
+  });
+
+  it("lifts the ask for the full address to Approval on low confidence", () => {
+    expect(addressRoute(unfulfilledOrder(), null, { confidence: 0.4 })).toMatchObject({ route: "approval", reasonCodes: ["low_confidence"], actions: [] });
+  });
+
+  it("Escalates a different country as cross_country_address, with no Action", () => {
+    expect(addressRoute(unfulfilledOrder(), { ...GB_ADDRESS, countryCode: "FR" })).toMatchObject({
+      route: "escalate",
+      reasonCodes: ["cross_country_address"],
+      actions: [],
+      draft: { kind: "hand_off" },
+    });
+  });
+
+  it("Escalates a different country even when the rest of the address is incomplete", () => {
+    expect(addressRoute(unfulfilledOrder(), { ...GB_ADDRESS, countryCode: "FR", postcode: null })).toMatchObject({ reasonCodes: ["cross_country_address"] });
+  });
+
+  it.each([
+    ["a fully fulfilled order", snapshot({ shippingAddress: unfulfilledOrder().shippingAddress })],
+    [
+      "a partly fulfilled order",
+      unfulfilledOrder({
+        fulfillmentStatus: "PARTIALLY_FULFILLED",
+        lineItems: [{ id: "gid://shopify/LineItem/1", title: "Canvas Tote", quantity: 2, fulfilledQuantity: 1, refundedQuantity: 0, unfulfilledQuantity: 1 }],
+      }),
+    ],
+  ])("Escalates %s as address_after_fulfillment, whatever the address", (_name, snap) => {
+    for (const newAddress of [GB_ADDRESS, null, { ...GB_ADDRESS, countryCode: "FR" }]) {
+      expect(addressRoute(snap, newAddress)).toMatchObject({ route: "escalate", reasonCodes: ["address_after_fulfillment"], actions: [] });
+    }
+  });
+
+  it.each([
+    ["no shipping address", null],
+    ["a shipping address with no country", { ...unfulfilledOrder().shippingAddress!, countryCode: null }],
+  ])("Escalates an order with %s as no_shipping_address rather than guess", (_name, shippingAddress) => {
+    expect(addressRoute(unfulfilledOrder({ shippingAddress }), GB_ADDRESS)).toMatchObject({
+      route: "escalate",
+      reasonCodes: ["no_shipping_address"],
+      actions: [],
+    });
+  });
+
+  it("follows the address-change rules in the policy config", () => {
+    const loose = { ...policyConfig, addressChange: { sameCountryOnly: { ...policyConfig.addressChange.sameCountryOnly, value: false }, onlyBeforeFulfillment: { ...policyConfig.addressChange.onlyBeforeFulfillment, value: false } } };
+    const open = { ...inputFor({ intents: ["address_change"], verify: verified(snapshot()), newAddress: { ...GB_ADDRESS, countryCode: "FR" } }), policyConfig: loose };
+    expect(route(open)).toMatchObject({ route: "approval", reasonCodes: ["mutating_action"] });
+  });
+
+  it("floors the planned Action at Approval, keeping mutating_action, for an attachment", () => {
+    expect(addressRoute(unfulfilledOrder(), GB_ADDRESS, { hasAttachment: true })).toMatchObject({ route: "approval", reasonCodes: ["mutating_action", "has_attachment"] });
+  });
+
+  it("asks for the order number as Auto when none is verified", () => {
+    expect(routeFor({ intents: ["address_change"], verify: { kind: "ask_order_number" } })).toMatchObject({ route: "auto", actions: [], draft: { kind: "ask_order_number" } });
   });
 });

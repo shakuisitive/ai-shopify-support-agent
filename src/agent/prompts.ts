@@ -74,7 +74,7 @@ const INTENT_WORDS: Record<Intent, string> = {
 
 const formatMoney = (m: { amount: string; currencyCode: string }): string => `${Number(m.amount).toFixed(2)} ${m.currencyCode}`;
 
-/** A planned Action in plain words: no order id or date. A refund names its items and the amount Shopify previewed. */
+/** A planned Action in plain words: no order id or date. A refund names its items and the amount Shopify previewed; an address change names the new address. */
 function actionWords(action: PlannedAction): string {
   switch (action.kind) {
     case "cancel_order":
@@ -83,6 +83,10 @@ function actionWords(action: PlannedAction): string {
       return action.preview === undefined
         ? "refund the customer"
         : `refund the customer ${formatMoney(action.preview.amount)} for ${action.preview.refundLineItems.map((l) => `${l.quantity} x ${l.title}`).join(", ")}`;
+    case "update_shipping_address": {
+      const { address1, address2, city, provinceCode, zip, countryCode } = action.address;
+      return `change the delivery address to ${[address1, address2, city, provinceCode, zip, countryCode].filter((part) => part !== null).join(", ")}`;
+    }
   }
 }
 
@@ -120,6 +124,10 @@ function planWords(plan: DraftPlan, actions: readonly PlannedAction[]): string {
       return "Ask the customer which item of the order they want refunded and how many. Say nothing else about a refund.";
     case "cancelled_refund":
       return "Tell the customer their order has been cancelled and that a member of the team will confirm the refund. Promise nothing else, and say nothing about an amount or a date.";
+    case "confirm_address_change":
+      return "Tell the customer the delivery address of their order is being updated to the address in the planned action once the team has approved it. Say nothing about a date: nothing in the plan promises one.";
+    case "ask_full_address":
+      return "Ask the customer for the full new delivery address: street address, city, postcode and country, and the state for a US address. Ask only for that, and promise nothing else.";
     case "hand_off":
       return "Write a short holding reply: tell the customer a member of the team will look at this and get back to them. Promise nothing else.";
   }

@@ -6,7 +6,7 @@ import { createFakeStore } from "../store/fake";
 import { parsePolicy } from "../store/policy/loader";
 import type { Store } from "../store/snapshot";
 import { runAgent, type AgentDeps } from "./run-agent";
-import { UNHANDLED_INTENT_CODE, type Intent, type ModelFlag } from "./result";
+import type { Extracted, Intent, ModelFlag } from "./result";
 import type { TicketInput, TicketMessage } from "./ticket-input";
 
 const ZONE = "America/New_York";
@@ -42,12 +42,19 @@ const toolStep = (toolName: string, input: unknown) => ({
 });
 
 const classification = (
-  over: { intents?: Intent[]; confidence?: number; orderNumbers?: string[]; flags?: ModelFlag[]; lineItems?: { title: string; quantity: number | null }[] } = {},
+  over: {
+    intents?: Intent[];
+    confidence?: number;
+    orderNumbers?: string[];
+    flags?: ModelFlag[];
+    lineItems?: { title: string; quantity: number | null }[];
+    newAddress?: Extracted["newAddress"];
+  } = {},
 ) =>
   textStep({
     intents: over.intents ?? ["order_status"],
     confidence: over.confidence ?? 0.95,
-    extracted: { orderNumbers: over.orderNumbers ?? ["#9001"], lineItems: over.lineItems ?? [], newAddress: null },
+    extracted: { orderNumbers: over.orderNumbers ?? ["#9001"], lineItems: over.lineItems ?? [], newAddress: over.newAddress ?? null },
     flags: over.flags ?? [],
   });
 
@@ -254,12 +261,145 @@ describe("runAgent: Escalate paths that need no Action", () => {
   });
 });
 
-describe("runAgent: temporary mutating Intents", () => {
-  it("Escalates address_change with the temporary code", async () => {
-    const model = mockModel(classification({ intents: ["address_change"] }), draftStep());
-    const result = await runAgent(ticket(), deps(model));
+describe("runAgent: address_change", () => {
+  const unfulfilledOrder = (over: Partial<SharedOrder> = {}) =>
+    order(9001, {
+      fulfillmentStatus: "UNFULFILLED",
+      fulfillments: [],
+      lineItems: [{ id: "gid://shopify/LineItem/9001", title: "Canvas Tote", quantity: 1, fulfilledQuantity: 0 }],
+      shippingAddress: {
+        firstName: "Dana", lastName: "Example", address1: "1 Old Street", address2: "Flat 2", city: "London",
+        province: null, provinceCode: null, zip: "N1 1AA", country: "United Kingdom", countryCode: "GB",
+      },
+      ...over,
+    });
+  const storeWith = (o: SharedOrder) => createFakeStore({ now: NOW, timeZone: ZONE, extraOrders: [o] });
+  const counter = () => {
+    let n = 0;
+    return () => `action-${(n += 1)}`;
+  };
+  const GB = { line1: "12 Elm Road", line2: null, city: "Leeds", province: null, postcode: "LS1 4AB", countryCode: "GB" };
+  const cls = (newAddress: Extracted["newAddress"] = GB) => classification({ intents: ["address_change"], newAddress });
+  const changeReply = "Hi Dana, we are updating the delivery address of your order #9001 to 12 Elm Road, Leeds.";
 
-    expect(result).toMatchObject({ route: "escalate", reasonCodes: [UNHANDLED_INTENT_CODE], actions: [], outcome: "completed" });
+  it("builds an update Action and its paired send_reply, ids from newActionId, sharing the Approval Route", async () => {
+    const model = mockModel(cls(), draftStep({ reply: changeReply }));
+    const result = await runAgent(ticket(), deps(model, { store: storeWith(unfulfilledOrder()), newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["mutating_action"], outcome: "completed", intents: ["address_change"] });
+    expect(result.actions).toEqual([
+      {
+        kind: "update_shipping_address",
+        actionId: "action-1",
+        ticketId: TICKET_ID,
+        orderId: "gid://shopify/Order/9001",
+        operation: "orderUpdate",
+        variables: {
+          input: {
+            id: "gid://shopify/Order/9001",
+            shippingAddress: { address1: "12 Elm Road", address2: null, city: "Leeds", provinceCode: null, zip: "LS1 4AB", countryCode: "GB" },
+          },
+        },
+      },
+      { kind: "send_reply", actionId: "action-2", ticketId: TICKET_ID, operation: "send_reply", variables: { text: changeReply } },
+    ]);
+  });
+
+  it("builds the update for a US address with the state as its code", async () => {
+    const o = unfulfilledOrder({ shippingAddress: { ...unfulfilledOrder().shippingAddress!, countryCode: "US", country: "United States" } });
+    const us = { line1: "500 Main St", line2: "Apt 4", city: "Springfield", province: "Illinois", postcode: "62701", countryCode: "US" };
+    const result = await runAgent(ticket(), deps(mockModel(cls(us), draftStep({ reply: changeReply })), { store: storeWith(o), newActionId: counter() }));
+
+    expect(result.actions[0]).toMatchObject({
+      kind: "update_shipping_address",
+      variables: { input: { shippingAddress: { address1: "500 Main St", address2: "Apt 4", provinceCode: "IL", zip: "62701", countryCode: "US" } } },
+    });
+  });
+
+  it("describes the planned address to the Draft in plain words, without the order id or the Action id", async () => {
+    const model = mockModel(cls(), draftStep({ reply: changeReply }));
+    await runAgent(ticket(), deps(model, { store: storeWith(unfulfilledOrder()), newActionId: () => "0192f3a4-5b6c-7d8e-9f01-23456789abce" }));
+
+    const sent = sentText(model);
+    expect(sent).toContain("change the delivery address to 12 Elm Road, Leeds, LS1 4AB, GB");
+    expect(sent).not.toContain("gid://shopify/Order/9001");
+    expect(sent).not.toContain("0192f3a4-5b6c-7d8e-9f01-23456789abce");
+  });
+
+  it("does not touch the order's current address: the update waits for approval", async () => {
+    const store = storeWith(unfulfilledOrder());
+    await runAgent(ticket(), deps(mockModel(cls(), draftStep({ reply: changeReply })), { store, newActionId: counter() }));
+
+    const snap = await store.buildSnapshot("gid://shopify/Order/9001");
+    expect(snap.shippingAddress?.address1).toBe("1 Old Street");
+  });
+
+  it.each([
+    ["no address", null],
+    ["a missing postcode", { ...GB, postcode: null }],
+    ["a missing country", { ...GB, countryCode: null }],
+  ])("asks for the full address as an Auto reply with no Action: %s", async (_name, newAddress) => {
+    const model = mockModel(cls(newAddress), draftStep({ reply: "Hi Dana, could you send your full new delivery address, including the country?" }));
+    const result = await runAgent(ticket(), deps(model, { store: storeWith(unfulfilledOrder()), newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "auto", reasonCodes: [], actions: [], outcome: "completed" });
+    expect(sentText(model)).toContain("full new delivery address");
+  });
+
+  it.each([
+    { name: "a different country", o: unfulfilledOrder(), address: { ...GB, countryCode: "FR" }, code: "cross_country_address" },
+    { name: "a shipped order", o: order(9001), address: GB, code: "address_after_fulfillment" },
+    {
+      name: "a partly fulfilled order",
+      o: unfulfilledOrder({
+        fulfillmentStatus: "PARTIALLY_FULFILLED",
+        lineItems: [{ id: "gid://shopify/LineItem/9001", title: "Canvas Tote", quantity: 2, fulfilledQuantity: 1 }],
+      }),
+      address: GB,
+      code: "address_after_fulfillment",
+    },
+    { name: "no shipping address", o: unfulfilledOrder({ shippingAddress: null }), address: GB, code: "no_shipping_address" },
+  ])("Escalates as $code with a holding reply and no Action: $name", async ({ o, address, code }) => {
+    const model = mockModel(cls(address), draftStep({ reply: "A member of the team will look at this." }));
+    const result = await runAgent(ticket(), deps(model, { store: storeWith(o), newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "escalate", reasonCodes: [code], actions: [], draft: { reply: "A member of the team will look at this." } });
+  });
+
+  it("Escalates with no Action when the Draft fails", async () => {
+    const model = mockModel(cls(), textStep("nope"), textStep("still nope"));
+    const result = await runAgent(ticket(), deps(model, { store: storeWith(unfulfilledOrder()), newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "escalate", outcome: "draft_failed", actions: [] });
+    expect(result.reasonCodes).toContain("draft_failed");
+  });
+
+  describe("prompts", () => {
+    const cases: [string, unknown[], () => Store][] = [
+      ["a planned address change", [cls(), draftStep({ reply: changeReply })], () => storeWith(unfulfilledOrder())],
+      ["a request for the full address", [cls(null), draftStep()], () => storeWith(unfulfilledOrder())],
+      ["a different country", [cls({ ...GB, countryCode: "FR" }), draftStep()], () => storeWith(unfulfilledOrder())],
+      ["an address change after fulfillment", [cls(), draftStep()], () => storeWith(order(9001))],
+    ];
+    const ACTION_ID = "0192f3a4-5b6c-7d8e-9f01-23456789abce";
+
+    it.each(cases)("are identical on a second run and hold no date, UUID, Ticket id or Action id: %s", async (_name, steps, makeStore) => {
+      const run = async () => {
+        const model = mockModel(...steps);
+        await runAgent(ticket(), deps(model, { store: makeStore(), newActionId: () => ACTION_ID }));
+        return model.doGenerateCalls.flatMap((c) => c.prompt);
+      };
+      const first = await run();
+      const second = await run();
+      expect(JSON.stringify(first)).toBe(JSON.stringify(second));
+
+      const written = JSON.stringify(first.filter((m) => m.role === "system" || m.role === "user"));
+      expect(written).not.toMatch(ISO_DATE);
+      expect(written).not.toMatch(UUID);
+      expect(written).not.toContain(TICKET_ID);
+      expect(written).not.toContain(ACTION_ID);
+      expect(written).not.toContain(NOW.toISOString());
+    });
   });
 });
 
