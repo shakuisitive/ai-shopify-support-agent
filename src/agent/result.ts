@@ -25,6 +25,7 @@ export const REASON_CODES = [
   "other_intent", "repeated_contact", "cancel_blocked", "address_after_fulfillment", "ambiguous_order",
   "delivered_status", "delivery_exception", "tracking_stale", "mutating_action", "budget_exhausted",
   "history_truncated", "has_attachment", "body_truncated", "policy_decline", "order_cancelled", "unmatched_item",
+  "refund_needs_review",
   UNHANDLED_INTENT_CODE,
 ] as const;
 export type ReasonCode = (typeof REASON_CODES)[number];

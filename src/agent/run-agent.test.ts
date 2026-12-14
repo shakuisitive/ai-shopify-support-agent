@@ -41,11 +41,13 @@ const toolStep = (toolName: string, input: unknown) => ({
   warnings: [],
 });
 
-const classification = (over: { intents?: Intent[]; confidence?: number; orderNumbers?: string[]; flags?: ModelFlag[] } = {}) =>
+const classification = (
+  over: { intents?: Intent[]; confidence?: number; orderNumbers?: string[]; flags?: ModelFlag[]; lineItems?: { title: string; quantity: number | null }[] } = {},
+) =>
   textStep({
     intents: over.intents ?? ["order_status"],
     confidence: over.confidence ?? 0.95,
-    extracted: { orderNumbers: over.orderNumbers ?? ["#9001"], lineItems: [], newAddress: null },
+    extracted: { orderNumbers: over.orderNumbers ?? ["#9001"], lineItems: over.lineItems ?? [], newAddress: null },
     flags: over.flags ?? [],
   });
 
@@ -253,7 +255,7 @@ describe("runAgent: Escalate paths that need no Action", () => {
 });
 
 describe("runAgent: temporary mutating Intents", () => {
-  it.each(["refund_request", "address_change"] as const)("Escalates %s with the temporary code", async (intent) => {
+  it.each(["address_change"] as const)("Escalates %s with the temporary code", async (intent) => {
     const model = mockModel(classification({ intents: [intent] }), draftStep());
     const result = await runAgent(ticket(), deps(model));
 
@@ -766,6 +768,225 @@ describe("runAgent: cancel_order", () => {
     const ACTION_ID = "0192f3a4-5b6c-7d8e-9f01-23456789abce";
 
     it.each(cases)("are identical on a second run and hold no date, UUID, Ticket id or Action id: %s", async (_name, steps, makeStore) => {
+      const run = async () => {
+        const model = mockModel(...steps);
+        await runAgent(ticket(), deps(model, { store: makeStore(), newActionId: () => ACTION_ID }));
+        return model.doGenerateCalls.flatMap((c) => c.prompt);
+      };
+      const first = await run();
+      const second = await run();
+      expect(JSON.stringify(first)).toBe(JSON.stringify(second));
+
+      const written = JSON.stringify(first.filter((m) => m.role === "system" || m.role === "user"));
+      expect(written).not.toMatch(ISO_DATE);
+      expect(written).not.toMatch(UUID);
+      expect(written).not.toContain(TICKET_ID);
+      expect(written).not.toContain(ACTION_ID);
+      expect(written).not.toContain(NOW.toISOString());
+    });
+  });
+});
+
+describe("runAgent: refund_request", () => {
+  const ORDER = "gid://shopify/Order/9001";
+  const LINE = "gid://shopify/LineItem/9001";
+  const delivered = (daysAgo: number) =>
+    fulfillment({ displayStatus: "DELIVERED", delivered: { daysAgo }, events: [{ status: "DELIVERED", at: { daysAgo }, message: "Delivered" }] });
+  const deliveredOrder = (over: Partial<SharedOrder> = {}, daysAgo = 5) => order(9001, { fulfillments: [delivered(daysAgo)], ...over });
+  const unfulfilledOrder = (over: Partial<SharedOrder> = {}) =>
+    order(9001, { fulfillmentStatus: "UNFULFILLED", fulfillments: [], lineItems: [{ id: LINE, title: "Canvas Tote", quantity: 1, fulfilledQuantity: 0 }], ...over });
+  const storeWith = (o: SharedOrder, unreachable: Parameters<typeof createFakeStore>[0]["unreachable"] = {}) =>
+    createFakeStore({ now: NOW, timeZone: ZONE, extraOrders: [o], unreachable });
+  const counter = () => {
+    let n = 0;
+    return () => `action-${(n += 1)}`;
+  };
+  const refundCls = (lineItems: { title: string; quantity: number | null }[] = []) => classification({ intents: ["refund_request"], lineItems });
+  const refundReply = "Hi Dana, your refund is being arranged.";
+  const twoLines: SharedOrder["lineItems"] = [
+    { id: "gid://shopify/LineItem/1", title: "Canvas Tote", quantity: 1, fulfilledQuantity: 1, unitPrice: "24.0" },
+    { id: "gid://shopify/LineItem/2", title: "Ceramic Mug", quantity: 3, fulfilledQuantity: 3, unitPrice: "10.0" },
+  ];
+
+  const refundPayload = (id: string, lines: { lineItemId: string; quantity: number }[], amount: string, parent = "9001") => ({
+    kind: "refund_order",
+    actionId: id,
+    ticketId: TICKET_ID,
+    orderId: ORDER,
+    operation: "refundCreate",
+    variables: {
+      input: {
+        orderId: ORDER,
+        notify: false,
+        note: `ticket ${TICKET_ID} action ${id}`,
+        refundLineItems: lines.map((l) => ({ ...l, restockType: "NO_RESTOCK" })),
+        transactions: [{ orderId: ORDER, parentId: `gid://shopify/OrderTransaction/${parent}`, kind: "REFUND", gateway: "manual", amount }],
+      },
+      key: id,
+    },
+  });
+
+  it("builds a refund Action from Shopify's preview and its paired send_reply, sharing the Approval Route", async () => {
+    const model = mockModel(refundCls(), draftStep({ reply: refundReply }));
+    const result = await runAgent(ticket(), deps(model, { store: storeWith(deliveredOrder()), newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["mutating_action"], outcome: "completed", retryable: false });
+    expect(result.actions).toEqual([
+      refundPayload("action-1", [{ lineItemId: LINE, quantity: 1 }], "24.0"),
+      { kind: "send_reply", actionId: "action-2", ticketId: TICKET_ID, operation: "send_reply", variables: { text: refundReply } },
+    ]);
+  });
+
+  it("refunds only the named items, at the amounts Shopify previews", async () => {
+    const model = mockModel(refundCls([{ title: "ceramic mug", quantity: 2 }]), draftStep({ reply: refundReply }));
+    const store = storeWith(deliveredOrder({ lineItems: twoLines, total: "54.0" }));
+    const result = await runAgent(ticket(), deps(model, { store, newActionId: counter() }));
+
+    expect(result.actions[0]).toEqual(refundPayload("action-1", [{ lineItemId: "gid://shopify/LineItem/2", quantity: 2 }], "20.0"));
+  });
+
+  it("builds the cancel-with-refund Action for an unfulfilled order, with no preview", async () => {
+    const model = mockModel(refundCls(), draftStep({ reply: "Hi Dana, your order is being cancelled and refunded." }));
+    const store = storeWith(unfulfilledOrder(), { previewRefund: true });
+    const result = await runAgent(ticket(), deps(model, { store, newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["mutating_action"], outcome: "completed" });
+    expect(result.actions.map((a) => a.kind)).toEqual(["cancel_order", "send_reply"]);
+    expect(result.actions[0]).toMatchObject({
+      operation: "orderCancel",
+      variables: { orderId: ORDER, refundMethod: { originalPaymentMethodsRefund: true } },
+    });
+  });
+
+  it("gives policy_decline and no Action when Shopify's preview totals zero", async () => {
+    const free = deliveredOrder({ lineItems: [{ id: LINE, title: "Canvas Tote", quantity: 1, fulfilledQuantity: 1, unitPrice: "0.0" }] });
+    const model = mockModel(refundCls(), toolStep("getPolicySection", { id: "returns" }), draftStep({ reply: "Hi Dana, there is nothing left to refund.", citedSectionIds: ["returns"] }));
+    const result = await runAgent(ticket(), deps(model, { store: storeWith(free), newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["policy_decline"], actions: [], outcome: "completed" });
+    expect(sentText(model)).toContain("already been refunded");
+  });
+
+  it("keeps the floors beside the policy_decline from a zero preview", async () => {
+    const free = deliveredOrder({ lineItems: [{ id: LINE, title: "Canvas Tote", quantity: 1, fulfilledQuantity: 1, unitPrice: "0.0" }] });
+    const model = mockModel(refundCls(), draftStep());
+    const result = await runAgent(
+      ticket({ messages: [message("Refund #9001", { hasAttachment: true })] }),
+      deps(model, { store: storeWith(free), newActionId: counter() }),
+    );
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["policy_decline", "has_attachment"], actions: [] });
+  });
+
+  it("returns store_unavailable and retryable when the preview cannot reach the store, making no Draft call and no Action", async () => {
+    const model = mockModel(refundCls(), draftStep());
+    const result = await runAgent(ticket(), deps(model, { store: storeWith(deliveredOrder(), { previewRefund: true }), newActionId: counter() }));
+
+    expect(result).toMatchObject({
+      route: "escalate",
+      reasonCodes: ["store_unavailable"],
+      outcome: "store_unavailable",
+      retryable: true,
+      actions: [],
+      draft: null,
+      intents: ["refund_request"],
+    });
+    expect(result.snapshot?.name).toBe("#9001");
+    expect(model.doGenerateCalls).toHaveLength(1);
+  });
+
+  it("throws an error that is not a store outage", async () => {
+    const store = { ...storeWith(deliveredOrder()), previewRefund: async () => Promise.reject(new StoreError({ kind: "auth", message: "bad token" })) };
+    await expect(runAgent(ticket(), deps(mockModel(refundCls(), draftStep()), { store }))).rejects.toThrow("store error: auth");
+  });
+
+  it.each([
+    { name: "outside the window", o: deliveredOrder({}, 31), words: "outside the refund window" },
+    { name: "not yet delivered", o: order(9001), words: "has not been delivered" },
+    { name: "already fully refunded", o: deliveredOrder({ financialStatus: "REFUNDED", totalRefunded: "24.0" }), words: "already been refunded" },
+  ])("answers a refund $name with a reply-only Approval and policy_decline", async ({ o, words }) => {
+    const model = mockModel(refundCls(), toolStep("getPolicySection", { id: "returns" }), draftStep({ reply: "Hi Dana, we cannot refund this order.", citedSectionIds: ["returns"] }));
+    const result = await runAgent(ticket(), deps(model, { store: storeWith(o), newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["policy_decline"], actions: [], outcome: "completed" });
+    expect(sentText(model)).toContain(words);
+  });
+
+  it("asks which item when a mentioned item matches no line, with no Action", async () => {
+    const model = mockModel(refundCls([{ title: "Wool Hat", quantity: null }]), draftStep({ reply: "Hi Dana, which item do you mean?" }));
+    const result = await runAgent(ticket(), deps(model, { store: storeWith(deliveredOrder({ lineItems: twoLines, total: "54.0" })), newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["unmatched_item"], actions: [] });
+  });
+
+  it("says a cancelled order's refund will be looked at by the team, with no Action", async () => {
+    const cancelled = unfulfilledOrder({ cancelledAt: "2026-12-10T12:00:00Z", cancelReason: "CUSTOMER" });
+    const model = mockModel(refundCls(), draftStep({ reply: "Hi Dana, your order was cancelled and the team will confirm the refund." }));
+    const result = await runAgent(ticket(), deps(model, { store: storeWith(cancelled), newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["order_cancelled"], actions: [] });
+  });
+
+  it.each([
+    {
+      name: "an unfulfilled order where only some items were named",
+      o: unfulfilledOrder({ lineItems: twoLines.map((l) => ({ ...l, fulfilledQuantity: 0 })), total: "54.0" }),
+      items: [{ title: "Canvas Tote", quantity: null }],
+    },
+    {
+      name: "a partly fulfilled order",
+      o: deliveredOrder({ fulfillmentStatus: "PARTIALLY_FULFILLED", lineItems: [{ id: LINE, title: "Canvas Tote", quantity: 2, fulfilledQuantity: 1 }], total: "48.0" }),
+      items: [],
+    },
+    {
+      name: "a delivered fulfillment with no delivery date",
+      o: deliveredOrder({ fulfillments: [fulfillment({ displayStatus: "DELIVERED", delivered: null, events: [] })] }),
+      items: [],
+    },
+  ])("Escalates as refund_needs_review with a holding reply and no Action: $name", async ({ o, items }) => {
+    const model = mockModel(refundCls(items), draftStep({ reply: "A member of the team will look at this." }));
+    const result = await runAgent(ticket(), deps(model, { store: storeWith(o), newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "escalate", reasonCodes: ["refund_needs_review"], actions: [], draft: { reply: "A member of the team will look at this." } });
+  });
+
+  it("keeps the refund Action and adds the floor code when a Message has an attachment", async () => {
+    const model = mockModel(refundCls(), draftStep({ reply: refundReply }));
+    const result = await runAgent(
+      ticket({ messages: [message("Refund #9001", { hasAttachment: true })] }),
+      deps(model, { store: storeWith(deliveredOrder()), newActionId: counter() }),
+    );
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["mutating_action", "has_attachment"] });
+    expect(result.actions.map((a) => a.kind)).toEqual(["refund_order", "send_reply"]);
+  });
+
+  it("describes the planned refund to the Draft in plain words: the items and the amount, no ids", async () => {
+    const model = mockModel(refundCls([{ title: "Ceramic Mug", quantity: 2 }]), draftStep({ reply: refundReply }));
+    const store = storeWith(deliveredOrder({ lineItems: twoLines, total: "54.0" }));
+    await runAgent(ticket(), deps(model, { store, newActionId: () => "0192f3a4-5b6c-7d8e-9f01-23456789abce" }));
+
+    const sent = sentText(model);
+    expect(sent).toContain("2 x Ceramic Mug");
+    expect(sent).toContain("20.00 USD");
+    expect(sent).not.toContain("gid://shopify");
+    expect(sent).not.toContain("0192f3a4-5b6c-7d8e-9f01-23456789abce");
+  });
+
+  describe("prompts", () => {
+    const ACTION_ID = "0192f3a4-5b6c-7d8e-9f01-23456789abce";
+    const cases: [string, unknown[], () => Store][] = [
+      ["a planned refund", [refundCls(), draftStep({ reply: refundReply })], () => storeWith(deliveredOrder())],
+      ["a planned refund of named items", [refundCls([{ title: "Ceramic Mug", quantity: 2 }]), draftStep()], () => storeWith(deliveredOrder({ lineItems: twoLines, total: "54.0" }))],
+      ["a cancel with a refund", [refundCls(), draftStep()], () => storeWith(unfulfilledOrder())],
+      ["a refund outside the window", [refundCls(), draftStep()], () => storeWith(deliveredOrder({}, 31))],
+      ["a refund before delivery", [refundCls(), draftStep()], () => storeWith(order(9001))],
+      ["an already refunded order", [refundCls(), draftStep()], () => storeWith(deliveredOrder({ financialStatus: "REFUNDED", totalRefunded: "24.0" }))],
+      ["an item that matches no line", [refundCls([{ title: "Wool Hat", quantity: null }]), draftStep()], () => storeWith(deliveredOrder({ lineItems: twoLines, total: "54.0" }))],
+      ["a refund that needs review", [refundCls(), draftStep()], () => storeWith(deliveredOrder({ fulfillments: [fulfillment({ displayStatus: "DELIVERED", delivered: null, events: [] })] }))],
+    ];
+
+    it.each(cases)("are identical on a second run and hold no date, UUID, Ticket id, Action id or now: %s", async (_name, steps, makeStore) => {
       const run = async () => {
         const model = mockModel(...steps);
         await runAgent(ticket(), deps(model, { store: makeStore(), newActionId: () => ACTION_ID }));

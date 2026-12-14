@@ -817,13 +817,46 @@ describe("route: refund_request on an unfulfilled order", () => {
     expect(refundRoute(unfulfilled({ financialStatus: "REFUNDED" }))).toMatchObject({ reasonCodes: ["policy_decline"], actions: [], draft: { kind: "decline_refund" } });
   });
 
-  it("treats a partly fulfilled order as fulfilled, and declines it while a fulfilled unit is undelivered", () => {
+  const twoLines = () =>
+    unfulfilled({
+      lineItems: [
+        { id: "gid://shopify/LineItem/1", title: "Canvas Tote", quantity: 1, fulfilledQuantity: 0, refundedQuantity: 0, unfulfilledQuantity: 1 },
+        { id: "gid://shopify/LineItem/2", title: "Ceramic Mug", quantity: 2, fulfilledQuantity: 0, refundedQuantity: 0, unfulfilledQuantity: 2 },
+      ],
+    });
+  const needsReview = { route: "escalate", reasonCodes: ["refund_needs_review"], actions: [], draft: { kind: "hand_off" } };
+
+  it.each([
+    { name: "one of two lines", items: [{ title: "Canvas Tote", quantity: null }] },
+    { name: "part of the quantity of a line", items: [{ title: "Ceramic Mug", quantity: 1 }, { title: "Canvas Tote", quantity: null }] },
+  ])("Escalates as refund_needs_review when the customer named only some items: $name", ({ items }) => {
+    expect(refundRoute(twoLines(), { mentionedItems: items })).toMatchObject(needsReview);
+  });
+
+  it("Escalates part of one line's quantity on a one-line unfulfilled order", () => {
+    const snap = unfulfilled({
+      lineItems: [{ id: "gid://shopify/LineItem/1", title: "Canvas Tote", quantity: 2, fulfilledQuantity: 0, refundedQuantity: 0, unfulfilledQuantity: 2 }],
+    });
+    expect(refundRoute(snap, { mentionedItems: [{ title: "Canvas Tote", quantity: 1 }] })).toMatchObject(needsReview);
+  });
+
+  it("plans the cancel when the named items cover every unit of the order", () => {
+    const items = [{ title: "Canvas Tote", quantity: null }, { title: "Ceramic Mug", quantity: 2 }];
+    expect(refundRoute(twoLines(), { mentionedItems: items })).toMatchObject({ route: "approval", actions: [cancelAction(true)] });
+  });
+
+  it("Escalates a partly fulfilled order as refund_needs_review, never refunding units that may still ship", () => {
     const partly = snapshot({
       fulfillmentStatus: "PARTIALLY_FULFILLED",
       lineItems: [{ ...TOTE, fulfilledQuantity: 1, unfulfilledQuantity: 1 }],
-      fulfillments: [fulfillment()],
+      fulfillments: [deliveredOn(3)],
     });
-    expect(refundRoute(partly)).toMatchObject({ reasonCodes: ["policy_decline"], actions: [] });
+    expect(refundRoute(partly)).toMatchObject(needsReview);
+  });
+
+  it("Escalates a delivered fulfillment that has no delivery date and no delivered event", () => {
+    const undated = fulfillment({ displayStatus: "DELIVERED", deliveredAt: null, events: [] });
+    expect(refundRoute(deliveredOrder(0, { fulfillments: [undated] }))).toMatchObject(needsReview);
   });
 });
 

@@ -45,6 +45,9 @@ const POLICY_ONLY_INTENTS: readonly Intent[] = ["policy_question", "other"];
 /** Store errors where trying again later may work. */
 const RETRYABLE_KINDS = ["unreachable", "unclear", "throttled"];
 
+/** True for a store error where trying again later may work. */
+export const isStoreOutage = (error: unknown): boolean => error instanceof StoreError && RETRYABLE_KINDS.includes(error.detail.kind);
+
 /**
  * Turns a classification into a verified order or the reason there is none. Reads only the Store and
  * the injected clock. A `StoreError` of kind `unreachable`, `unclear` or `throttled` becomes a
@@ -54,9 +57,7 @@ export async function verifyOrder(input: VerifyInput, deps: VerifyDeps): Promise
   try {
     return await resolveOrder(input, deps);
   } catch (error) {
-    if (error instanceof StoreError && RETRYABLE_KINDS.includes(error.detail.kind)) {
-      return { kind: "store_unavailable", retryable: true };
-    }
+    if (isStoreOutage(error)) return { kind: "store_unavailable", retryable: true };
     throw error;
   }
 }

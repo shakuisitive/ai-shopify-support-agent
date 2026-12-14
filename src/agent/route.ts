@@ -2,7 +2,7 @@ import type { AgentConfig } from "./config";
 import type { Classification } from "./classify";
 import { isInsideRefundWindow, isTrackingStale, isWithinRepeatedContactWindow } from "./dates";
 import type { PolicyConfig } from "../store/policy/config";
-import type { RefundLines, Snapshot, SnapshotFulfillment } from "../store/snapshot";
+import type { RefundLines, Snapshot, SnapshotFulfillment, SuggestedRefund } from "../store/snapshot";
 import { MUTATING_INTENTS, UNHANDLED_INTENT_CODE, type Extracted, type Intent, type ModelFlag, type ReasonCode, type Route } from "./result";
 import type { TicketFacts } from "./ticket-input";
 import type { VerifyOutcome } from "./verify";
@@ -28,7 +28,13 @@ export interface RouteInput {
 export type PlannedAction =
   | { kind: "cancel_order"; orderId: string; refund: boolean }
   /** Which lines to refund and how many each; the amounts come from Shopify's preview when the Action is built. */
-  | { kind: "refund_order"; orderId: string; lines: RefundLines };
+  | {
+      kind: "refund_order";
+      orderId: string;
+      lines: RefundLines;
+      /** Shopify's preview for these lines, set by `runAgent` once it has asked, so the Draft can say what is refunded. */
+      preview?: SuggestedRefund;
+    };
 
 /** Why the Store policy rules a refund out. */
 export type RefundDeclineReason = "outside_window" | "already_refunded" | "not_delivered";
@@ -258,9 +264,19 @@ const isFullyRefunded = (s: Snapshot): boolean =>
   (s.lineItems.length > 0 && s.lineItems.every((l) => l.refundedQuantity >= l.quantity)) ||
   (moneyValue(s.totals.orderTotal) > 0 && moneyValue(s.totals.totalRefunded) >= moneyValue(s.totals.orderTotal));
 
+/** Some units are fulfilled and some are not, so a refund could cover units that may still ship. */
+const isPartlyFulfilled = (s: Snapshot): boolean =>
+  hasFulfilledItem(s) && (s.fulfillmentStatus === "PARTIALLY_FULFILLED" || s.lineItems.some((l) => l.unfulfilledQuantity > 0));
+
+/** The match covers every unit of every line, which is the same as naming the whole order. */
+const coversWholeOrder = (lineItems: readonly LineItem[], lines: RefundLines): boolean =>
+  lines === "whole_order" || lineItems.every((l) => lines.some((w) => w.lineItemId === l.id && w.quantity >= l.quantity));
+
 /** What a `refund_request` on a verified order comes to. */
 type RefundOutcome =
   | { kind: "blocked" }
+  /** The refund cannot be decided by the rules (part of an order to cancel, units that may still ship, an undated delivery): a person decides. */
+  | { kind: "needs_review" }
   | { kind: "action"; action: PlannedAction; draft: DraftPlan }
   | { kind: "unmatched_item" }
   | { kind: "order_cancelled" }
@@ -280,15 +296,19 @@ function planRefund(snapshot: Snapshot, input: RouteInput, refundWindowDays: num
   if (match.kind === "unmatched") return { kind: "unmatched_item" };
 
   if (!hasFulfilledItem(snapshot)) {
+    // orderCancel cannot cancel part of an order.
+    if (!coversWholeOrder(snapshot.lineItems, match.lines)) return { kind: "needs_review" };
     const cancel = cancelAction(snapshot);
     return cancel.kind === "action" ? { kind: "action", action: cancel.action, draft: { kind: "confirm_cancel", tools: ALL_TOOLS } } : cancel;
   }
 
+  if (isPartlyFulfilled(snapshot)) return { kind: "needs_review" };
+
   const shipped = snapshot.fulfillments.filter((f) => f.status === "SUCCESS");
   if (shipped.length === 0 || !shipped.every(isDelivered)) return { kind: "decline", reason: "not_delivered" };
-  // A delivery with no date cannot be placed in the window, so it is treated as not delivered.
+  // A delivery with no date cannot be placed in the window. It is not declined, since the customer did receive the order.
   const deliveredAts = shipped.flatMap((f) => deliveryDate(f) ?? []);
-  if (deliveredAts.length < shipped.length) return { kind: "decline", reason: "not_delivered" };
+  if (deliveredAts.length < shipped.length) return { kind: "needs_review" };
   if (!isInsideRefundWindow(deliveredAts, input.now, input.timeZone, refundWindowDays)) return { kind: "decline", reason: "outside_window" };
   return {
     kind: "action",
@@ -351,6 +371,7 @@ export function route(input: RouteInput): RouteResult {
       if (intents.includes("refund_request")) {
         const refund = planRefund(verify.snapshot, input, verify.refundWindowDays);
         if (refund.kind === "blocked") return escalated(verify, ["cancel_blocked"]);
+        if (refund.kind === "needs_review") return escalated(verify, ["refund_needs_review"]);
         level = "approval";
         if (refund.kind === "action") {
           codes.push("mutating_action");

@@ -72,13 +72,17 @@ const INTENT_WORDS: Record<Intent, string> = {
   other: "something else",
 };
 
-/** A planned Action in plain words: no order id, amount or date. */
+const formatMoney = (m: { amount: string; currencyCode: string }): string => `${Number(m.amount).toFixed(2)} ${m.currencyCode}`;
+
+/** A planned Action in plain words: no order id or date. A refund names its items and the amount Shopify previewed. */
 function actionWords(action: PlannedAction): string {
   switch (action.kind) {
     case "cancel_order":
       return action.refund ? "cancel the order and refund the customer" : "cancel the order (no refund is part of this)";
     case "refund_order":
-      return "refund the customer";
+      return action.preview === undefined
+        ? "refund the customer"
+        : `refund the customer ${formatMoney(action.preview.amount)} for ${action.preview.refundLineItems.map((l) => `${l.quantity} x ${l.title}`).join(", ")}`;
   }
 }
 
@@ -106,6 +110,9 @@ function planWords(plan: DraftPlan, actions: readonly PlannedAction[]): string {
     case "decline_cancel":
       return "Tell the customer kindly that their order has already been fulfilled, so it can no longer be cancelled under the Store policy. Read the cancellation section and cite it. Offer nothing else.";
     case "confirm_refund":
+      if (actions.some((a) => a.kind === "refund_order" && a.preview !== undefined)) {
+        return "Tell the customer their refund of the items and amount in the planned action is being arranged once the team has approved it. Say nothing about a date: nothing in the plan promises one.";
+      }
       return "Tell the customer their refund is being arranged once the team has approved it. Say nothing about an amount or a date: nothing in the plan promises any.";
     case "decline_refund":
       return `Tell the customer kindly that the Store policy does not allow this refund, because ${DECLINE_REASON_WORDS[plan.reason]}. Read the refunds section and cite it. Offer nothing else, and state no amount or date.`;

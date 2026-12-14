@@ -1,20 +1,20 @@
 import type { LanguageModel } from "ai";
 import type { StorePolicy } from "../store/policy/loader";
 import { getStorePolicy, policyConfig as defaultPolicyConfig, type PolicyConfig } from "../store/policy";
-import { buildCancelOrder, buildSendReply, type ActionPayload } from "../store/actions";
-import type { Store } from "../store/snapshot";
+import { buildCancelOrder, buildRefundOrder, buildSendReply, type ActionPayload } from "../store/actions";
+import type { Store, SuggestedRefund } from "../store/snapshot";
 import { classify } from "./classify";
 import { resolveAgentConfig, type AgentConfigOverrides } from "./config";
 import { draft } from "./draft";
 import { applyDraftChecks } from "./draft-checks";
-import { UNHANDLED_INTENT_CODE, type AgentResult, type ModelCallRecord, type ReasonCode } from "./result";
-import { escalated as escalatedRoute, route, type PlannedAction } from "./route";
+import type { AgentResult, ModelCallRecord, ReasonCode } from "./result";
+import { escalated as escalatedRoute, floorCodes, route, type FloorFacts, type PlannedAction, type RouteResult } from "./route";
 import { capHistory, readTicketFacts, type TicketInput } from "./ticket-input";
-import { verifyOrder } from "./verify";
+import { isStoreOutage, verifyOrder } from "./verify";
 
 /** Everything `runAgent` needs from outside. It reads no env, system clock, database or tracing. */
 export interface AgentDeps {
-  store: Pick<Store, "findOrdersByNumber" | "findOrdersByEmail" | "buildSnapshot">;
+  store: Pick<Store, "findOrdersByNumber" | "findOrdersByEmail" | "buildSnapshot" | "previewRefund">;
   model: LanguageModel;
   /** The one instant this Run treats as now. */
   now: Date;
@@ -48,15 +48,56 @@ const EMPTY: AgentResult = {
 
 const escalated = (code: ReasonCode, over: Partial<AgentResult>): AgentResult => ({ ...EMPTY, reasonCodes: [code], ...over });
 
-/** The payload of a planned Action, with its id from the caller. */
+/** The payload of a planned Action, with its id from the caller. A refund is built from the preview it carries. */
 function buildPlanned(action: PlannedAction, ticketId: string, newActionId: () => string): ActionPayload {
   switch (action.kind) {
     case "cancel_order":
       return buildCancelOrder({ actionId: newActionId(), ticketId, orderId: action.orderId, refund: action.refund });
     case "refund_order":
-      // TEMPORARY: a refund request Escalates before any Action is built, until the refund Action is wired.
-      throw new Error("A refund Action is not built yet");
+      if (action.preview === undefined) throw new Error("A refund Action needs its preview");
+      return buildRefundOrder({ actionId: newActionId(), ticketId, orderId: action.orderId, preview: action.preview });
   }
+}
+
+/** Whether Shopify's preview leaves anything to refund. */
+const hasAmountToRefund = (preview: SuggestedRefund): boolean => Number(preview.amount.amount) > 0;
+
+type Previewed = { kind: "ready"; routed: RouteResult } | { kind: "store_unavailable" };
+
+/**
+ * Asks Shopify what a planned refund comes to. A preview with nothing to refund (every named line was
+ * already refunded) becomes a reply-only `policy_decline`, so no Action ever refunds nothing. A store
+ * outage is reported for the caller to retry.
+ */
+async function previewPlannedRefunds(routed: RouteResult, store: AgentDeps["store"], floors: FloorFacts): Promise<Previewed> {
+  const planned: PlannedAction[] = [];
+  for (const action of routed.actions) {
+    if (action.kind !== "refund_order") {
+      planned.push(action);
+      continue;
+    }
+    let preview: SuggestedRefund;
+    try {
+      preview = await store.previewRefund(action.orderId, action.lines);
+    } catch (error) {
+      if (isStoreOutage(error)) return { kind: "store_unavailable" };
+      throw error;
+    }
+    if (!hasAmountToRefund(preview)) {
+      const tools = routed.draft?.tools ?? [];
+      return {
+        kind: "ready",
+        routed: {
+          route: "approval",
+          reasonCodes: [...new Set<ReasonCode>(["policy_decline", ...floorCodes(floors)])],
+          actions: [],
+          draft: { kind: "decline_refund", reason: "already_refunded", tools },
+        },
+      };
+    }
+    planned.push({ ...action, preview });
+  }
+  return { kind: "ready", routed: { ...routed, actions: planned } };
 }
 
 /**
@@ -97,11 +138,11 @@ export async function runAgent(ticket: TicketInput, deps: AgentDeps): Promise<Ag
     config,
     policyConfig,
   });
-  // TEMPORARY: a refund request Escalates with the temporary code until its Action is built here.
-  const routed =
-    routedByRules.route !== "escalate" && classification.intents.includes("refund_request")
-      ? escalatedRoute(verify, [UNHANDLED_INTENT_CODE])
-      : routedByRules;
+  // A refund is only planned by route(); its amounts come from Shopify's preview.
+  const previewed =
+    routedByRules.route === "escalate" ? ({ kind: "ready", routed: routedByRules } as const) : await previewPlannedRefunds(routedByRules, deps.store, facts);
+  const storeUnavailable = verify.kind === "store_unavailable" || previewed.kind === "store_unavailable";
+  const routed = previewed.kind === "ready" ? previewed.routed : escalatedRoute(verify, ["store_unavailable"]);
 
   const snapshot = verify.kind === "verified" ? verify.snapshot : null;
   const base: AgentResult = {
@@ -114,8 +155,8 @@ export async function runAgent(ticket: TicketInput, deps: AgentDeps): Promise<Ag
     reasonCodes: routed.reasonCodes,
     snapshot,
     modelCalls,
-    retryable: verify.kind === "store_unavailable",
-    outcome: verify.kind === "store_unavailable" ? "store_unavailable" : "completed",
+    retryable: storeUnavailable,
+    outcome: storeUnavailable ? "store_unavailable" : "completed",
   };
 
   // An Escalate carries no Actions. The ids are taken in a fixed order: the planned Actions, then the reply.
