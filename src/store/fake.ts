@@ -1,4 +1,6 @@
-import { sharedOrders, type SharedOrder } from "../evals/orders";
+import { sharedOrders, type DayOffset, type SharedOrder, type SharedRefund } from "../evals/orders";
+import { DEFAULT_STORE_TIMEZONE } from "../config/env";
+import { instantDaysAgo } from "./fake-dates";
 import { StoreError } from "./errors";
 import { selectEmailMatches } from "./email-match";
 import { normaliseOrderNumber } from "./order-number";
@@ -8,6 +10,8 @@ import type { StoreWrites } from "./writes";
 export interface FakeStoreOptions {
   /** Fixed clock; order ages in the definition are relative to it. */
   now: Date;
+  /** Store timezone. Calendar-day offsets in orders are counted in it. Defaults to the configured store default. */
+  timeZone?: string;
   /** Extra orders that exist only for this fake. */
   extraOrders?: SharedOrder[];
   /** Most orders `findOrdersByEmail` returns. */
@@ -18,8 +22,10 @@ export interface FakeStoreOptions {
 
 export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
   const orders = [...sharedOrders, ...(opts.extraOrders ?? [])].map((o) => structuredClone(o));
-  const processedAt = (o: SharedOrder) =>
-    new Date(opts.now.getTime() - o.processedDaysAgo * 86_400_000).toISOString().replace(".000Z", "Z");
+  const timeZone = opts.timeZone ?? DEFAULT_STORE_TIMEZONE;
+  const at = (offset: DayOffset) => instantDaysAgo(opts.now, timeZone, offset);
+  const refundOf = ({ at: when, ...r }: SharedRefund) => ({ ...r, createdAt: at(when) });
+  const processedAt = (o: SharedOrder) => at({ daysAgo: o.processedDaysAgo, time: o.processedTime });
   const guard = (op: keyof Store | keyof StoreWrites) => {
     if (opts.unreachable?.[op]) throw new StoreError({ kind: "unreachable", message: "injected fault" });
   };
@@ -84,9 +90,14 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
           orderTotal: { amount: o.total, currencyCode: o.currency },
           totalRefunded: { amount: o.totalRefunded, currencyCode: o.currency },
         },
-        refunds: (o.refunds ?? []).map((r) => structuredClone(r)),
+        refunds: (o.refunds ?? []).map(refundOf),
         shippingAddress: o.shippingAddress ? { ...o.shippingAddress } : null,
-        fulfillments: (o.fulfillments ?? []).map((f) => structuredClone(f)),
+        fulfillments: (o.fulfillments ?? []).map(({ created, delivered, events, ...f }) => ({
+          ...f,
+          createdAt: at(created),
+          deliveredAt: delivered ? at(delivered) : null,
+          events: events.map(({ at: when, ...e }) => ({ ...e, happenedAt: at(when) })),
+        })),
       });
     },
 
@@ -144,7 +155,7 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
         ...(o.refunds ?? []),
         {
           id: refundId,
-          createdAt: opts.now.toISOString().replace(".000Z", "Z"),
+          at: { daysAgo: 0 },
           amount: { amount: money(amount), currencyCode: o.currency },
           note: input.note,
         },
@@ -158,7 +169,7 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
       guard("findRefundsByNote");
       const o = orders.find((x) => x.id === orderId);
       if (!o) throw new StoreError({ kind: "not_found", what: "order" });
-      return (o.refunds ?? []).filter((r) => r.note?.includes(actionId)).map((r) => structuredClone(r));
+      return (o.refunds ?? []).filter((r) => r.note?.includes(actionId)).map(refundOf);
     },
 
     async startCancel(payload) {
@@ -194,7 +205,7 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
             ...(o.refunds ?? []),
             {
               id: `gid://shopify/Refund/fake-${++refundCount}`,
-              createdAt: o.cancelledAt,
+              at: { daysAgo: 0 },
               amount: { amount: money(left), currencyCode: o.currency },
               note: "Order canceled",
             },

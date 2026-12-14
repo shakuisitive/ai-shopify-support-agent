@@ -4,13 +4,32 @@
  */
 import type { SnapshotAddress, SnapshotFulfillment, SnapshotRefund } from "../store/snapshot";
 
+/**
+ * A moment as whole calendar days before the fake store's fixed `now`, counted in the store timezone.
+ * The time of day is that of `now` unless `time` (`HH:mm` or `HH:mm:ss`, store timezone) is given.
+ */
+export interface DayOffset {
+  daysAgo: number;
+  time?: string;
+}
+
+export type SharedFulfillment = Omit<SnapshotFulfillment, "createdAt" | "deliveredAt" | "events"> & {
+  created: DayOffset;
+  delivered?: DayOffset | null;
+  events: { status: string; at: DayOffset; message: string | null }[];
+};
+
+export type SharedRefund = Omit<SnapshotRefund, "createdAt"> & { at: DayOffset };
+
 export interface SharedOrder {
   id: string;
   name: string;
   email: string;
   customerFirstName: string;
-  /** Age at the fake store's fixed `now`. */
+  /** Calendar days before the fake store's `now`, in the store timezone. */
   processedDaysAgo: number;
+  /** Wall-clock time of `processedAt` (`HH:mm`), store timezone. Defaults to the time of `now`. */
+  processedTime?: string;
   currency: string;
   /** Fulfilled, refunded and unfulfilled counts default to none, none and the whole quantity. */
   lineItems: {
@@ -31,9 +50,9 @@ export interface SharedOrder {
   returnStatus?: string;
   cancelledAt?: string | null;
   cancelReason?: string | null;
-  refunds?: SnapshotRefund[];
+  refunds?: SharedRefund[];
   shippingAddress?: SnapshotAddress | null;
-  fulfillments?: SnapshotFulfillment[];
+  fulfillments?: SharedFulfillment[];
 }
 
 export const sharedOrders: SharedOrder[] = [

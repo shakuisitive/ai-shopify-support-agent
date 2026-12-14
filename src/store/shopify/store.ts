@@ -25,7 +25,7 @@ const SNAPSHOT_QUERY = `query($id: ID!) {
     refunds { id createdAt note totalRefundedSet { shopMoney { amount currencyCode } } }
     shippingAddress { firstName lastName address1 address2 city province provinceCode zip country countryCodeV2 }
     fulfillments(first: 20) {
-      id status displayStatus estimatedDeliveryAt deliveredAt
+      id createdAt status displayStatus estimatedDeliveryAt deliveredAt
       trackingInfo { company number url }
       events(first: 50) { nodes { status happenedAt message } }
     }
@@ -85,6 +85,7 @@ interface SnapshotNode extends OrderNode {
   } | null;
   fulfillments: {
     id: string;
+    createdAt: string;
     status: string;
     displayStatus: string | null;
     estimatedDeliveryAt: string | null;
@@ -220,6 +221,7 @@ export function createShopifyStore(client: ShopifyClient, opts: ShopifyStoreOpti
           : null,
         fulfillments: o.fulfillments.map((f) => ({
           id: f.id,
+          createdAt: f.createdAt,
           status: f.status,
           displayStatus: f.displayStatus,
           carrier: f.trackingInfo[0]?.company ?? null,

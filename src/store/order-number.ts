@@ -7,3 +7,11 @@ export function normaliseOrderNumber(raw: string): string | null {
   if (matches.length !== 1) return null;
   return `#${matches[0]![1]}`;
 }
+
+/**
+ * Every order number in a short piece of text, each as Shopify's name ("#5001"), in the order
+ * written. A repeated number is repeated in the result. Empty when there is none.
+ */
+export function splitOrderNumbers(raw: string): string[] {
+  return [...raw.matchAll(/(?<![\w])#?(\d{3,})(?![\w])/g)].map((m) => `#${m[1]}`);
+}

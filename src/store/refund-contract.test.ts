@@ -38,7 +38,7 @@ const order: SharedOrder = {
   refunds: [
     {
       id: "gid://shopify/Refund/1121274167483",
-      createdAt: "2026-12-14T00:04:04Z",
+      at: { daysAgo: 3, time: "00:04:04" },
       amount: { amount: "18.0", currencyCode: "PKR" },
       note: `spike: ticket T-001 action ${RECORDED_ACTION_ID}`,
     },
@@ -76,7 +76,7 @@ function recorded(): Recorded {
   return { store: createShopifyStore(client), writes: createShopifyWrites(client), requests };
 }
 
-const fake = (): Store & StoreWrites => createFakeStore({ now: new Date("2026-12-17T00:03:44Z"), extraOrders: [order] });
+const fake = (): Store & StoreWrites => createFakeStore({ now: new Date("2026-12-17T00:03:44Z"), timeZone: "UTC", extraOrders: [order] });
 
 describe.each<[string, () => { store: Store; writes: StoreWrites }]>([
   ["in-memory fake", () => { const f = fake(); return { store: f, writes: f }; }],
