@@ -30,6 +30,8 @@ export interface ShopifyClientOptions {
 
 const DEFAULT_THROTTLE_WAIT_MS = 1000;
 const MAX_WAIT_MS = 30_000;
+const READ_BACKOFF_MS = 250;
+const RETRYABLE = new Set<StoreErrorDetail["kind"]>(["throttled", "unreachable", "unclear"]);
 
 // Errors raised before any bytes of the request can have reached Shopify.
 const NEVER_SENT_CODES = new Set([
@@ -143,9 +145,9 @@ export function createShopifyClient(
 
     if (res.status === 401) {
       // A 401 means the request never ran, so one resend is safe for any call.
+      if (token?.value === accessToken) token = null;
       if (state.refreshed) throw new StoreError({ kind: "auth", message: "token rejected" });
       state.refreshed = true;
-      if (token?.value === accessToken) token = null;
       return attempt<T>(query, variables, isWrite, state);
     }
     if (res.status === 429) {
@@ -159,12 +161,7 @@ export function createShopifyClient(
       throw new StoreError({ kind: "unclear", message: `HTTP ${res.status}` });
     }
 
-    let body: GraphqlBody<T> | null;
-    try {
-      body = (await res.json()) as GraphqlBody<T> | null;
-    } catch {
-      throw new StoreError({ kind: "unclear", message: "unparseable response body" });
-    }
+    const body = (await res.json().catch(() => null)) as GraphqlBody<T> | null;
     if (!body || typeof body !== "object") {
       throw new StoreError({ kind: "unclear", message: "unparseable response body" });
     }
@@ -194,21 +191,17 @@ export function createShopifyClient(
     return body.data;
   }
 
-  const RETRYABLE = new Set(["throttled", "unreachable", "unclear"]);
-
   return {
-    read<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
-      return (async () => {
-        const state = { refreshed: false };
-        for (let n = 1; ; n++) {
-          try {
-            return await attempt<T>(query, variables, false, state);
-          } catch (e) {
-            if (!(e instanceof StoreError) || !RETRYABLE.has(e.detail.kind) || n >= maxReadAttempts) throw e;
-            await sleep(e.detail.kind === "throttled" ? throttleWaitMs(e.detail) : 250 * n);
-          }
+    async read<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
+      const state = { refreshed: false };
+      for (let n = 1; ; n++) {
+        try {
+          return await attempt<T>(query, variables, false, state);
+        } catch (e) {
+          if (!(e instanceof StoreError) || !RETRYABLE.has(e.detail.kind) || n >= maxReadAttempts) throw e;
+          await sleep(e.detail.kind === "throttled" ? throttleWaitMs(e.detail) : READ_BACKOFF_MS * n);
         }
-      })();
+      }
     },
     write<T>(mutation: string, variables: Record<string, unknown> = {}): Promise<T> {
       return attempt<T>(mutation, variables, true, { refreshed: false });
