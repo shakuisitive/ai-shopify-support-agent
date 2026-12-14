@@ -368,3 +368,136 @@ describe("runAgent: determinism", () => {
     expect(first).not.toContain(String(NOW.getTime()));
   });
 });
+
+describe("runAgent: read-only case table", () => {
+  const longTicket = Array.from({ length: 11 }, (_, i) => message(`Earlier ${i}`, { direction: "outbound" }));
+  const stale = order(9001, { fulfillments: [fulfillment({ events: [{ status: "IN_TRANSIT", at: { daysAgo: 8 }, message: null }] })] });
+  const fresh = order(9001, { fulfillments: [fulfillment({ events: [{ status: "IN_TRANSIT", at: { daysAgo: 7 }, message: null }] })] });
+
+  interface Case {
+    name: string;
+    orders: SharedOrder[];
+    cls?: Parameters<typeof classification>[0];
+    ticket?: Partial<TicketInput>;
+    expected: { route: string; reasonCodes: string[]; snapshotName: string | null };
+  }
+
+  const cases: Case[] = [
+    { name: "an unfulfilled order is Auto", orders: [order(9001, { fulfillmentStatus: "UNFULFILLED", fulfillments: [] })], expected: { route: "auto", reasonCodes: [], snapshotName: "#9001" } },
+    {
+      name: "an attempted delivery goes to Approval as delivery_exception",
+      orders: [order(9001, { fulfillments: [fulfillment({ displayStatus: "ATTEMPTED_DELIVERY", events: [{ status: "ATTEMPTED_DELIVERY", at: { daysAgo: 1 }, message: null }] })] })],
+      expected: { route: "approval", reasonCodes: ["delivery_exception"], snapshotName: "#9001" },
+    },
+    { name: "tracking 8 days old goes to Approval as tracking_stale", orders: [stale], expected: { route: "approval", reasonCodes: ["tracking_stale"], snapshotName: "#9001" } },
+    { name: "tracking 7 days old is not stale", orders: [fresh], expected: { route: "auto", reasonCodes: [], snapshotName: "#9001" } },
+    {
+      name: "a cancelled order goes to Approval as order_cancelled",
+      orders: [order(9001, { fulfillmentStatus: "UNFULFILLED", fulfillments: [], cancelledAt: "2026-12-10T12:00:00Z", cancelReason: "CUSTOMER" })],
+      expected: { route: "approval", reasonCodes: ["order_cancelled"], snapshotName: "#9001" },
+    },
+    {
+      name: "order_status with policy_question gives one Auto reply",
+      orders: [order(9001)],
+      cls: { intents: ["order_status", "policy_question"] },
+      expected: { route: "auto", reasonCodes: [], snapshotName: "#9001" },
+    },
+    { name: "other beside a real Intent is dropped", orders: [order(9001)], cls: { intents: ["other", "order_status"] }, expected: { route: "auto", reasonCodes: [], snapshotName: "#9001" } },
+    {
+      name: "a mutating Intent beside another Escalates as mutating_multi_intent",
+      orders: [order(9001)],
+      cls: { intents: ["cancel_order", "order_status"] },
+      expected: { route: "escalate", reasonCodes: ["mutating_multi_intent"], snapshotName: "#9001" },
+    },
+    {
+      name: "two order numbers need approval to ask which one",
+      orders: [order(9001), order(9003)],
+      cls: { orderNumbers: ["#9001", "#9003"] },
+      expected: { route: "approval", reasonCodes: ["ambiguous_order"], snapshotName: null },
+    },
+    { name: "no number and no orders for the sender asks for the number", orders: [], cls: { orderNumbers: [] }, expected: { route: "auto", reasonCodes: [], snapshotName: null } },
+    { name: "no number and one order uses that order", orders: [order(9001)], cls: { orderNumbers: [] }, expected: { route: "auto", reasonCodes: [], snapshotName: "#9001" } },
+    {
+      name: "no number and several orders answers order_status for the newest",
+      orders: [order(9001, { processedDaysAgo: 9 }), order(9003, { processedDaysAgo: 2 })],
+      cls: { orderNumbers: [] },
+      expected: { route: "auto", reasonCodes: [], snapshotName: "#9003" },
+    },
+    { name: "an order 60 days old is still found", orders: [order(9001, { processedDaysAgo: 60 })], expected: { route: "auto", reasonCodes: [], snapshotName: "#9001" } },
+    { name: "an order 61 days old reads like a missing one", orders: [order(9001, { processedDaysAgo: 61 })], expected: { route: "auto", reasonCodes: [], snapshotName: null } },
+    {
+      name: "another open Ticket 3 days ago Escalates as repeated_contact",
+      orders: [order(9001)],
+      ticket: { otherOpenTickets: [{ createdAt: new Date("2026-12-11T15:00:00Z") }] },
+      expected: { route: "escalate", reasonCodes: ["repeated_contact"], snapshotName: "#9001" },
+    },
+    {
+      name: "another open Ticket 8 days ago does not",
+      orders: [order(9001)],
+      ticket: { otherOpenTickets: [{ createdAt: new Date("2026-12-06T15:00:00Z") }] },
+      expected: { route: "auto", reasonCodes: [], snapshotName: "#9001" },
+    },
+    {
+      name: "a truncated body floors at Approval as body_truncated",
+      orders: [order(9001)],
+      ticket: { messages: [message("Where is #9001?", { bodyTruncated: true })] },
+      expected: { route: "approval", reasonCodes: ["body_truncated"], snapshotName: "#9001" },
+    },
+    {
+      name: "a capped history floors at Approval as history_truncated",
+      orders: [order(9001)],
+      ticket: { messages: [...longTicket, message("Where is #9001?")] },
+      expected: { route: "approval", reasonCodes: ["history_truncated"], snapshotName: "#9001" },
+    },
+  ];
+
+  it.each(cases)("$name", async ({ orders, cls, ticket: over, expected }) => {
+    const model = mockModel(classification(cls), draftStep());
+    const result = await runAgent(ticket(over), deps(model, { store: createFakeStore({ now: NOW, timeZone: ZONE, extraOrders: orders }) }));
+
+    expect(result.route).toBe(expected.route);
+    expect(result.reasonCodes).toEqual(expected.reasonCodes);
+    expect(result.snapshot?.name ?? null).toBe(expected.snapshotName);
+    expect(result.outcome).toBe("completed");
+  });
+
+  it("reports a getOrderDetails call", async () => {
+    const model = mockModel(classification(), toolStep("getOrderDetails", {}), draftStep());
+    const result = await runAgent(ticket(), deps(model));
+
+    expect(result.toolCalls).toEqual([{ toolName: "getOrderDetails", input: {} }]);
+  });
+});
+
+describe("runAgent: determinism with tools and Escalates", () => {
+  const mismatch = () => createFakeStore({ now: NOW, timeZone: ZONE, extraOrders: [order(9001, { email: "someone.else@example.com" })] });
+  const outage = () => createFakeStore({ now: NOW, timeZone: ZONE, extraOrders: [order(9001)], unreachable: { findOrdersByNumber: true } });
+  const ambiguous = () => createFakeStore({ now: NOW, timeZone: ZONE, extraOrders: [order(9001), order(9003)] });
+
+  const cases: [string, unknown[], Partial<AgentDeps>, Partial<TicketInput>?][] = [
+    ["tool output in the prompt", [classification(), toolStep("getTrackingHistory", {}), toolStep("getOrderDetails", {}), draftStep()], {}],
+    ["an email mismatch", [classification(), draftStep()], { store: mismatch() }],
+    ["an injection flag", [classification({ flags: ["prompt_injection"] }), draftStep()], {}],
+    ["a legal flag", [classification({ flags: ["legal"] }), draftStep()], {}],
+    ["an ambiguous order", [classification({ orderNumbers: ["#9001", "#9003"] }), draftStep()], { store: ambiguous() }],
+    ["a store outage", [classification(), draftStep()], { store: outage() }],
+    ["a Draft retry", [classification(), textStep("nope"), draftStep()], {}],
+  ];
+
+  it.each(cases)("is byte-identical on a second run and the prompts it writes hold no date, UUID or the clock: %s", async (_name, steps, over, t) => {
+    const run = async () => {
+      const model = mockModel(...steps);
+      await runAgent(ticket(t), deps(model, { ...over }));
+      return model.doGenerateCalls.flatMap((c) => c.prompt);
+    };
+    const first = await run();
+    const second = await run();
+    expect(JSON.stringify(first)).toBe(JSON.stringify(second));
+
+    // Tool results are the store's own data and may hold dates; the text this module writes may not.
+    const written = JSON.stringify(first.filter((m) => m.role === "system" || m.role === "user"));
+    expect(written).not.toMatch(ISO_DATE);
+    expect(written).not.toMatch(UUID);
+    expect(written).not.toContain(NOW.toISOString());
+  });
+});
