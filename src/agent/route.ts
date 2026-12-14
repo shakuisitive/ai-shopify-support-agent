@@ -151,12 +151,25 @@ function escalateDraft(verify: VerifyOutcome, codes: readonly ReasonCode[]): Dra
   return { kind: "hand_off", tools: verify.kind === "verified" ? ALL_TOOLS : POLICY_ONLY };
 }
 
+/** An Escalate carries no Actions and, unless a Draft is never allowed, a holding reply. */
+const escalated = (verify: VerifyOutcome, codes: ReasonCode[]): RouteResult => ({
+  route: "escalate",
+  reasonCodes: codes,
+  actions: [],
+  draft: escalateDraft(verify, codes),
+});
+
 /** Payment and return states in which Shopify blocks a cancel. */
 const CANCEL_BLOCKING_FINANCIAL_STATUSES = ["PENDING", "AUTHORIZED"];
 const CANCEL_BLOCKING_RETURN_STATUSES = ["RETURN_REQUESTED", "IN_PROGRESS"];
 
+/** Order-level fulfillment states that mean items have left or been handed over. `ON_HOLD` and `SCHEDULED` have not. */
+const FULFILLED_ORDER_STATUSES = ["FULFILLED", "PARTIALLY_FULFILLED", "RESTOCKED"];
+
 const hasFulfilledItem = (s: Snapshot): boolean =>
-  s.fulfillmentStatus !== "UNFULFILLED" || s.fulfillments.length > 0 || s.lineItems.some((l) => l.fulfilledQuantity > 0);
+  FULFILLED_ORDER_STATUSES.includes(s.fulfillmentStatus) ||
+  s.lineItems.some((l) => l.fulfilledQuantity > 0) ||
+  s.fulfillments.some((f) => f.status === "SUCCESS");
 
 const isCancelBlocked = (s: Snapshot): boolean =>
   (s.financialStatus !== null && CANCEL_BLOCKING_FINANCIAL_STATUSES.includes(s.financialStatus)) ||
@@ -188,13 +201,10 @@ export function route(input: RouteInput): RouteResult {
   const intents = classification.intents.filter((i) => i !== "other");
 
   const escalate = escalateCodes(input, intents);
-  if (escalate.length > 0) {
-    return { route: "escalate", reasonCodes: escalate, actions: [], draft: escalateDraft(verify, escalate) };
-  }
+  if (escalate.length > 0) return escalated(verify, escalate);
 
   if (intents.some((i) => isMutating(i) && i !== "cancel_order")) {
-    const codes = [UNHANDLED_INTENT_CODE];
-    return { route: "escalate", reasonCodes: codes, actions: [], draft: escalateDraft(verify, codes) };
+    return escalated(verify, [UNHANDLED_INTENT_CODE]);
   }
   const answers = intents.filter((i): i is ReadOnlyIntent => i === "order_status" || i === "policy_question");
 
@@ -217,10 +227,7 @@ export function route(input: RouteInput): RouteResult {
     case "verified":
       if (intents.includes("cancel_order")) {
         const cancel = planCancel(verify.snapshot, input.policyConfig);
-        if (cancel.kind === "blocked") {
-          const blocked: ReasonCode[] = ["cancel_blocked"];
-          return { route: "escalate", reasonCodes: blocked, actions: [], draft: escalateDraft(verify, blocked) };
-        }
+        if (cancel.kind === "blocked") return escalated(verify, ["cancel_blocked"]);
         if (cancel.kind === "action") {
           level = "approval";
           codes.push("mutating_action");

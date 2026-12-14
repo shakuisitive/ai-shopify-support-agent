@@ -110,7 +110,7 @@ export async function runAgent(ticket: TicketInput, deps: AgentDeps): Promise<Ag
   };
 
   // An Escalate carries no Actions. The ids are taken in a fixed order: the planned Actions, then the reply.
-  const planned = routed.route === "escalate" ? [] : routed.actions.map((a) => buildPlanned(a, ticket.ticketId, deps.newActionId));
+  const payloads = routed.route === "escalate" ? [] : routed.actions.map((a) => buildPlanned(a, ticket.ticketId, deps.newActionId));
 
   const drafted = await draft(
     {
@@ -137,13 +137,13 @@ export async function runAgent(ticket: TicketInput, deps: AgentDeps): Promise<Ag
         reply: drafted.draft,
         toolResults: drafted.toolResults,
         snapshot,
-        actions: planned.map((payload) => ({ kind: payload.kind, payload })),
+        actions: payloads.map((payload) => ({ kind: payload.kind, payload })),
         floors: facts,
       });
       // The reply travels with the Actions it describes, so both are approved or rejected together.
       const actions =
-        planned.length > 0 && checked.route !== "escalate"
-          ? [...planned, buildSendReply({ actionId: deps.newActionId(), ticketId: ticket.ticketId, text: drafted.draft.reply })]
+        payloads.length > 0 && checked.route !== "escalate"
+          ? [...payloads, buildSendReply({ actionId: deps.newActionId(), ticketId: ticket.ticketId, text: drafted.draft.reply })]
           : [];
       return {
         ...base,

@@ -52,6 +52,10 @@ const CONDITIONAL = /\b(?:if|once|when|after|provided|unless)\b/i;
 
 const DISCOUNTS: RegExp[] = [
   /\b(?<k>\d{1,3}\s?%)\s*(?:off|discount)/gi,
+  /\b(?<k>\d{1,3}\s+percent)\s+(?:off|discount)/gi,
+  /(?<k>[$€£]\s?\d[\d,]*(?:\.\d+)?)\s+off\b/gi,
+  /\b(?<k>half|a\s+percentage)\s+off\b/gi,
+  /\b(?:add|apply|give|offer|issue|grant|provide)\w*\b[^.!?]{0,30}\b(?<k>credit)\b(?!\s+card)/gi,
   /\b(?<k>discount|promo(?:tion(?:al)?)?|coupon|voucher)\s+code\b/gi,
   /\b(?:offer|give|send|provide|apply|issue|grant|add)\w*\b[^.!?]{0,40}\b(?<k>discount|coupon|voucher|store\s+credit|gift\s+card|free\s+shipping|promo)/gi,
 ];

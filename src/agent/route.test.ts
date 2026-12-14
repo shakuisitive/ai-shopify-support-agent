@@ -513,6 +513,8 @@ describe("route: cancel_order", () => {
     { name: "an unfulfilled order that is paid and has no return", snap: unfulfilled({ financialStatus: "PAID", returnStatus: "NO_RETURN" }) },
     { name: "an unfulfilled order with a partial refund", snap: unfulfilled({ financialStatus: "PARTIALLY_REFUNDED" }) },
     { name: "an unfulfilled order with a declined return", snap: unfulfilled({ returnStatus: "RETURN_FAILED" }) },
+    { name: "an order on hold with nothing shipped", snap: unfulfilled({ fulfillmentStatus: "ON_HOLD" }) },
+    { name: "an order scheduled for fulfillment with nothing shipped", snap: unfulfilled({ fulfillmentStatus: "SCHEDULED" }) },
   ])("builds a cancel Action for Approval as mutating_action: $name", ({ snap }) => {
     expect(cancelRoute(snap)).toMatchObject({
       route: "approval",

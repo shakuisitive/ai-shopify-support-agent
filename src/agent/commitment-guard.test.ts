@@ -85,6 +85,12 @@ const rows: Row[] = [
     backing: backing({ toolOutput: JSON.stringify({ text: "discount code coupon 10% off" }) }),
     expected: ["discount"],
   },
+  { name: "a dollar amount off", reply: "Here is $10 off your next order.", expected: ["discount", "money"] },
+  { name: "half off", reply: "We can give you half off your next order.", expected: ["discount"] },
+  { name: "a percent off written out", reply: "Take 15 percent off your next order.", expected: ["discount"] },
+  { name: "a bare credit", reply: "We'll add a credit to your account.", expected: ["discount"] },
+  { name: "a refusal followed by an offer", reply: "We can't offer a discount, but here's 10% off.", expected: ["discount"] },
+  { name: "a credit card receipt is not a credit offer", reply: "We will send a credit card receipt.", expected: [] },
   // "Already done" claims are backed by the order's typed facts, not by the serialised output.
   { name: "an already-cancelled order backs a cancelled confirmation", reply: "Your order has been cancelled.", backing: backing({ alreadyCancelled: true }), expected: [] },
   {
