@@ -171,6 +171,11 @@ const hasFulfilledItem = (s: Snapshot): boolean =>
   s.lineItems.some((l) => l.fulfilledQuantity > 0) ||
   s.fulfillments.some((f) => f.status === "SUCCESS");
 
+/** Financial statuses in which Shopify holds captured money, which a cancel must give back. */
+const MONEY_CAPTURED_STATUSES = ["PAID", "PARTIALLY_PAID", "PARTIALLY_REFUNDED"];
+
+const hasCapturedMoney = (s: Snapshot): boolean => s.financialStatus !== null && MONEY_CAPTURED_STATUSES.includes(s.financialStatus);
+
 const isCancelBlocked = (s: Snapshot): boolean =>
   (s.financialStatus !== null && CANCEL_BLOCKING_FINANCIAL_STATUSES.includes(s.financialStatus)) ||
   CANCEL_BLOCKING_RETURN_STATUSES.includes(s.returnStatus);
@@ -187,8 +192,8 @@ function planCancel(snapshot: Snapshot, policy: RouteInput["policyConfig"]): Can
   if (snapshot.cancelledAt !== null) return { kind: "already_cancelled" };
   if (policy.cancel.onlyBeforeFulfillment.value && hasFulfilledItem(snapshot)) return { kind: "decline" };
   if (isCancelBlocked(snapshot)) return { kind: "blocked" };
-  // A plain cancel keeps the payment as it is: refunds are a separate request.
-  return { kind: "action", action: { kind: "cancel_order", orderId: snapshot.orderId, refund: false } };
+  // A paid order is refunded with its cancel, so a customer is never left charged for it.
+  return { kind: "action", action: { kind: "cancel_order", orderId: snapshot.orderId, refund: hasCapturedMoney(snapshot) } };
 }
 
 /**

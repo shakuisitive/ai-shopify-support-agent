@@ -80,6 +80,7 @@ const msg = (text: string, over: Partial<TicketMessage> = {}): TicketMessage => 
 });
 
 const CANCEL: PlannedAction = { kind: "cancel_order", orderId: "gid://shopify/Order/1001", refund: false };
+const CANCEL_WITH_REFUND: PlannedAction = { ...CANCEL, refund: true };
 const ALL_TOOLS = ["getOrderDetails", "getTrackingHistory", "getPolicySection"] as const;
 
 const input = (over: Partial<DraftInput> = {}): DraftInput => ({
@@ -328,6 +329,17 @@ describe("draft prompts", () => {
     expect(sent).toContain("cancel the order");
     expect(sent).toMatch(/being cancelled/);
     expect(sent).toMatch(/refund/);
+    expect(sent).not.toContain(CANCEL.orderId);
+  });
+
+  it("tells the model a cancel with a refund also returns the customer's payment, with no amount or date", async () => {
+    const model = mockModel(textStep(validDraft));
+    await draft(input({ route: "approval", plan: { kind: "confirm_cancel", tools: [...ALL_TOOLS] }, actions: [CANCEL_WITH_REFUND] }), deps(model));
+
+    const sent = sentText(model);
+    expect(sent).toContain("cancel the order and refund the customer");
+    expect(sent).toMatch(/refunded to the original payment method/);
+    expect(sent).toMatch(/Say nothing about an amount or a date/);
     expect(sent).not.toContain(CANCEL.orderId);
   });
 

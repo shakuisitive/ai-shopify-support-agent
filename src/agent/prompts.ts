@@ -80,7 +80,7 @@ function actionWords(action: PlannedAction): string {
   }
 }
 
-function planWords(plan: DraftPlan): string {
+function planWords(plan: DraftPlan, actions: readonly PlannedAction[]): string {
   switch (plan.kind) {
     case "answer":
       return `Answer what the customer asked (${plan.answers.map((i) => INTENT_WORDS[i]).join("; ")}) from the order data and the Store policy.`;
@@ -89,6 +89,9 @@ function planWords(plan: DraftPlan): string {
     case "ask_which_order":
       return "Ask the customer which order they mean. Say nothing else about any order.";
     case "confirm_cancel":
+      if (actions.some((a) => a.kind === "cancel_order" && a.refund)) {
+        return "Tell the customer their order is being cancelled and the payment refunded to the original payment method once the team has approved it. Say nothing about an amount or a date: nothing in the plan promises any.";
+      }
       return "Tell the customer their order is being cancelled once the team has approved it. Say nothing about a refund, an amount or a date: nothing in the plan promises any.";
     case "confirm_cancelled":
       return "Tell the customer their order has already been cancelled. Promise nothing else, and say nothing about a refund, an amount or a date.";
@@ -118,7 +121,7 @@ export function renderDraftPrompt(input: DraftPromptInput, limits: AgentConfig["
     `Customer first name: ${input.snapshot?.customerFirstName ?? "unknown"}`,
     `Intents: ${input.intents.join(", ")}`,
     `Route: ${input.route}`,
-    `Task: ${planWords(input.plan)}`,
+    `Task: ${planWords(input.plan, input.actions)}`,
     "Planned actions once approved:",
     ...actions,
     "Policy sections (read one with getPolicySection to use it):",

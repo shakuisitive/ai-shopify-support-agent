@@ -503,7 +503,9 @@ const unfulfilled = (over: Partial<Snapshot> = {}) =>
     lineItems: [{ id: "gid://shopify/LineItem/1", title: "Canvas Tote", quantity: 1, fulfilledQuantity: 0, refundedQuantity: 0, unfulfilledQuantity: 1 }],
     ...over,
   });
-const CANCEL_ACTION = { kind: "cancel_order", orderId: "gid://shopify/Order/1", refund: false };
+const cancelAction = (refund: boolean) => ({ kind: "cancel_order", orderId: "gid://shopify/Order/1", refund });
+// The default Snapshot is PAID, so a cancel refunds the captured money.
+const CANCEL_ACTION = cancelAction(true);
 const cancelRoute = (snap: Snapshot, over: Parameters<typeof routeFor>[0] = {}) =>
   routeFor({ intents: ["cancel_order"], verify: verified(snap), ...over });
 
@@ -522,6 +524,17 @@ describe("route: cancel_order", () => {
       actions: [CANCEL_ACTION],
       draft: { kind: "confirm_cancel" },
     });
+  });
+
+  it.each([
+    { financialStatus: "PAID", refund: true },
+    { financialStatus: "PARTIALLY_PAID", refund: true },
+    { financialStatus: "PARTIALLY_REFUNDED", refund: true },
+    { financialStatus: "REFUNDED", refund: false },
+    { financialStatus: "VOIDED", refund: false },
+    { financialStatus: null, refund: false },
+  ])("builds the cancel with refund: $refund when the financial status is $financialStatus", ({ financialStatus, refund }) => {
+    expect(cancelRoute(unfulfilled({ financialStatus })).actions).toEqual([cancelAction(refund)]);
   });
 
   it("keeps mutating_action alone when the confidence is low, since the Run is already Approval", () => {

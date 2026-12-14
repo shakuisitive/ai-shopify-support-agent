@@ -649,6 +649,7 @@ describe("runAgent: cancel_order", () => {
           restock: true,
           notifyCustomer: false,
           staffNote: TICKET_ID,
+          refundMethod: { originalPaymentMethodsRefund: true },
         },
       },
       { kind: "send_reply", actionId: "action-2", ticketId: TICKET_ID, operation: "send_reply", variables: { text: cancelReply } },
