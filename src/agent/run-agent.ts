@@ -1,0 +1,128 @@
+import type { LanguageModel } from "ai";
+import type { StorePolicy } from "../store/policy/loader";
+import { getStorePolicy, policyConfig as defaultPolicyConfig, type PolicyConfig } from "../store/policy";
+import type { Store } from "../store/snapshot";
+import { classify } from "./classify";
+import { resolveAgentConfig, type AgentConfigOverrides } from "./config";
+import { draft } from "./draft";
+import type { AgentResult, ModelCallRecord, ReasonCode } from "./result";
+import { route } from "./route";
+import { capHistory, readTicketFacts, type TicketInput } from "./ticket-input";
+import { verifyOrder } from "./verify";
+
+/** Everything `runAgent` needs from outside. It reads no env, system clock, database or tracing. */
+export interface AgentDeps {
+  store: Pick<Store, "findOrdersByNumber" | "findOrdersByEmail" | "buildSnapshot">;
+  model: LanguageModel;
+  /** The one instant this Run treats as now. */
+  now: Date;
+  timeZone: string;
+  /** Ids for the Actions a Run builds (a counter in tests). */
+  newActionId: () => string;
+  policy?: StorePolicy;
+  policyConfig?: PolicyConfig;
+  config?: AgentConfigOverrides;
+  /** False when the spend cap is reached: the Run Escalates without any model call. */
+  modelCallsAllowed?: boolean;
+  /** Whether an Escalate still gets a holding reply. */
+  draftOnEscalate?: boolean;
+}
+
+const EMPTY: AgentResult = {
+  intents: [],
+  confidence: null,
+  extracted: null,
+  flags: [],
+  route: "escalate",
+  reasonCodes: [],
+  snapshot: null,
+  draft: null,
+  toolCalls: [],
+  actions: [],
+  modelCalls: [],
+  retryable: false,
+  outcome: "completed",
+};
+
+const escalated = (code: ReasonCode, over: Partial<AgentResult>): AgentResult => ({ ...EMPTY, reasonCodes: [code], ...over });
+
+/**
+ * One customer email in, one decision out: Classify, verify the order, route in code, then Draft.
+ * Every dependency is an argument, so the same inputs give the same prompts. A store outage, an
+ * exhausted budget and a failed Classify or Draft come back as an Escalate result; any other error
+ * (network, auth) is thrown for the caller.
+ */
+export async function runAgent(ticket: TicketInput, deps: AgentDeps): Promise<AgentResult> {
+  if (deps.modelCallsAllowed === false) return escalated("budget_exhausted", { outcome: "budget_exhausted" });
+
+  const config = resolveAgentConfig(deps.config);
+  const policy = deps.policy ?? getStorePolicy();
+  const policyConfig = deps.policyConfig ?? defaultPolicyConfig;
+  const sessionId = ticket.ticketId;
+  const modelCalls: ModelCallRecord[] = [];
+
+  const classified = await classify(ticket, { model: deps.model, config, sessionId });
+  modelCalls.push(...classified.modelCalls);
+  if (!classified.ok) return escalated(classified.reasonCode, { outcome: "classify_failed", modelCalls });
+  const { classification } = classified;
+
+  const verify = await verifyOrder(
+    { senderEmail: ticket.senderEmail, orderNumbers: classification.extracted.orderNumbers, intents: classification.intents },
+    { store: deps.store, now: deps.now, timeZone: deps.timeZone, config, policyConfig },
+  );
+
+  // The facts come from the full TicketInput, so the history cap cannot hide a repeated contact.
+  const routed = route({
+    classification,
+    facts: { ...readTicketFacts(ticket), historyTruncated: capHistory(ticket.messages, config.historyCap).droppedCount > 0 },
+    otherOpenTickets: ticket.otherOpenTickets,
+    verify,
+    now: deps.now,
+    timeZone: deps.timeZone,
+    config,
+  });
+
+  const snapshot = verify.kind === "verified" ? verify.snapshot : null;
+  const base: AgentResult = {
+    ...EMPTY,
+    intents: classification.intents,
+    confidence: classification.confidence,
+    extracted: classification.extracted,
+    flags: classification.flags,
+    route: routed.route,
+    reasonCodes: routed.reasonCodes,
+    snapshot,
+    modelCalls,
+    retryable: verify.kind === "store_unavailable",
+    outcome: verify.kind === "store_unavailable" ? "store_unavailable" : "completed",
+  };
+
+  const drafted = await draft(
+    {
+      ticket,
+      intents: classification.intents,
+      route: routed.route,
+      reasonCodes: routed.reasonCodes,
+      plan: routed.draft,
+      actions: routed.actions,
+      snapshot,
+    },
+    { model: deps.model, config, policy, timeZone: deps.timeZone, draftOnEscalate: deps.draftOnEscalate ?? true, sessionId },
+  );
+
+  switch (drafted.kind) {
+    case "skipped":
+      return base;
+    case "drafted":
+      return { ...base, draft: drafted.draft, toolCalls: drafted.toolCalls, modelCalls: [...modelCalls, ...drafted.modelCalls] };
+    case "failed":
+      // The Classify result and the Snapshot stay; the Run goes to a person.
+      return {
+        ...base,
+        route: "escalate",
+        reasonCodes: [...new Set([...routed.reasonCodes, drafted.reasonCode])],
+        modelCalls: [...modelCalls, ...drafted.modelCalls],
+        outcome: "draft_failed",
+      };
+  }
+}

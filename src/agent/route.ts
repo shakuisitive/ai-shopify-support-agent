@@ -3,7 +3,7 @@ import type { Classification } from "./classify";
 import { isTrackingStale, isWithinRepeatedContactWindow } from "./dates";
 import type { ActionKind } from "../store/actions";
 import type { Snapshot, SnapshotFulfillment } from "../store/snapshot";
-import { MUTATING_INTENTS, type Intent, type ModelFlag, type ReasonCode, type Route } from "./result";
+import { MUTATING_INTENTS, UNHANDLED_INTENT_CODE, type Intent, type ModelFlag, type ReasonCode, type Route } from "./result";
 import type { TicketFacts } from "./ticket-input";
 import type { VerifyOutcome } from "./verify";
 
@@ -138,7 +138,7 @@ function escalateDraft(verify: VerifyOutcome, codes: readonly ReasonCode[]): Dra
 
 /**
  * Chooses the Route and its Reason codes before any Draft. The Route is the strictest of its parts.
- * Throws for a lone mutating Intent, which this function does not route yet.
+ * A mutating Intent is not routed yet and Escalates with the temporary `UNHANDLED_INTENT_CODE`.
  */
 export function route(input: RouteInput): RouteResult {
   const { verify, classification } = input;
@@ -150,7 +150,10 @@ export function route(input: RouteInput): RouteResult {
     return { route: "escalate", reasonCodes: escalate, actions: [], draft: escalateDraft(verify, escalate) };
   }
 
-  if (intents.some(isMutating)) throw new Error(`Intent ${intents.join(", ")} is not routed yet`);
+  if (intents.some(isMutating)) {
+    const codes = [UNHANDLED_INTENT_CODE];
+    return { route: "escalate", reasonCodes: codes, actions: [], draft: escalateDraft(verify, codes) };
+  }
   const answers = intents.filter((i): i is ReadOnlyIntent => i === "order_status" || i === "policy_question");
 
   let level: Route = "auto";

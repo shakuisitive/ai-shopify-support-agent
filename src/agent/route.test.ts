@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Snapshot, SnapshotFulfillment } from "../store/snapshot";
 import { agentConfig } from "./config";
-import type { Intent, ModelFlag } from "./result";
+import { UNHANDLED_INTENT_CODE, type Intent, type ModelFlag } from "./result";
 import { route, type RouteInput } from "./route";
 import type { VerifyOutcome } from "./verify";
 
@@ -273,11 +273,11 @@ describe("route: Intent combinations", () => {
   });
 
   it("does not count other as a second Intent beside a mutating one", () => {
-    expect(() => routeFor({ intents: ["other", "cancel_order"] })).toThrow(/not routed yet/);
+    expect(routeFor({ intents: ["other", "cancel_order"] })).toMatchObject({ route: "escalate", reasonCodes: [UNHANDLED_INTENT_CODE] });
   });
 
-  it("refuses to guess the Route of a lone mutating Intent until it is routed", () => {
-    expect(() => routeFor({ intents: ["refund_request"] })).toThrow(/not routed yet/);
+  it("Escalates a lone mutating Intent with the temporary code until it is routed", () => {
+    expect(routeFor({ intents: ["refund_request"] })).toMatchObject({ route: "escalate", reasonCodes: [UNHANDLED_INTENT_CODE] });
   });
 });
 

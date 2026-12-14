@@ -5,6 +5,7 @@ import type { StorePolicy } from "../store/policy/loader";
 import type { Snapshot } from "../store/snapshot";
 import type { AgentConfig } from "./config";
 import { DRAFT_SYSTEM_PROMPT, renderDraftPrompt } from "./prompts";
+import { telemetryOptions } from "./telemetry";
 import type { DraftResult, DraftToolCall, Intent, ModelCallRecord, ReasonCode, Route } from "./result";
 import type { DraftPlan, PlannedAction } from "./route";
 import type { TicketInput } from "./ticket-input";
@@ -34,6 +35,8 @@ export interface DraftDeps {
   timeZone: string;
   /** Whether an Escalate Route still gets a holding reply. */
   draftOnEscalate: boolean;
+  /** Stable telemetry session id (the Ticket id). */
+  sessionId?: string;
 }
 
 export type DraftOutcome =
@@ -82,7 +85,7 @@ export async function draft(input: DraftInput, deps: DraftDeps): Promise<DraftOu
         output: Output.object({ schema: draftOutputSchema }),
         maxRetries: 0,
         providerOptions: { openai: { reasoningEffort: "none" } },
-        telemetry: { functionId: "agent.draft" },
+        ...telemetryOptions("agent.draft", deps.sessionId),
       });
       for (const step of result.steps) record(step.usage);
       const output = result.output;

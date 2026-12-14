@@ -2,6 +2,7 @@ import { generateText, NoObjectGeneratedError, NoOutputGeneratedError, Output, t
 import { z } from "zod";
 import type { AgentConfig } from "./config";
 import { CLASSIFY_SYSTEM_PROMPT, renderClassifyPrompt } from "./prompts";
+import { telemetryOptions } from "./telemetry";
 import { extractedSchema, INTENTS, MODEL_FLAGS, type ModelCallRecord, type ReasonCode } from "./result";
 import type { TicketInput } from "./ticket-input";
 
@@ -21,6 +22,8 @@ export type ClassifyResult =
 export interface ClassifyDeps {
   model: LanguageModel;
   config: Pick<AgentConfig, "historyCap">;
+  /** Stable telemetry session id (the Ticket id). */
+  sessionId?: string;
 }
 
 /** One call plus one retry for invalid output; the SDK's own network retries are off. */
@@ -48,7 +51,7 @@ export async function classify(ticket: TicketInput, deps: ClassifyDeps): Promise
         output: Output.object({ schema: classificationSchema }),
         maxRetries: 0,
         providerOptions: { openai: { reasoningEffort: "none" } },
-        telemetry: { functionId: "agent.classify" },
+        ...telemetryOptions("agent.classify", deps.sessionId),
       });
       record(result.usage);
       output = result.output;
