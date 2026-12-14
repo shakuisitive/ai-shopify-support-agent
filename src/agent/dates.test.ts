@@ -131,7 +131,7 @@ describe.each(scenarios)("date rules $label", ({ now, key }) => {
     it.each([
       [7, true],
       [8, false],
-    ])("another Ticket opened %i days ago -> within is %s", (n, expected) => {
+    ])("another Ticket opened %i days ago (day 7 inclusive) -> within is %s", (n, expected) => {
       expect(isWithinRepeatedContactWindow(at(n), now, ZONE, 7)).toBe(expected);
     });
 
@@ -157,5 +157,48 @@ describe("rules use the store's calendar day, not UTC's", () => {
   it("does not age a fresh early-morning order into the next day", () => {
     // 00:10 local on 15 March is 04:10 UTC on 15 March (EDT): same day on both clocks, so 0 days back.
     expect(isOrderOlderThanLookupWindow(now.toISOString(), now, ZONE, 0)).toBe(false);
+  });
+});
+
+describe("day 7 and day 8 when the clock change falls between the two instants", () => {
+  // Spring: now is 10 March, so 7 and 8 days back are 3 and 2 March, before the 8 March change.
+  // Autumn: now is 4 November, so 7 and 8 days back are 28 and 27 October, before the 1 November change.
+  const cases = [
+    { label: "spring", now: clock("2026-03-10T10:00:00"), seven: "2026-03-03", eight: "2026-03-02" },
+    { label: "autumn", now: clock("2026-11-04T10:00:00"), seven: "2026-10-28", eight: "2026-10-27" },
+  ];
+
+  it.each(cases)("$label: stale tracking is false at day 7 and true at day 8", ({ now, seven, eight }) => {
+    const at = (d: string) => ({ createdAt: local(`${d}T10:00:00`), events: [] });
+    expect(isTrackingStale(at(seven), now, ZONE, 7)).toBe(false);
+    expect(isTrackingStale(at(eight), now, ZONE, 7)).toBe(true);
+  });
+
+  it.each(cases)("$label: repeated contact is within at day 7 and outside at day 8", ({ now, seven, eight }) => {
+    expect(isWithinRepeatedContactWindow(local(`${seven}T10:00:00`), now, ZONE, 7)).toBe(true);
+    expect(isWithinRepeatedContactWindow(local(`${eight}T10:00:00`), now, ZONE, 7)).toBe(false);
+  });
+});
+
+describe("late-evening instants use the store day for every rule", () => {
+  const now = clock("2026-03-15T00:10:00");
+
+  it("order processed at 23:30 local on day 60 is not older than 60 days", () => {
+    // 2026-01-14 23:30 in New York is 2026-01-15 04:30 UTC (day 59 in UTC).
+    expect(isOrderOlderThanLookupWindow(local("2026-01-14T23:30:00"), now, ZONE, 60)).toBe(false);
+  });
+
+  it("order processed at 23:30 local on day 61 is older than 60 days", () => {
+    // 2026-01-13 23:30 in New York is 2026-01-14 04:30 UTC (day 60 in UTC).
+    expect(isOrderOlderThanLookupWindow(local("2026-01-13T23:30:00"), now, ZONE, 60)).toBe(true);
+  });
+
+  it("tracking last updated at 23:30 local on day 8 is stale", () => {
+    // 2026-03-07 23:30 in New York is 2026-03-08 04:30 UTC (day 7 in UTC).
+    expect(isTrackingStale({ createdAt: local("2026-03-07T23:30:00"), events: [] }, now, ZONE, 7)).toBe(true);
+  });
+
+  it("a Ticket opened at 23:30 local on day 8 is outside the repeated contact window", () => {
+    expect(isWithinRepeatedContactWindow(local("2026-03-07T23:30:00"), now, ZONE, 7)).toBe(false);
   });
 });
