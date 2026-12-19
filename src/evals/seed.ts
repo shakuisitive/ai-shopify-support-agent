@@ -2,18 +2,23 @@
  * The `seed` operation: pushes the demo store definition into the allowed dev store through the
  * guarded seed client. Dependencies are injected so tests run it against an in-memory store.
  */
+import { buildCancelOrder, buildRefundOrder } from "../store/actions";
 import { StoreError } from "../store/errors";
-import type { Store } from "../store/snapshot";
+import type { Snapshot, Store } from "../store/snapshot";
+import type { StoreWrites } from "../store/writes";
 import { SEED_TAG_PREFIX, type SeedClient, type SeedOrderInput, type SeedOrderRef } from "../store/shopify/seed";
 import { instantDaysAgo } from "../store/fake-dates";
-import type { DemoCustomer, DemoStore } from "./orders";
+import type { DayOffset, DemoCustomer, DemoStore, SharedFulfillment } from "./orders";
+import { uuidV5 } from "./uuid-v5";
 
 type DemoOrder = DemoStore["orders"][number];
 
 export interface SeedDeps {
   client: SeedClient;
-  /** The normal store reader, for the order-name lookup the agent itself uses. */
-  store: Pick<Store, "findOrdersByNumber">;
+  /** The normal store reader: the order-name lookup the agent itself uses, snapshots and refund previews. */
+  store: Pick<Store, "findOrdersByNumber" | "buildSnapshot" | "previewRefund">;
+  /** The store writes the executor uses, for refunds and cancels. */
+  writes: Pick<StoreWrites, "createRefund" | "startCancel" | "pollJob">;
   /** Milliseconds since the epoch. Dates are resolved from one reading taken at the start. */
   clock: () => number;
   sleep: (ms: number) => Promise<void>;
@@ -29,6 +34,8 @@ export interface SeedDeps {
 export interface SeedResult {
   /** Keys of the orders this run created, in definition order. */
   created: string[];
+  /** Keys of the orders this run shipped, tracked, refunded or cancelled, in definition order. */
+  updated: string[];
   /** Each order's Shopify name, by key. */
   names: Record<string, string>;
   /**
@@ -44,6 +51,16 @@ export function customerEmails(base: string, customers: Pick<DemoCustomer, "emai
 }
 
 const seedTag = (key: string) => `${SEED_TAG_PREFIX}${key}`;
+
+/** The namespace of seed refund keys. Fixed: changing it changes every key. */
+const REFUND_KEY_NAMESPACE = "6cd360c6-41aa-4d6c-8267-3c68d209e4a3";
+
+/**
+ * A refund's idempotency key: UUIDv5 of the seed key and the created order's id. A resend to the same
+ * order is the same refund, and the order created again after a reset gets a new key, so Shopify's
+ * memory of the old one cannot clash with it.
+ */
+const refundKey = (key: string, orderId: string) => uuidV5(REFUND_KEY_NAMESPACE, `${key}:${orderId}`);
 
 /** The dev store's order-create limit. */
 const CREATES_PER_WINDOW = 5;
@@ -68,7 +85,7 @@ function createLimiter(deps: Pick<SeedDeps, "clock" | "sleep">) {
 export async function seed(deps: SeedDeps): Promise<SeedResult> {
   const seedTime = new Date(deps.clock());
   const beforeCreate = createLimiter(deps);
-  const result: SeedResult = { created: [], names: {}, customNames: true };
+  const result: SeedResult = { created: [], updated: [], names: {}, customNames: true };
   for (const [i, order] of deps.definition.orders.entries()) {
     const input = () => createInput(deps, order, seedTime, result.customNames);
     const { ref, created } = await ensureOrder(deps, order, input, beforeCreate);
@@ -81,6 +98,7 @@ export async function seed(deps: SeedDeps): Promise<SeedResult> {
       result.customNames = refs.some((r) => r.id === ref.id);
       if (!result.customNames) deps.log(`a lookup of ${order.name} did not find ${order.key}; Shopify names the rest`);
     }
+    if (await convergeState(deps, order, ref.id, seedTime)) result.updated.push(order.key);
   }
   return result;
 }
@@ -182,4 +200,191 @@ async function findOne(deps: SeedDeps, order: DemoOrder, patient: boolean): Prom
   const refs = patient ? await searchPatiently(deps, search) : await search();
   if (refs.length > 1) throw new Error(`${order.key}: ${refs.length} orders carry its seed tag`);
   return refs[0];
+}
+
+/** One missing piece of an order's state: what it is, for logs and errors, and the call that does it. */
+interface Work {
+  what: string;
+  run: () => Promise<void>;
+}
+
+/** Failed or unclear calls in a row before the seed stops on an order. */
+const STATE_ATTEMPTS = 3;
+/** How long to wait after an unclear call before reading the order again. */
+const UNCLEAR_WAIT_MS = 5_000;
+
+/**
+ * Brings a created order to its defined state: fulfillments, then tracking events, then refunds,
+ * then a cancel. Each round re-reads the order through the normal snapshot and does only the first
+ * piece still missing, so nothing already there is done again. A failed or unclear call is never
+ * repeated blind: the next round starts with a re-read. A piece still missing right after its call
+ * went through stops the seed rather than being sent twice. Returns whether anything was written.
+ */
+async function convergeState(deps: SeedDeps, order: DemoOrder, orderId: string, seedTime: Date): Promise<boolean> {
+  const at = (offset: DayOffset) => instantDaysAgo(seedTime, deps.timeZone, offset);
+  let wrote = false;
+  let failures = 0;
+  let justDone: string | undefined;
+  for (;;) {
+    const work = nextWork(deps, order, await deps.store.buildSnapshot(orderId), at);
+    if (!work) return wrote;
+    if (work.what === justDone) throw new Error(`${order.key}: ${work.what} went through, but the order does not show it`);
+    try {
+      await work.run();
+      deps.log(`${order.key}: ${work.what}`);
+      wrote = true;
+      failures = 0;
+      justDone = work.what;
+    } catch (e) {
+      if (!(e instanceof StoreError)) throw e;
+      const { detail } = e;
+      if (detail.kind !== "throttled" && detail.kind !== "unclear" && detail.kind !== "unreachable") {
+        throw new Error(`${order.key}: ${work.what} failed (${detail.kind})`, { cause: e });
+      }
+      failures += 1;
+      if (failures >= STATE_ATTEMPTS) {
+        throw new Error(`${order.key}: ${work.what} still not done after ${failures} attempts`, { cause: e });
+      }
+      deps.log(`${order.key}: ${work.what} ${detail.kind}, reading the order again`);
+      await deps.sleep(detail.kind === "throttled" ? (detail.retryAfterMs ?? THROTTLE_WAIT_MS) : UNCLEAR_WAIT_MS);
+      justDone = undefined;
+    }
+  }
+}
+
+/** The first piece of the order's defined state the snapshot does not show yet, if any. */
+function nextWork(deps: SeedDeps, order: DemoOrder, snap: Snapshot, at: (o: DayOffset) => string): Work | undefined {
+  const fulfillments = order.fulfillments ?? [];
+  for (const f of fulfillments) {
+    if (!snap.fulfillments.some((s) => s.trackingNumber === f.trackingNumber)) return ship(deps, order, snap, f);
+  }
+  for (const f of fulfillments) {
+    const shipped = snap.fulfillments.find((s) => s.trackingNumber === f.trackingNumber)!;
+    const events = f.events
+      .map((e) => ({ ...e, happenedAt: at(e.at) }))
+      .sort((a, b) => Date.parse(a.happenedAt) - Date.parse(b.happenedAt));
+    for (const e of events) {
+      const there = shipped.events.some((s) => s.status === e.status && Date.parse(s.happenedAt) === Date.parse(e.happenedAt));
+      if (there) continue;
+      return {
+        what: `${e.status} event at ${e.happenedAt} on ${f.trackingNumber}`,
+        run: async () => {
+          await deps.client.fulfillmentEventCreate({
+            fulfillmentId: shipped.id,
+            status: e.status,
+            happenedAt: e.happenedAt,
+            ...(e.message !== null && { message: e.message }),
+          });
+        },
+      };
+    }
+  }
+  // A cancelled order's refund comes from its cancel.
+  if (!order.cancelled) {
+    const missing = order.lineItems.flatMap((l) => {
+      const line = lineOf(order, snap, l.title);
+      const quantity = (l.refundedQuantity ?? 0) - line.refundedQuantity;
+      return quantity > 0 ? [{ lineItemId: line.id, quantity }] : [];
+    });
+    if (missing.length > 0) return refund(deps, order, snap, missing);
+  }
+  if (order.cancelled && snap.cancelledAt === null) return cancel(deps, order, snap);
+  return undefined;
+}
+
+/** Looks at a cancel job this many times, a few seconds apart, before taking its outcome as unclear. */
+const JOB_LOOKS = 10;
+const JOB_WAIT_MS = 2_000;
+
+/**
+ * Cancels the order with notifications off, refunding it when the definition has a refund (the
+ * cancel's own). The cancel has no idempotency key, so it is only started from a re-read that shows
+ * the order not cancelled, and a job that does not finish in time is unclear: the next round re-reads.
+ */
+function cancel(deps: SeedDeps, order: DemoOrder, snap: Snapshot): Work {
+  return {
+    what: "cancel",
+    run: async () => {
+      const payload = buildCancelOrder({
+        actionId: seedTag(order.key),
+        ticketId: seedTag(order.key),
+        orderId: snap.orderId,
+        refund: (order.refunds ?? []).length > 0,
+      });
+      const jobId = await deps.writes.startCancel(payload);
+      for (let look = 1; ; look++) {
+        if ((await deps.writes.pollJob(jobId)).done) return;
+        if (look >= JOB_LOOKS) throw new StoreError({ kind: "unclear", message: "cancel job not done" });
+        await deps.sleep(JOB_WAIT_MS);
+      }
+    },
+  };
+}
+
+/**
+ * Refunds the missing quantities through the refund path the executor uses, with notifications off,
+ * the defined note and the order's refund key. A demo order has at most one refund, so one key per
+ * order is enough, and a resend after an unclear refund is the same payload under the same key.
+ */
+function refund(deps: SeedDeps, order: DemoOrder, snap: Snapshot, lines: { lineItemId: string; quantity: number }[]): Work {
+  const defined = order.refunds ?? [];
+  if (defined.length !== 1) throw new Error(`${order.key}: refunded lines need exactly one defined refund, not ${defined.length}`);
+  const [wanted] = defined;
+  return {
+    what: `refund ${wanted!.amount.amount}`,
+    run: async () => {
+      const preview = await deps.store.previewRefund(snap.orderId, lines);
+      if (preview.amount.amount !== wanted!.amount.amount) {
+        throw new Error(`${order.key}: Shopify suggests refunding ${preview.amount.amount}, not ${wanted!.amount.amount}`);
+      }
+      const payload = buildRefundOrder({
+        actionId: refundKey(order.key, snap.orderId),
+        ticketId: seedTag(order.key),
+        orderId: snap.orderId,
+        preview,
+      });
+      const { input } = payload.variables;
+      await deps.writes.createRefund({
+        ...payload,
+        variables: { ...payload.variables, input: { ...input, note: wanted!.note ?? input.note } },
+      });
+    },
+  };
+}
+
+/** The order line with a definition line's title. Titles are unique within a demo order. */
+function lineOf(order: DemoOrder, snap: Snapshot, title: string): Snapshot["lineItems"][number] {
+  const lines = snap.lineItems.filter((l) => l.title === title);
+  if (lines.length !== 1) throw new Error(`${order.key}: ${lines.length} lines titled ${title}`);
+  return lines[0]!;
+}
+
+/** Ships a definition fulfillment: its lines at their fulfilled quantities, with its tracking. */
+function ship(deps: SeedDeps, order: DemoOrder, snap: Snapshot, f: SharedFulfillment): Work {
+  return {
+    what: `ship ${f.trackingNumber}`,
+    run: async () => {
+      const fulfillmentOrders = await deps.client.fulfillmentOrders(snap.orderId);
+      const byOrder = new Map<string, { id: string; quantity: number }[]>();
+      for (const l of order.lineItems) {
+        const quantity = l.fulfilledQuantity ?? 0;
+        if (quantity === 0) continue;
+        const lineItemId = lineOf(order, snap, l.title).id;
+        const fo = fulfillmentOrders.find((x) =>
+          x.lineItems.some((li) => li.lineItemId === lineItemId && li.remainingQuantity >= quantity),
+        );
+        if (!fo) throw new Error(`${order.key}: no fulfillment order has ${quantity} of ${l.title} left to ship`);
+        const foLine = fo.lineItems.find((li) => li.lineItemId === lineItemId)!;
+        byOrder.set(fo.id, [...(byOrder.get(fo.id) ?? []), { id: foLine.id, quantity }]);
+      }
+      if (byOrder.size === 0) throw new Error(`${order.key}: fulfillment ${f.trackingNumber} ships no line`);
+      await deps.client.fulfillmentCreate({
+        lineItemsByFulfillmentOrder: [...byOrder].map(([fulfillmentOrderId, fulfillmentOrderLineItems]) => ({
+          fulfillmentOrderId,
+          fulfillmentOrderLineItems,
+        })),
+        trackingInfo: { company: f.carrier, number: f.trackingNumber, url: f.trackingUrl },
+      });
+    },
+  };
 }
