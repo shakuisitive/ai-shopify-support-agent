@@ -5,7 +5,7 @@ import { wrapLanguageModel, type LanguageModelMiddleware } from "ai";
 
 /** A provider model the cache can wrap. */
 export type CacheableModel = Parameters<typeof wrapLanguageModel>[0]["model"];
-type Model = CacheableModel;
+
 type WrapGenerate = NonNullable<LanguageModelMiddleware["wrapGenerate"]>;
 type CallOptions = Parameters<WrapGenerate>[0]["params"];
 type GenerateResult = Awaited<ReturnType<WrapGenerate>>;
@@ -51,7 +51,7 @@ export function cachedModel({
   mode,
   onCall,
 }: {
-  model: Model;
+  model: CacheableModel;
   dir: string;
   mode: CacheMode;
   /** Told about every answered call; a replay miss throws instead. */

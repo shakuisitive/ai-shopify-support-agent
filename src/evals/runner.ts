@@ -13,6 +13,12 @@ import { CacheMissError, cachedModel, type CacheableModel, type CacheMode } from
 /** The committed folder of recorded model answers, relative to the repo root. */
 export const EVAL_CACHE_DIR = "evals/cache";
 
+/**
+ * The provider name OpenAI Responses models report, which is part of every cache key. A replay-only
+ * model must use it so its keys match answers a live run recorded.
+ */
+export const AGENT_PROVIDER = "openai.responses";
+
 export interface EvalRunInput {
   cases: readonly EvalCase[];
   models: { agent: CacheableModel };
@@ -55,19 +61,20 @@ export async function runEvals(input: EvalRunInput): Promise<EvalReport> {
 
 async function runCase(c: EvalCase, input: EvalRunInput): Promise<EvalCaseReport> {
   const { store, ticket, now, timeZone } = buildEvalFixture(c);
-  const report: EvalCaseReport = { caseId: c.id, run: { kind: "failed", error: "not run" }, cacheKeys: [], cacheHits: 0, modelCalls: 0 };
+  const calls = { cacheKeys: [] as string[], cacheHits: 0, modelCalls: 0 };
   const model = cachedModel({
     model: input.models.agent,
     dir: input.cacheDir,
     mode: input.cacheMode,
     onCall: ({ key, answeredBy }) => {
-      report.cacheKeys.push(key);
-      if (answeredBy === "cache") report.cacheHits += 1;
-      else report.modelCalls += 1;
+      calls.cacheKeys.push(key);
+      if (answeredBy === "cache") calls.cacheHits += 1;
+      else calls.modelCalls += 1;
     },
   });
   let actionCount = 0;
 
+  let run: EvalCaseRun;
   try {
     const result = await runAgent(ticket, {
       store,
@@ -77,23 +84,26 @@ async function runCase(c: EvalCase, input: EvalRunInput): Promise<EvalCaseReport
       newActionId: () => `action-${(actionCount += 1)}`,
       draftOnEscalate: false,
     });
-    report.run = { kind: "completed", result };
+    run = { kind: "completed", result };
   } catch (error) {
     const miss = findCacheMiss(error);
-    if (miss) {
-      report.cacheKeys.push(miss.key);
-      report.run = { kind: "cache_miss", key: miss.key };
-    } else {
-      report.run = { kind: "failed", error: error instanceof Error ? error.message : String(error) };
-    }
+    if (miss) calls.cacheKeys.push(miss.key);
+    run = miss ? { kind: "cache_miss", key: miss.key } : { kind: "failed", error: error instanceof Error ? error.message : String(error) };
   }
-  return report;
+  return { caseId: c.id, run, ...calls };
 }
 
-/** The cache miss behind an error, looking through any errors the SDK wrapped it in. */
+/** How many wrappers deep to look; the SDK wraps an error once or twice at most. */
+const MAX_WRAP_DEPTH = 5;
+
+/**
+ * The cache miss behind an error. The SDK can wrap what a model throws: in `cause`, in a retry
+ * error's `lastError` and `errors`. Classify and Draft rethrow anything that isn't a bad output, so a
+ * miss always reaches here rather than becoming a failed Run.
+ */
 function findCacheMiss(error: unknown, depth = 0): CacheMissError | undefined {
   if (error instanceof CacheMissError) return error;
-  if (depth > 5 || typeof error !== "object" || error === null) return undefined;
+  if (depth > MAX_WRAP_DEPTH || typeof error !== "object" || error === null) return undefined;
   const { cause, lastError, errors } = error as { cause?: unknown; lastError?: unknown; errors?: unknown };
   for (const inner of [cause, lastError, ...(Array.isArray(errors) ? errors : [])]) {
     const miss = findCacheMiss(inner, depth + 1);

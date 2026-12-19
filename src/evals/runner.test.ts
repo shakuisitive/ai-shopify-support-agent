@@ -1,13 +1,14 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createOpenAI } from "@ai-sdk/openai";
 import { MockLanguageModelV4 } from "ai/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { evalCases } from "./cases";
 import type { EvalCase } from "./eval-case";
-import { parseEvalArgs, replayOnlyModel, runEvals, selectCases, type EvalCaseReport } from "./runner";
+import { AGENT_PROVIDER, parseEvalArgs, replayOnlyModel, runEvals, selectCases, type EvalCaseReport } from "./runner";
 
-const PROVIDER = "openai.responses";
+const PROVIDER = AGENT_PROVIDER;
 const MODEL_ID = "gpt-6-luna";
 
 const USAGE = {
@@ -74,7 +75,7 @@ describe("runEvals", () => {
     expect(completed(second.cases[0]!)).toEqual(completed(first.cases[0]!));
   });
 
-  it("runs a case as its own Ticket, with Action ids from a counter", async () => {
+  it("runs an eval case as a Ticket with the eval case id, and Action ids from a counter", async () => {
     const report = await runEvals({ cases: [BOB_REFUND], models: { agent: labeledModel(BOB_REFUND) }, cacheMode: "live", cacheDir: dir });
     const result = completed(report.cases[0]!);
 
@@ -161,5 +162,13 @@ describe("parseEvalArgs", () => {
   it("refuses an unknown flag or a --case with no id", () => {
     expect(() => parseEvalArgs(["--cases", "x"])).toThrow(/--cases/);
     expect(() => parseEvalArgs(["--case"])).toThrow(/--case/);
+  });
+});
+
+describe("replayOnlyModel", () => {
+  it("records under the same provider name the OpenAI provider reports, so replay keys match live ones", () => {
+    const live = createOpenAI({ apiKey: "unused" })(MODEL_ID);
+
+    expect(live.provider).toBe(AGENT_PROVIDER);
   });
 });

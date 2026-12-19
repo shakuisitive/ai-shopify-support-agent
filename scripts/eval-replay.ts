@@ -1,20 +1,26 @@
-// Runs eval cases from the committed model cache only: no provider, no API key, no network. Any case
-// without a recorded answer fails the run.
+// Runs eval cases from the committed model cache only: no provider, no API key, no .env, no network.
+// Any case without a recorded answer fails the run. MODEL_ID, if set in the shell, picks which
+// model's recorded answers to use.
 //   npm run eval:replay [-- --case <id>]
-import { loadEvalEnv } from "../src/config/eval-env";
+import { DEFAULT_MODEL_ID } from "../src/config/eval-env";
 import { evalCases } from "../src/evals/cases";
-import { EVAL_CACHE_DIR, parseEvalArgs, replayOnlyModel, runEvals, selectCases, type EvalCaseReport } from "../src/evals/runner";
-
-/** The provider name the OpenAI Responses models record their answers under. */
-const OPENAI_RESPONSES = "openai.responses";
+import {
+  AGENT_PROVIDER,
+  EVAL_CACHE_DIR,
+  parseEvalArgs,
+  replayOnlyModel,
+  runEvals,
+  selectCases,
+  type EvalCaseReport,
+} from "../src/evals/runner";
 
 const args = parseEvalArgs(process.argv.slice(2));
 if (args.fresh) throw new Error("--fresh calls the model, so it cannot be used in a replay run");
 
-const { MODEL_ID } = loadEvalEnv();
+const modelId = process.env.MODEL_ID || DEFAULT_MODEL_ID;
 const report = await runEvals({
   cases: selectCases(evalCases, args.caseId),
-  models: { agent: replayOnlyModel({ provider: OPENAI_RESPONSES, modelId: MODEL_ID }) },
+  models: { agent: replayOnlyModel({ provider: AGENT_PROVIDER, modelId }) },
   cacheMode: "replay",
   cacheDir: EVAL_CACHE_DIR,
 });
