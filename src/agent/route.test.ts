@@ -749,6 +749,7 @@ describe("route: refund_request line matching", () => {
   const many = () => deliveredOrder(3, { lineItems: [TOTE, MUG] });
   const LINE_1 = "gid://shopify/LineItem/1";
   const LINE_2 = "gid://shopify/LineItem/2";
+  const mugAndLid = () => deliveredOrder(3, { lineItems: [{ ...MUG, id: LINE_1, title: "Ceramic Mug Lid" }, MUG] });
 
   it.each([
     { name: "no item on one line", snap: one(), items: [], lines: "whole_order" },
@@ -786,6 +787,8 @@ describe("route: refund_request line matching", () => {
       items: [{ title: plural, quantity: 1 }],
       lines: [{ lineItemId: LINE_2, quantity: 1 }],
     })),
+    { name: "the exact title when another title contains it", snap: mugAndLid(), items: [{ title: "Ceramic Mug", quantity: 1 }], lines: [{ lineItemId: LINE_2, quantity: 1 }] },
+    { name: "a plural with filler words that is the exact title", snap: mugAndLid(), items: [{ title: "the two ceramic mugs", quantity: 2 }], lines: [{ lineItemId: LINE_2, quantity: 2 }] },
   ])("plans the refund for the matched lines: $name", ({ snap, items, lines }) => {
     expect(refundRoute(snap, { mentionedItems: items })).toMatchObject({
       route: "approval",
@@ -803,6 +806,7 @@ describe("route: refund_request line matching", () => {
       snap: deliveredOrder(3, { lineItems: [{ ...MUG, id: LINE_1, title: "Travel Mug" }, MUG] }),
       items: [{ title: "the mugs", quantity: 1 }],
     },
+    { name: "a word in two titles where neither title is the mention", snap: mugAndLid(), items: [{ title: "Mug", quantity: 1 }] },
     { name: "only filler words on several lines", snap: many(), items: [{ title: "the two of them", quantity: null }] },
     { name: "a plural mention with a quantity above what was bought", snap: many(), items: [{ title: "the mugs", quantity: 4 }] },
     { name: "one matched and one unmatched item", snap: many(), items: [{ title: "Canvas Tote", quantity: 1 }, { title: "Wool Hat", quantity: null }] },

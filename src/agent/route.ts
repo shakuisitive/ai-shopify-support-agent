@@ -270,21 +270,40 @@ function mentionMatchesTitle(mention: string, title: string): boolean {
   return words.length > 0 && words.every((w) => titleWords.some((t) => sameWord(w, t)));
 }
 
+/** The mention is the line's title once both are normalised: the same words in the same order. */
+function mentionIsTitle(mention: string, title: string): boolean {
+  const words = itemWords(mention);
+  const titleWords = itemWords(title);
+  return words.length > 0 && words.length === titleWords.length && words.every((w, i) => sameWord(w, titleWords[i] ?? new Set()));
+}
+
 type LineItem = Snapshot["lineItems"][number];
+
+/**
+ * The lines a mention could name: on several lines, those whose titles hold all its words, narrowed
+ * to the line whose title is the mention when more than one does, so "Ceramic Mug" is not lost
+ * beside a "Ceramic Mug Lid".
+ */
+function linesForMention(lineItems: readonly LineItem[], mention: string): readonly LineItem[] {
+  if (lineItems.length === 1) return lineItems;
+  const matching = lineItems.filter((l) => mentionMatchesTitle(mention, l.title));
+  return matching.length > 1 ? matching.filter((l) => mentionIsTitle(mention, l.title)) : matching;
+}
 
 /** Which lines a refund covers: the whole order, named lines with quantities, or no match. */
 type LineMatch = { kind: "matched"; lines: RefundLines } | { kind: "unmatched" };
 
 /**
  * A one-line order maps any mentioned item to that line; on several lines a mention matches a line
- * when all its words are in the line's title, and must match exactly one line. Nothing mentioned
- * means the whole order. A quantity above what was bought on a line is no match.
+ * when all its words are in the line's title, and must name exactly one line, a title that is the
+ * mention winning over titles that only contain it. Nothing mentioned means the whole order. A
+ * quantity above what was bought on a line is no match.
  */
 function matchRefundLines(lineItems: readonly LineItem[], mentioned: Extracted["lineItems"]): LineMatch {
   if (mentioned.length === 0) return { kind: "matched", lines: "whole_order" };
   const wanted = new Map<string, { line: LineItem; quantity: number }>();
   for (const item of mentioned) {
-    const candidates = lineItems.length === 1 ? lineItems : lineItems.filter((l) => mentionMatchesTitle(item.title, l.title));
+    const candidates = linesForMention(lineItems, item.title);
     if (candidates.length !== 1) return { kind: "unmatched" };
     const [line] = candidates;
     if (line === undefined) return { kind: "unmatched" };
