@@ -20,8 +20,8 @@ const reply = (text: string) => ({
   warnings: [],
 });
 
-const mockModel = (text = "Your order shipped.") =>
-  new MockLanguageModelV4({ provider: "openai.responses", modelId: "test-model", doGenerate: async () => reply(text) });
+const mockModel = (text = "Your order shipped.", modelId = "test-model") =>
+  new MockLanguageModelV4({ provider: "openai.responses", modelId, doGenerate: async () => reply(text) });
 
 const lookupOrder = (schema: z.ZodType = z.object({ orderNumber: z.string() })) =>
   tool({ description: "Look up an order", inputSchema: schema, execute: async () => ({ status: "shipped" }) });
@@ -37,21 +37,11 @@ afterEach(() => {
 const entries = () => readdirSync(dir).sort();
 
 describe("cachedModel", () => {
-  it("gives the same call the same key, so two identical calls leave one entry", async () => {
-    const model = cachedModel({ model: mockModel(), dir, mode: "fresh" });
-    const call = () =>
-      generateText({ model, system: "Be brief.", prompt: "Where is #5001?", temperature: 0, tools: { lookupOrder: lookupOrder() } });
-
-    await call();
-    await call();
-
-    expect(entries()).toHaveLength(1);
-    expect(entries()[0]).toMatch(/^[0-9a-f]{64}\.json$/);
-  });
-
   type CallOverrides = {
     prompt?: string;
     temperature?: number;
+    providerOptions?: Parameters<typeof generateText>[0]["providerOptions"];
+    headers?: Record<string, string>;
     tools?: Parameters<typeof generateText>[0]["tools"];
     output?: z.ZodType;
     modelId?: string;
@@ -59,24 +49,38 @@ describe("cachedModel", () => {
 
   /** Runs the base call once in `fresh` mode with the change applied. */
   async function callWith(over: CallOverrides = {}) {
-    const inner = new MockLanguageModelV4({
-      provider: "openai.responses",
-      modelId: over.modelId ?? "test-model",
-      doGenerate: async () => reply(over.output ? JSON.stringify({ status: "shipped" }) : "Your order shipped."),
-    });
+    const text = over.output ? JSON.stringify({ status: "shipped" }) : "Your order shipped.";
     await generateText({
-      model: cachedModel({ model: inner, dir, mode: "fresh" }),
+      model: cachedModel({ model: mockModel(text, over.modelId), dir, mode: "fresh" }),
       system: "Be brief.",
       prompt: over.prompt ?? "Where is #5001?",
       temperature: over.temperature ?? 0,
       tools: over.tools ?? { lookupOrder: lookupOrder() },
+      ...(over.providerOptions ? { providerOptions: over.providerOptions } : {}),
+      ...(over.headers ? { headers: over.headers } : {}),
       ...(over.output ? { output: Output.object({ schema: over.output }) } : {}),
     });
   }
 
+  it("gives the same call the same key, so two identical calls leave one entry", async () => {
+    await callWith();
+    await callWith();
+
+    expect(entries()).toHaveLength(1);
+    expect(entries()[0]).toMatch(/^[0-9a-f]{64}\.json$/);
+  });
+
+  it("keeps the key when only request headers change, so an SDK upgrade's user agent can't void the cache", async () => {
+    await callWith();
+    await callWith({ headers: { "x-request-id": "abc-123", "user-agent": "ai/99.0.0" } });
+
+    expect(entries()).toHaveLength(1);
+  });
+
   it.each<[string, CallOverrides]>([
     ["the prompt", { prompt: "Where is #5002?" }],
     ["a model setting", { temperature: 0.7 }],
+    ["a provider option", { providerOptions: { openai: { reasoningEffort: "high" } } }],
     ["the model id", { modelId: "other-model" }],
     ["a tool's description", { tools: { lookupOrder: tool({ description: "Find an order", inputSchema: z.object({ orderNumber: z.string() }) }) } }],
     ["a tool's schema", { tools: { lookupOrder: lookupOrder(z.object({ orderNumber: z.string(), email: z.string() })) } }],

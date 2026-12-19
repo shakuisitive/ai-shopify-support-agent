@@ -53,14 +53,7 @@ export function cachedModel({ model, dir, mode }: { model: Model; dir: string; m
         }
 
         const result = await doGenerate();
-        const entry: CacheEntry = {
-          provider: inner.provider,
-          modelId: inner.modelId,
-          content: result.content,
-          ...(result.structuredOutputText === undefined ? {} : { structuredOutputText: result.structuredOutputText }),
-          finishReason: result.finishReason,
-          usage: result.usage,
-        };
+        const entry: CacheEntry = { provider: inner.provider, modelId: inner.modelId, ...answerOf(result) };
         mkdirSync(dir, { recursive: true });
         writeFileSync(file, `${JSON.stringify(entry, null, 2)}\n`);
         return result;
@@ -74,8 +67,9 @@ export function cachedModel({ model, dir, mode }: { model: Model; dir: string; m
 
 /** SHA-256 of a canonical JSON of the provider, the model id and the call options. */
 function cacheKey(provider: string, modelId: string, params: CallOptions): string {
-  // The abort signal is a live handle, not part of what is asked.
-  const { abortSignal: _abortSignal, ...options } = params;
+  // The abort signal is a live handle and headers are transport, not part of what is asked. The SDK
+  // puts its own version in the user agent, so keying on headers would void the cache on upgrade.
+  const { abortSignal: _abortSignal, headers: _headers, ...options } = params;
   const canonical = canonicalJson({ provider, modelId, options });
   return createHash("sha256").update(canonical).digest("hex");
 }
@@ -113,12 +107,16 @@ function readEntry(file: string): CacheEntry | undefined {
   return JSON.parse(text) as CacheEntry;
 }
 
-function fromEntry(entry: CacheEntry): GenerateResult {
+/** The recorded part of a result: what the SDK needs to rebuild it, and nothing transport-level. */
+function answerOf(from: Omit<CacheEntry, "provider" | "modelId">): Omit<CacheEntry, "provider" | "modelId"> {
   return {
-    content: entry.content,
-    ...(entry.structuredOutputText === undefined ? {} : { structuredOutputText: entry.structuredOutputText }),
-    finishReason: entry.finishReason,
-    usage: entry.usage,
-    warnings: [],
+    content: from.content,
+    ...(from.structuredOutputText === undefined ? {} : { structuredOutputText: from.structuredOutputText }),
+    finishReason: from.finishReason,
+    usage: from.usage,
   };
+}
+
+function fromEntry(entry: CacheEntry): GenerateResult {
+  return { ...answerOf(entry), warnings: [] };
 }
