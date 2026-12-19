@@ -3,7 +3,9 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { wrapLanguageModel, type LanguageModelMiddleware } from "ai";
 
-type Model = Parameters<typeof wrapLanguageModel>[0]["model"];
+/** A provider model the cache can wrap. */
+export type CacheableModel = Parameters<typeof wrapLanguageModel>[0]["model"];
+type Model = CacheableModel;
 type WrapGenerate = NonNullable<LanguageModelMiddleware["wrapGenerate"]>;
 type CallOptions = Parameters<WrapGenerate>[0]["params"];
 type GenerateResult = Awaited<ReturnType<WrapGenerate>>;
@@ -24,6 +26,12 @@ export interface CacheEntry {
   usage: GenerateResult["usage"];
 }
 
+/** One generate call through the cache: its key, and whether the cache or the model answered it. */
+export interface CacheCall {
+  key: string;
+  answeredBy: "cache" | "model";
+}
+
 export class CacheMissError extends Error {
   constructor(readonly key: string) {
     super(`No recorded model response for cache key ${key}; run live to record it`);
@@ -37,7 +45,18 @@ export class CacheMissError extends Error {
  * schemas, output schema, settings), plus the provider and model id, so any change to them misses
  * instead of replaying a stale answer. Streaming isn't cached, so it is refused.
  */
-export function cachedModel({ model, dir, mode }: { model: Model; dir: string; mode: CacheMode }) {
+export function cachedModel({
+  model,
+  dir,
+  mode,
+  onCall,
+}: {
+  model: Model;
+  dir: string;
+  mode: CacheMode;
+  /** Told about every answered call; a replay miss throws instead. */
+  onCall?: (call: CacheCall) => void;
+}) {
   return wrapLanguageModel({
     model,
     middleware: {
@@ -48,7 +67,10 @@ export function cachedModel({ model, dir, mode }: { model: Model; dir: string; m
 
         if (mode !== "fresh") {
           const entry = readEntry(file);
-          if (entry) return fromEntry(entry);
+          if (entry) {
+            onCall?.({ key, answeredBy: "cache" });
+            return fromEntry(entry);
+          }
           if (mode === "replay") throw new CacheMissError(key);
         }
 
@@ -56,6 +78,7 @@ export function cachedModel({ model, dir, mode }: { model: Model; dir: string; m
         const entry: CacheEntry = { provider: inner.provider, modelId: inner.modelId, ...answerOf(result) };
         mkdirSync(dir, { recursive: true });
         writeFileSync(file, `${JSON.stringify(entry, null, 2)}\n`);
+        onCall?.({ key, answeredBy: "model" });
         return result;
       },
       wrapStream: async () => {

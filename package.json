@@ -18,7 +18,8 @@
     "labels:lint": "vitest run src/evals/labels-lint.test.ts",
     "db:migrate": "drizzle-kit migrate",
     "db:generate": "drizzle-kit generate",
-    "eval:settings": "tsx --env-file-if-exists=.env scripts/eval-settings.ts"
+    "eval:settings": "tsx --env-file-if-exists=.env scripts/eval-settings.ts",
+    "eval:replay": "tsx --env-file-if-exists=.env scripts/eval-replay.ts"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.134",
