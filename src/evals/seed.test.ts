@@ -597,6 +597,16 @@ describe("seed: order state", () => {
     expect(store.orderByKey("frank-cancelled").cancelledAt).not.toBeNull();
   });
 
+  it("makes no writes on a second seed days later, dating existing orders' events from their own seed day", async () => {
+    const store = devStore();
+    await seed(store.deps);
+    await store.deps.sleep(3 * 24 * 60 * 60_000 + 7 * 60 * 60_000);
+    const before = store.calls.length;
+    await seed(store.deps);
+    const writes = store.calls.slice(before).filter((c) => c.op === "orderCreate" || LATER_WRITES.includes(c.op));
+    expect(writes).toEqual([]);
+  });
+
   it("does not ship an order again when its unclear fulfillment went through, and re-reads it before going on", async () => {
     const store = devStore({ writeFaults: { fulfillmentCreate: { 1: "unclear" } } });
     await seed(store.deps);

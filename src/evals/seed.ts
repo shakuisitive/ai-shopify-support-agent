@@ -98,7 +98,7 @@ export async function seed(deps: SeedDeps): Promise<SeedResult> {
       result.customNames = refs.some((r) => r.id === ref.id);
       if (!result.customNames) deps.log(`a lookup of ${order.name} did not find ${order.key}; Shopify names the rest`);
     }
-    if (await convergeState(deps, order, ref.id, seedTime)) result.updated.push(order.key);
+    if (await convergeState(deps, order, ref.id)) result.updated.push(order.key);
   }
   return result;
 }
@@ -220,13 +220,17 @@ const UNCLEAR_WAIT_MS = 5_000;
  * repeated blind: the next round starts with a re-read. A piece still missing right after its call
  * went through stops the seed rather than being sent twice. Returns whether anything was written.
  */
-async function convergeState(deps: SeedDeps, order: DemoOrder, orderId: string, seedTime: Date): Promise<boolean> {
-  const at = (offset: DayOffset) => instantDaysAgo(seedTime, deps.timeZone, offset);
+async function convergeState(deps: SeedDeps, order: DemoOrder, orderId: string): Promise<boolean> {
+  if ((order.fulfillments ?? []).length > 1) {
+    // The definition says which lines are fulfilled, not which fulfillment carries them.
+    throw new Error(`${order.key}: the seed ships one fulfillment per order, not ${order.fulfillments!.length}`);
+  }
   let wrote = false;
   let failures = 0;
   let justDone: string | undefined;
   for (;;) {
-    const work = nextWork(deps, order, await deps.store.buildSnapshot(orderId), at);
+    const snap = await deps.store.buildSnapshot(orderId);
+    const work = nextWork(deps, order, snap, datesFrom(deps, order, snap));
     if (!work) return wrote;
     if (work.what === justDone) throw new Error(`${order.key}: ${work.what} went through, but the order does not show it`);
     try {
@@ -250,6 +254,21 @@ async function convergeState(deps: SeedDeps, order: DemoOrder, orderId: string, 
       justDone = undefined;
     }
   }
+}
+
+/**
+ * Resolves the order's day offsets against the day it was seeded on, worked out from its own
+ * `processedAt`, so an order seeded on an earlier day keeps the event times it was given then.
+ */
+function datesFrom(deps: SeedDeps, order: DemoOrder, snap: Snapshot): (offset: DayOffset) => string {
+  const seedDay = Temporal.Instant.from(snap.processedAt)
+    .toZonedDateTimeISO(deps.timeZone)
+    .add({ days: order.processedDaysAgo });
+  const anchor = new Date(seedDay.epochMilliseconds);
+  return (offset) => {
+    if (offset.time === undefined) throw new Error(`${order.key}: a date without a fixed local time`);
+    return instantDaysAgo(anchor, deps.timeZone, offset);
+  };
 }
 
 /** The first piece of the order's defined state the snapshot does not show yet, if any. */
@@ -328,14 +347,16 @@ function cancel(deps: SeedDeps, order: DemoOrder, snap: Snapshot): Work {
  */
 function refund(deps: SeedDeps, order: DemoOrder, snap: Snapshot, lines: { lineItemId: string; quantity: number }[]): Work {
   const defined = order.refunds ?? [];
-  if (defined.length !== 1) throw new Error(`${order.key}: refunded lines need exactly one defined refund, not ${defined.length}`);
-  const [wanted] = defined;
+  const wanted = defined[0];
+  if (!wanted || defined.length > 1) {
+    throw new Error(`${order.key}: refunded lines need exactly one defined refund, not ${defined.length}`);
+  }
   return {
-    what: `refund ${wanted!.amount.amount}`,
+    what: `refund ${wanted.amount.amount}`,
     run: async () => {
       const preview = await deps.store.previewRefund(snap.orderId, lines);
-      if (preview.amount.amount !== wanted!.amount.amount) {
-        throw new Error(`${order.key}: Shopify suggests refunding ${preview.amount.amount}, not ${wanted!.amount.amount}`);
+      if (preview.amount.amount !== wanted.amount.amount) {
+        throw new Error(`${order.key}: Shopify suggests refunding ${preview.amount.amount}, not ${wanted.amount.amount}`);
       }
       const payload = buildRefundOrder({
         actionId: refundKey(order.key, snap.orderId),
@@ -346,7 +367,7 @@ function refund(deps: SeedDeps, order: DemoOrder, snap: Snapshot, lines: { lineI
       const { input } = payload.variables;
       await deps.writes.createRefund({
         ...payload,
-        variables: { ...payload.variables, input: { ...input, note: wanted!.note ?? input.note } },
+        variables: { ...payload.variables, input: { ...input, note: wanted.note ?? input.note } },
       });
     },
   };
@@ -365,7 +386,7 @@ function ship(deps: SeedDeps, order: DemoOrder, snap: Snapshot, f: SharedFulfill
     what: `ship ${f.trackingNumber}`,
     run: async () => {
       const fulfillmentOrders = await deps.client.fulfillmentOrders(snap.orderId);
-      const byOrder = new Map<string, { id: string; quantity: number }[]>();
+      const byFulfillmentOrder = new Map<string, { id: string; quantity: number }[]>();
       for (const l of order.lineItems) {
         const quantity = l.fulfilledQuantity ?? 0;
         if (quantity === 0) continue;
@@ -375,11 +396,11 @@ function ship(deps: SeedDeps, order: DemoOrder, snap: Snapshot, f: SharedFulfill
         );
         if (!fo) throw new Error(`${order.key}: no fulfillment order has ${quantity} of ${l.title} left to ship`);
         const foLine = fo.lineItems.find((li) => li.lineItemId === lineItemId)!;
-        byOrder.set(fo.id, [...(byOrder.get(fo.id) ?? []), { id: foLine.id, quantity }]);
+        byFulfillmentOrder.set(fo.id, [...(byFulfillmentOrder.get(fo.id) ?? []), { id: foLine.id, quantity }]);
       }
-      if (byOrder.size === 0) throw new Error(`${order.key}: fulfillment ${f.trackingNumber} ships no line`);
+      if (byFulfillmentOrder.size === 0) throw new Error(`${order.key}: fulfillment ${f.trackingNumber} ships no line`);
       await deps.client.fulfillmentCreate({
-        lineItemsByFulfillmentOrder: [...byOrder].map(([fulfillmentOrderId, fulfillmentOrderLineItems]) => ({
+        lineItemsByFulfillmentOrder: [...byFulfillmentOrder].map(([fulfillmentOrderId, fulfillmentOrderLineItems]) => ({
           fulfillmentOrderId,
           fulfillmentOrderLineItems,
         })),
