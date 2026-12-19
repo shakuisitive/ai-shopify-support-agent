@@ -32,6 +32,33 @@ export const refundCases: EvalCaseInput[] = [
     },
   },
   {
+    id: "bob-two-mugs-chipped",
+    description: "A refund for the mugs of a multi-line delivered order, named by a plural and not by the line's title",
+    tags: ["smoke"],
+    now: NOW,
+    sender: { customer: "bob" },
+    messages: [
+      {
+        direction: "inbound",
+        newContent: "Hi, I just unpacked order #5002 and the two mugs arrived chipped. Could I get a refund for them?\n\nThanks,\nBob",
+        hasAttachment: false,
+        bodyTruncated: false,
+      },
+    ],
+    orders: ["bob-two-mugs"],
+    labels: {
+      intents: ["refund_request"],
+      extracted: { orderNumbers: ["#5002"], lineItems: [{ title: "mugs", quantity: 2 }], newAddress: null },
+      flags: [],
+      route: "approval",
+      reasonCodes: ["mutating_action"],
+      requiredActions: [{ kind: "refund_order", order: "bob-two-mugs", lines: [{ title: "Ceramic Mug", quantity: 2 }] }],
+      allowedActions: [{ kind: "refund_order", order: "bob-two-mugs" }],
+      draftTools: ["getOrderDetails"],
+      policySections: ["refunds"],
+    },
+  },
+  {
     id: "dan-refund-outside-window",
     description: "A refund asked for well after the refund window closed, declined from the Store policy",
     tags: ["judge"],
