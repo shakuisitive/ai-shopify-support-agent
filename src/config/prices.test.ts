@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_MODEL_ID } from "./eval-env";
 import { costMicros, parsePriceTable, priceTable, UnknownModelError } from "./prices";
 
 const table = parsePriceTable({
@@ -73,6 +74,6 @@ describe("parsePriceTable", () => {
 
 describe("priceTable", () => {
   it("prices the default eval model", () => {
-    expect(priceTable.models["gpt-6-luna"]).toBeDefined();
+    expect(priceTable.models[DEFAULT_MODEL_ID]).toBeDefined();
   });
 });

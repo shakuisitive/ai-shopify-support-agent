@@ -56,6 +56,6 @@ describe("requireOpenAiKey", () => {
     const run = () => requireOpenAiKey(loadEvalEnv({}));
     expect(run).toThrow(MissingOpenAiKeyError);
     expect(run).toThrow(/OPENAI_API_KEY/);
-    expect(run).toThrow(/eval:replay/);
+    expect(run).toThrow(/replay mode/);
   });
 });

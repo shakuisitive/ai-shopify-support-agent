@@ -28,7 +28,7 @@ export function loadEvalEnv(source: Record<string, string | undefined> = process
 
 export class MissingOpenAiKeyError extends Error {
   constructor() {
-    super("OPENAI_API_KEY is not set. A live eval run calls the model; set it in .env, or run npm run eval:replay to use cached responses only.");
+    super("OPENAI_API_KEY is not set. A live eval run calls the model; set it in .env, or run in replay mode, which uses cached responses only.");
     this.name = "MissingOpenAiKeyError";
   }
 }
