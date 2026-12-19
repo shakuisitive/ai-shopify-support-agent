@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
+    "labels:lint": "vitest run src/evals/labels-lint.test.ts",
     "db:migrate": "drizzle-kit migrate",
     "db:generate": "drizzle-kit generate",
     "eval:settings": "tsx --env-file-if-exists=.env scripts/eval-settings.ts"

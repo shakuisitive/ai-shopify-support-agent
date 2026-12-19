@@ -11,7 +11,7 @@ import { policyConfig } from "../store/policy/config";
 import { demoStoreDefinition } from "./demo-store-data";
 
 /** A lower-case slug: a demo customer's email tag or an order key. Safe inside an email address and a Shopify tag. */
-const slug = z.string().regex(/^[a-z0-9-]+$/);
+export const slug = z.string().regex(/^[a-z0-9-]+$/);
 
 /** Wall-clock time of day, `HH:mm` or `HH:mm:ss`. */
 const timeOfDay = z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/);
@@ -20,7 +20,7 @@ const timeOfDay = z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/);
  * A moment as whole calendar days before the fake store's fixed `now`, counted in the store timezone.
  * The time of day is that of `now` unless `time` (`HH:mm` or `HH:mm:ss`, store timezone) is given.
  */
-const dayOffset = z.strictObject({
+export const dayOffset = z.strictObject({
   daysAgo: z.number().int().nonnegative(),
   time: timeOfDay.optional(),
 });

@@ -1,0 +1,8 @@
+import { evalCaseSetSchema, type EvalCase } from "../eval-case";
+import { cancelAndAddressCases } from "./cancel-and-address";
+import { orderStatusCases } from "./order-status";
+import { policyCases } from "./policy";
+import { refundCases } from "./refunds";
+
+/** Every eval case, checked at load. */
+export const evalCases: EvalCase[] = evalCaseSetSchema.parse([...orderStatusCases, ...refundCases, ...cancelAndAddressCases, ...policyCases]);
