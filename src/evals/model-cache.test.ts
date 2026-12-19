@@ -1,0 +1,152 @@
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { generateText, Output, tool } from "ai";
+import { MockLanguageModelV4 } from "ai/test";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+import { CacheMissError, cachedModel } from "./model-cache";
+
+const USAGE = {
+  inputTokens: { total: 120, noCache: 100, cacheRead: 20, cacheWrite: undefined },
+  outputTokens: { total: 30, text: 30, reasoning: 0 },
+  raw: { input_tokens: 120, output_tokens: 30, cached_tokens: 20 },
+};
+
+const reply = (text: string) => ({
+  content: [{ type: "text" as const, text }],
+  finishReason: { unified: "stop" as const, raw: "stop" },
+  usage: USAGE,
+  warnings: [],
+});
+
+const mockModel = (text = "Your order shipped.") =>
+  new MockLanguageModelV4({ provider: "openai.responses", modelId: "test-model", doGenerate: async () => reply(text) });
+
+const lookupOrder = (schema: z.ZodType = z.object({ orderNumber: z.string() })) =>
+  tool({ description: "Look up an order", inputSchema: schema, execute: async () => ({ status: "shipped" }) });
+
+let dir: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "model-cache-"));
+});
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const entries = () => readdirSync(dir).sort();
+
+describe("cachedModel", () => {
+  it("gives the same call the same key, so two identical calls leave one entry", async () => {
+    const model = cachedModel({ model: mockModel(), dir, mode: "fresh" });
+    const call = () =>
+      generateText({ model, system: "Be brief.", prompt: "Where is #5001?", temperature: 0, tools: { lookupOrder: lookupOrder() } });
+
+    await call();
+    await call();
+
+    expect(entries()).toHaveLength(1);
+    expect(entries()[0]).toMatch(/^[0-9a-f]{64}\.json$/);
+  });
+
+  type CallOverrides = {
+    prompt?: string;
+    temperature?: number;
+    tools?: Parameters<typeof generateText>[0]["tools"];
+    output?: z.ZodType;
+    modelId?: string;
+  };
+
+  /** Runs the base call once in `fresh` mode with the change applied. */
+  async function callWith(over: CallOverrides = {}) {
+    const inner = new MockLanguageModelV4({
+      provider: "openai.responses",
+      modelId: over.modelId ?? "test-model",
+      doGenerate: async () => reply(over.output ? JSON.stringify({ status: "shipped" }) : "Your order shipped."),
+    });
+    await generateText({
+      model: cachedModel({ model: inner, dir, mode: "fresh" }),
+      system: "Be brief.",
+      prompt: over.prompt ?? "Where is #5001?",
+      temperature: over.temperature ?? 0,
+      tools: over.tools ?? { lookupOrder: lookupOrder() },
+      ...(over.output ? { output: Output.object({ schema: over.output }) } : {}),
+    });
+  }
+
+  it.each<[string, CallOverrides]>([
+    ["the prompt", { prompt: "Where is #5002?" }],
+    ["a model setting", { temperature: 0.7 }],
+    ["the model id", { modelId: "other-model" }],
+    ["a tool's description", { tools: { lookupOrder: tool({ description: "Find an order", inputSchema: z.object({ orderNumber: z.string() }) }) } }],
+    ["a tool's schema", { tools: { lookupOrder: lookupOrder(z.object({ orderNumber: z.string(), email: z.string() })) } }],
+    ["the output schema", { output: z.object({ status: z.string() }) }],
+  ])("changes the key when %s changes", async (_what, over) => {
+    await callWith();
+    await callWith(over);
+
+    expect(entries()).toHaveLength(2);
+  });
+
+  const ask = (model: ReturnType<typeof cachedModel>) =>
+    generateText({ model, prompt: "Where is #5001?", tools: { lookupOrder: lookupOrder() } });
+
+  it("fails a replay with no recorded entry and never calls the model", async () => {
+    const inner = mockModel();
+
+    await expect(ask(cachedModel({ model: inner, dir, mode: "replay" }))).rejects.toThrow(CacheMissError);
+    expect(inner.doGenerateCalls).toHaveLength(0);
+  });
+
+  it("answers a second live call from the cache with zero model calls", async () => {
+    const first = await ask(cachedModel({ model: mockModel(), dir, mode: "live" }));
+    const inner = mockModel("A different answer.");
+
+    const second = await ask(cachedModel({ model: inner, dir, mode: "live" }));
+
+    expect(inner.doGenerateCalls).toHaveLength(0);
+    expect(second.text).toBe("Your order shipped.");
+    expect(second.usage).toEqual(first.usage);
+    expect(second.finishReason).toBe("stop");
+  });
+
+  it("replays a recorded entry offline", async () => {
+    await ask(cachedModel({ model: mockModel(), dir, mode: "live" }));
+    const inner = mockModel("A different answer.");
+
+    const replayed = await ask(cachedModel({ model: inner, dir, mode: "replay" }));
+
+    expect(inner.doGenerateCalls).toHaveLength(0);
+    expect(replayed.text).toBe("Your order shipped.");
+  });
+
+  it("calls the model again in fresh mode and records the new answer", async () => {
+    await ask(cachedModel({ model: mockModel(), dir, mode: "live" }));
+    const inner = mockModel("A newer answer.");
+
+    const fresh = await ask(cachedModel({ model: inner, dir, mode: "fresh" }));
+    const replayed = await ask(cachedModel({ model: mockModel("unused"), dir, mode: "replay" }));
+
+    expect(inner.doGenerateCalls).toHaveLength(1);
+    expect(fresh.text).toBe("A newer answer.");
+    expect(replayed.text).toBe("A newer answer.");
+  });
+
+  it("records the response content, finish reason and raw usage in the entry", async () => {
+    await ask(cachedModel({ model: mockModel(), dir, mode: "live" }));
+
+    const entry = JSON.parse(readFileSync(join(dir, entries()[0]!), "utf8"));
+
+    expect(entry).toEqual({
+      provider: "openai.responses",
+      modelId: "test-model",
+      content: [{ type: "text", text: "Your order shipped." }],
+      finishReason: { unified: "stop", raw: "stop" },
+      usage: {
+        inputTokens: { total: 120, noCache: 100, cacheRead: 20 },
+        outputTokens: { total: 30, text: 30, reasoning: 0 },
+        raw: { input_tokens: 120, output_tokens: 30, cached_tokens: 20 },
+      },
+    });
+  });
+});

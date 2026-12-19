@@ -1,0 +1,124 @@
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { wrapLanguageModel, type LanguageModelMiddleware } from "ai";
+
+type Model = Parameters<typeof wrapLanguageModel>[0]["model"];
+type WrapGenerate = NonNullable<LanguageModelMiddleware["wrapGenerate"]>;
+type CallOptions = Parameters<WrapGenerate>[0]["params"];
+type GenerateResult = Awaited<ReturnType<WrapGenerate>>;
+
+/**
+ * `live` reads an entry and records one on a miss, `fresh` always calls the model and records
+ * the answer, `replay` never calls the model and throws on a miss.
+ */
+export type CacheMode = "live" | "fresh" | "replay";
+
+/** What one cache file holds: enough of the model's answer for the SDK to rebuild the result. */
+export interface CacheEntry {
+  provider: string;
+  modelId: string;
+  content: GenerateResult["content"];
+  structuredOutputText?: string;
+  finishReason: GenerateResult["finishReason"];
+  usage: GenerateResult["usage"];
+}
+
+export class CacheMissError extends Error {
+  constructor(readonly key: string) {
+    super(`No recorded model response for cache key ${key}; run live to record it`);
+    this.name = "CacheMissError";
+  }
+}
+
+/**
+ * Wraps a model so each generate call is answered from, or recorded to, one JSON file per key in
+ * `dir`. The key covers every call option that reaches the provider (prompt, tools with their
+ * schemas, output schema, settings), plus the provider and model id, so any change to them misses
+ * instead of replaying a stale answer. Streaming isn't cached, so it is refused.
+ */
+export function cachedModel({ model, dir, mode }: { model: Model; dir: string; mode: CacheMode }) {
+  return wrapLanguageModel({
+    model,
+    middleware: {
+      specificationVersion: "v4",
+      wrapGenerate: async ({ doGenerate, params, model: inner }) => {
+        const key = cacheKey(inner.provider, inner.modelId, params);
+        const file = join(dir, `${key}.json`);
+
+        if (mode !== "fresh") {
+          const entry = readEntry(file);
+          if (entry) return fromEntry(entry);
+          if (mode === "replay") throw new CacheMissError(key);
+        }
+
+        const result = await doGenerate();
+        const entry: CacheEntry = {
+          provider: inner.provider,
+          modelId: inner.modelId,
+          content: result.content,
+          ...(result.structuredOutputText === undefined ? {} : { structuredOutputText: result.structuredOutputText }),
+          finishReason: result.finishReason,
+          usage: result.usage,
+        };
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(file, `${JSON.stringify(entry, null, 2)}\n`);
+        return result;
+      },
+      wrapStream: async () => {
+        throw new Error("The model cache only supports generate calls, not streaming");
+      },
+    },
+  });
+}
+
+/** SHA-256 of a canonical JSON of the provider, the model id and the call options. */
+function cacheKey(provider: string, modelId: string, params: CallOptions): string {
+  // The abort signal is a live handle, not part of what is asked.
+  const { abortSignal: _abortSignal, ...options } = params;
+  const canonical = canonicalJson({ provider, modelId, options });
+  return createHash("sha256").update(canonical).digest("hex");
+}
+
+/** JSON with object keys sorted at every depth and undefined members dropped. */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(normalise(value));
+}
+
+function normalise(value: unknown): unknown {
+  if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean") return value;
+  if (value instanceof Uint8Array) return { $bytes: Buffer.from(value).toString("base64") };
+  if (value instanceof URL) return { $url: value.href };
+  if (value instanceof Date) return { $date: value.toISOString() };
+  if (Array.isArray(value)) return value.map((item) => (item === undefined ? null : normalise(item)));
+  if (typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const name of Object.keys(value).sort()) {
+      const member = (value as Record<string, unknown>)[name];
+      if (member !== undefined) out[name] = normalise(member);
+    }
+    return out;
+  }
+  throw new Error(`Cannot build a cache key from a ${typeof value} value`);
+}
+
+function readEntry(file: string): CacheEntry | undefined {
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  return JSON.parse(text) as CacheEntry;
+}
+
+function fromEntry(entry: CacheEntry): GenerateResult {
+  return {
+    content: entry.content,
+    ...(entry.structuredOutputText === undefined ? {} : { structuredOutputText: entry.structuredOutputText }),
+    finishReason: entry.finishReason,
+    usage: entry.usage,
+    warnings: [],
+  };
+}
