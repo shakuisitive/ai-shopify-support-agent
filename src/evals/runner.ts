@@ -1,14 +1,28 @@
 /**
  * Runs eval cases through the real `runAgent` on each case's fake store, with every model call going
  * through the model cache. It builds no provider and reads no env: the caller passes the model, so a
- * replay run with a stand-in model needs no key and makes no network call.
+ * replay run with a stand-in model needs no key and makes no network call. Every run that can call
+ * the model is metered: projected and checked against the spend cap before its first model call, and
+ * appended to the spend ledger after.
  */
 import { parseArgs } from "node:util";
 import { runAgent } from "../agent/run-agent";
 import type { AgentResult } from "../agent/result";
+import { costMicros, type PriceTable, type TokenUsage } from "../config/prices";
 import type { EvalCase } from "./eval-case";
 import { buildEvalFixture } from "./fixture";
 import { CacheMissError, cachedModel, type CacheableModel, type CacheMode } from "./model-cache";
+import {
+  addUsage,
+  appendSpend,
+  estimateRunUsage,
+  NO_USAGE,
+  projectCostMicros,
+  readSpendTotalMicros,
+  SpendCapError,
+  tokenUsageOf,
+  type SpendProjection,
+} from "./spend";
 
 /** The committed folder of recorded model answers, relative to the repo root. */
 export const EVAL_CACHE_DIR = "evals/cache";
@@ -24,6 +38,30 @@ export interface EvalRunInput {
   models: { agent: CacheableModel };
   cacheMode: CacheMode;
   cacheDir: string;
+  prices: PriceTable;
+  /** Required unless replaying; a replay ignores it. */
+  spend?: SpendSettings;
+}
+
+export interface SpendSettings {
+  ledgerFile: string;
+  /** Unset means no cap. */
+  capMicros?: number;
+  /** Run even when the projection would take the ledger past the cap. */
+  force: boolean;
+  /** Told the projection before the cap check and the first model call. */
+  onProjected?: (projection: SpendProjection) => void;
+  now?: () => Date;
+}
+
+export interface SpendReport {
+  projection: SpendProjection;
+  capMicros?: number;
+  forced: boolean;
+  /** What this run's model answers cost. */
+  spentMicros: number;
+  /** The ledger total after this run. */
+  totalMicros: number;
 }
 
 export type EvalCaseRun =
@@ -42,6 +80,10 @@ export interface EvalCaseReport {
   cacheHits: number;
   /** Calls that reached the model. */
   modelCalls: number;
+  /** Usage of the calls the cache answered, as recorded, and of those the model answered. */
+  usage: { cache: TokenUsage; model: TokenUsage };
+  /** What every answered call cost, cached or not: the cost of this Run had nothing been cached. */
+  costMicros: number;
 }
 
 export interface EvalReport {
@@ -49,27 +91,97 @@ export interface EvalReport {
   provider: string;
   modelId: string;
   cases: EvalCaseReport[];
+  /** The cost of every answered call, cached or not. */
+  recordedCostMicros: number;
+  /** Null for a replay, which spends nothing and adds nothing to the ledger. */
+  spend: SpendReport | null;
 }
 
-/** Runs the cases one after another; a case that fails is reported and the rest still run. */
+/**
+ * Runs the cases one after another; a case that fails is reported and the rest still run. A run
+ * that can call the model is refused when the ledger total plus its projection is over the cap,
+ * unless forced.
+ */
 export async function runEvals(input: EvalRunInput): Promise<EvalReport> {
-  const cases: EvalCaseReport[] = [];
-  for (const c of input.cases) cases.push(await runCase(c, input));
+  const { cacheMode, prices, spend } = input;
   const { provider, modelId } = input.models.agent;
-  return { cacheMode: input.cacheMode, provider, modelId, cases };
+  if (cacheMode !== "replay" && spend === undefined) throw new Error("A run that can call the model must be metered: pass the spend ledger");
+
+  let projection: SpendProjection | undefined;
+  if (spend !== undefined && cacheMode !== "replay") {
+    projection = await project(input, readSpendTotalMicros(spend.ledgerFile));
+    spend.onProjected?.(projection);
+    const { capMicros } = spend;
+    if (capMicros !== undefined && projection.spentSoFarMicros + projection.projectedMicros > capMicros && !spend.force) {
+      throw new SpendCapError(projection.spentSoFarMicros, projection.projectedMicros, capMicros);
+    }
+  }
+
+  const cases: EvalCaseReport[] = [];
+  for (const c of input.cases) cases.push(await runCase(c, input, cacheMode));
+  const recordedCostMicros = costMicros(prices, modelId, cases.map((r) => addUsage(r.usage.cache, r.usage.model)).reduce(addUsage, NO_USAGE));
+  const report = { cacheMode, provider, modelId, cases, recordedCostMicros };
+  if (spend === undefined || projection === undefined) return { ...report, spend: null };
+
+  const usage = cases.map((r) => r.usage.model).reduce(addUsage, NO_USAGE);
+  const spentMicros = costMicros(prices, modelId, usage);
+  const forced = spend.capMicros !== undefined && projection.spentSoFarMicros + projection.projectedMicros > spend.capMicros;
+  appendSpend(spend.ledgerFile, {
+    at: (spend.now?.() ?? new Date()).toISOString(),
+    cacheMode: cacheMode as "live" | "fresh",
+    modelId,
+    priceTableVersion: prices.version,
+    cases: cases.length,
+    modelCalls: cases.reduce((n, r) => n + r.modelCalls, 0),
+    usage,
+    costMicros: spentMicros,
+    forced,
+  });
+  return {
+    ...report,
+    spend: {
+      projection,
+      ...(spend.capMicros === undefined ? {} : { capMicros: spend.capMicros }),
+      forced,
+      spentMicros,
+      totalMicros: projection.spentSoFarMicros + spentMicros,
+    },
+  };
 }
 
-async function runCase(c: EvalCase, input: EvalRunInput): Promise<EvalCaseReport> {
+/**
+ * Replays the cases first, which needs no model, to find the Runs the cache can't fully answer. In
+ * fresh mode every Run calls the model. Each is priced at the mean usage of the Runs that replayed.
+ */
+async function project(input: EvalRunInput, spentSoFarMicros: number): Promise<SpendProjection> {
+  const { provider, modelId } = input.models.agent;
+  const replayInput = { ...input, models: { agent: replayOnlyModel({ provider, modelId }) } };
+  const replayed: EvalCaseReport[] = [];
+  for (const c of input.cases) replayed.push(await runCase(c, replayInput, "replay"));
+  const recorded = replayed.filter((r) => r.run.kind === "completed").map((r) => r.usage.cache);
+  const uncachedRuns = input.cacheMode === "fresh" ? input.cases.length : input.cases.length - recorded.length;
+  const estimate = estimateRunUsage(recorded);
+  return {
+    uncachedRuns,
+    estimate,
+    projectedMicros: projectCostMicros({ prices: input.prices, modelId, uncachedRuns, perRun: estimate.usage }),
+    spentSoFarMicros,
+  };
+}
+
+async function runCase(c: EvalCase, input: EvalRunInput, mode: CacheMode): Promise<EvalCaseReport> {
   const { store, ticket, now, timeZone } = buildEvalFixture(c);
   const calls = { cacheKeys: [] as string[], cacheHits: 0, modelCalls: 0 };
+  const usage = { cache: NO_USAGE, model: NO_USAGE };
   const model = cachedModel({
     model: input.models.agent,
     dir: input.cacheDir,
-    mode: input.cacheMode,
-    onCall: ({ key, answeredBy }) => {
+    mode,
+    onCall: ({ key, answeredBy, usage: callUsage }) => {
       calls.cacheKeys.push(key);
       if (answeredBy === "cache") calls.cacheHits += 1;
       else calls.modelCalls += 1;
+      usage[answeredBy] = addUsage(usage[answeredBy], tokenUsageOf(callUsage));
     },
   });
   let actionCount = 0;
@@ -90,7 +202,8 @@ async function runCase(c: EvalCase, input: EvalRunInput): Promise<EvalCaseReport
     if (miss) calls.cacheKeys.push(miss.key);
     run = miss ? { kind: "cache_miss", key: miss.key } : { kind: "failed", error: error instanceof Error ? error.message : String(error) };
   }
-  return { caseId: c.id, run, ...calls };
+  const all = addUsage(usage.cache, usage.model);
+  return { caseId: c.id, run, ...calls, usage, costMicros: costMicros(input.prices, input.models.agent.modelId, all) };
 }
 
 /** How many wrappers deep to look; the SDK wraps an error once or twice at most. */
@@ -136,15 +249,17 @@ export interface EvalArgs {
   caseId?: string;
   /** Call the model even when an answer is cached, and record the new answer. */
   fresh: boolean;
+  /** Run even when the projected cost would take the spend ledger past the cap. */
+  force: boolean;
 }
 
-/** Reads `--case <id>` and `--fresh` from the command line; any other argument is refused. */
+/** Reads `--case <id>`, `--fresh` and `--force` from the command line; any other argument is refused. */
 export function parseEvalArgs(argv: readonly string[]): EvalArgs {
   const { values } = parseArgs({
     args: [...argv],
-    options: { case: { type: "string" }, fresh: { type: "boolean", default: false } },
+    options: { case: { type: "string" }, fresh: { type: "boolean", default: false }, force: { type: "boolean", default: false } },
     strict: true,
     allowPositionals: false,
   });
-  return { ...(values.case === undefined ? {} : { caseId: values.case }), fresh: values.fresh };
+  return { ...(values.case === undefined ? {} : { caseId: values.case }), fresh: values.fresh, force: values.force };
 }

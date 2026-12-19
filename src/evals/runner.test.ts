@@ -1,12 +1,14 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createOpenAI } from "@ai-sdk/openai";
 import { MockLanguageModelV4 } from "ai/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parsePriceTable } from "../config/prices";
 import { evalCases } from "./cases";
 import type { EvalCase } from "./eval-case";
 import { AGENT_PROVIDER, parseEvalArgs, replayOnlyModel, runEvals, selectCases, type EvalCaseReport } from "./runner";
+import { appendSpend, DEMO_RUN_USAGE, readSpendTotalMicros, SpendCapError, type SpendProjection } from "./spend";
 
 const PROVIDER = AGENT_PROVIDER;
 const MODEL_ID = "gpt-6-luna";
@@ -46,10 +48,38 @@ const ALICE = caseById("alice-where-is-my-order");
 const BOB_REFUND = caseById("bob-torn-apron");
 const FRANK_ESCALATES = caseById("frank-address-after-fulfillment");
 
+const prices = parsePriceTable({
+  version: "test.1",
+  checkedOn: "2026-12-19",
+  models: { [MODEL_ID]: { inputUsdPer1M: 0.1, cachedInputUsdPer1M: 0.01, outputUsdPer1M: 0.5 } },
+});
+
 let dir: string;
+let ledgerFile: string;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "eval-runner-"));
+  ledgerFile = join(dir, ".spend", "ledger.jsonl");
 });
+
+/** The price table and an uncapped ledger in the test's folder. */
+const metered = (spend: { capMicros?: number; force?: boolean; onProjected?: (p: SpendProjection) => void } = {}) => ({
+  prices,
+  spend: { ledgerFile, force: false, now: () => new Date("2026-12-19T12:00:00Z"), ...spend },
+});
+
+/** A ledger that already holds this much spend. */
+const spentSoFar = (costMicros: number) =>
+  appendSpend(ledgerFile, {
+    at: "2026-12-18T12:00:00.000Z",
+    cacheMode: "live",
+    modelId: MODEL_ID,
+    priceTableVersion: "test.1",
+    cases: 1,
+    modelCalls: 2,
+    usage: { inputTokens: 1000, cachedInputTokens: 0, outputTokens: 100 },
+    costMicros,
+    forced: false,
+  });
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -64,9 +94,9 @@ const completed = (report: EvalCaseReport) => {
 describe("runEvals", () => {
   it("gives the same case the same keys twice, and the second live run makes zero model calls", async () => {
     const firstModel = labeledModel(ALICE);
-    const first = await runEvals({ cases: [ALICE], models: { agent: firstModel }, cacheMode: "live", cacheDir: dir });
+    const first = await runEvals({ ...metered(), cases: [ALICE], models: { agent: firstModel }, cacheMode: "live", cacheDir: dir });
     const secondModel = labeledModel(ALICE);
-    const second = await runEvals({ cases: [ALICE], models: { agent: secondModel }, cacheMode: "live", cacheDir: dir });
+    const second = await runEvals({ ...metered(), cases: [ALICE], models: { agent: secondModel }, cacheMode: "live", cacheDir: dir });
 
     expect(firstModel.doGenerateCalls.length).toBeGreaterThan(0);
     expect(secondModel.doGenerateCalls).toHaveLength(0);
@@ -76,7 +106,7 @@ describe("runEvals", () => {
   });
 
   it("runs an eval case as a Ticket with the eval case id, and Action ids from a counter", async () => {
-    const report = await runEvals({ cases: [BOB_REFUND], models: { agent: labeledModel(BOB_REFUND) }, cacheMode: "live", cacheDir: dir });
+    const report = await runEvals({ ...metered(), cases: [BOB_REFUND], models: { agent: labeledModel(BOB_REFUND) }, cacheMode: "live", cacheDir: dir });
     const result = completed(report.cases[0]!);
 
     expect(report.cases[0]!.caseId).toBe(BOB_REFUND.id);
@@ -88,24 +118,24 @@ describe("runEvals", () => {
 
   it("drafts no holding reply when a case Escalates", async () => {
     const model = labeledModel(FRANK_ESCALATES);
-    const report = await runEvals({ cases: [FRANK_ESCALATES], models: { agent: model }, cacheMode: "live", cacheDir: dir });
+    const report = await runEvals({ ...metered(), cases: [FRANK_ESCALATES], models: { agent: model }, cacheMode: "live", cacheDir: dir });
 
     expect(completed(report.cases[0]!)).toMatchObject({ route: "escalate", draft: null });
     expect(model.doGenerateCalls).toHaveLength(1);
   });
 
   it("calls the model again in fresh mode even when every answer is cached", async () => {
-    await runEvals({ cases: [ALICE], models: { agent: labeledModel(ALICE) }, cacheMode: "live", cacheDir: dir });
+    await runEvals({ ...metered(), cases: [ALICE], models: { agent: labeledModel(ALICE) }, cacheMode: "live", cacheDir: dir });
     const model = labeledModel(ALICE);
 
-    const report = await runEvals({ cases: [ALICE], models: { agent: model }, cacheMode: "fresh", cacheDir: dir });
+    const report = await runEvals({ ...metered(), cases: [ALICE], models: { agent: model }, cacheMode: "fresh", cacheDir: dir });
 
     expect(model.doGenerateCalls.length).toBeGreaterThan(0);
     expect(report.cases[0]).toMatchObject({ cacheHits: 0, modelCalls: model.doGenerateCalls.length });
   });
 
   it("replays recorded answers with no network and no keys", async () => {
-    const recorded = await runEvals({ cases: [ALICE, BOB_REFUND], models: { agent: labeledModel(ALICE) }, cacheMode: "live", cacheDir: dir });
+    const recorded = await runEvals({ ...metered(), cases: [ALICE, BOB_REFUND], models: { agent: labeledModel(ALICE) }, cacheMode: "live", cacheDir: dir });
     const fetchSpy = vi.fn(() => {
       throw new Error("no network in replay");
     });
@@ -114,6 +144,7 @@ describe("runEvals", () => {
     vi.stubEnv("LMNR_PROJECT_API_KEY", undefined);
 
     const replayed = await runEvals({
+      ...metered(),
       cases: [ALICE, BOB_REFUND],
       models: { agent: replayOnlyModel({ provider: PROVIDER, modelId: MODEL_ID }) },
       cacheMode: "replay",
@@ -127,9 +158,10 @@ describe("runEvals", () => {
   });
 
   it("reports a replay with no recorded answer as a cache miss and goes on to the next case", async () => {
-    await runEvals({ cases: [ALICE], models: { agent: labeledModel(ALICE) }, cacheMode: "live", cacheDir: dir });
+    await runEvals({ ...metered(), cases: [ALICE], models: { agent: labeledModel(ALICE) }, cacheMode: "live", cacheDir: dir });
 
     const report = await runEvals({
+      ...metered(),
       cases: [BOB_REFUND, ALICE],
       models: { agent: replayOnlyModel({ provider: PROVIDER, modelId: MODEL_ID }) },
       cacheMode: "replay",
@@ -138,6 +170,151 @@ describe("runEvals", () => {
 
     expect(report.cases.map((c) => c.run.kind)).toEqual(["cache_miss", "completed"]);
     expect(report.cases[0]!.run).toMatchObject({ key: expect.stringMatching(/^[0-9a-f]{64}$/) });
+  });
+});
+
+describe("spend metering", () => {
+  // Each mock call reports 100 input tokens (20 of them cached) and 20 output tokens:
+  // 80 × $0.10/1M + 20 × $0.01/1M + 20 × $0.50/1M = 18.2 µ$ a call.
+  const perCallMicros = 18.2;
+
+  it("projects every uncached Run at the demo average before the first model call", async () => {
+    const model = labeledModel(ALICE);
+    const seen: { projection: SpendProjection; callsSoFar: number }[] = [];
+
+    await runEvals({
+      ...metered({ onProjected: (projection) => seen.push({ projection, callsSoFar: model.doGenerateCalls.length }) }),
+      cases: [ALICE, BOB_REFUND],
+      models: { agent: model },
+      cacheMode: "live",
+      cacheDir: dir,
+    });
+
+    expect(seen).toEqual([
+      {
+        callsSoFar: 0,
+        projection: {
+          uncachedRuns: 2,
+          estimate: { source: "demo", runs: 0, usage: DEMO_RUN_USAGE },
+          // 2 Runs × (2,346 input at $0.10/1M + 164 output at $0.50/1M) = 633.2 µ$, rounded once.
+          projectedMicros: 633,
+          spentSoFarMicros: 0,
+        },
+      },
+    ]);
+  });
+
+  it("projects only the uncached Runs, at the mean usage of the cached ones", async () => {
+    const first = await runEvals({ ...metered(), cases: [ALICE], models: { agent: labeledModel(ALICE) }, cacheMode: "live", cacheDir: dir });
+    const aliceCalls = first.cases[0]!.modelCalls;
+    let projection: SpendProjection | undefined;
+
+    await runEvals({
+      ...metered({ onProjected: (p) => (projection = p) }),
+      cases: [ALICE, BOB_REFUND],
+      models: { agent: labeledModel(BOB_REFUND) },
+      cacheMode: "live",
+      cacheDir: dir,
+    });
+
+    expect(projection).toMatchObject({
+      uncachedRuns: 1,
+      estimate: { source: "cache", runs: 1, usage: { inputTokens: 100 * aliceCalls, cachedInputTokens: 20 * aliceCalls, outputTokens: 20 * aliceCalls } },
+      projectedMicros: Math.round(perCallMicros * aliceCalls),
+    });
+  });
+
+  it("counts every Run as uncached in fresh mode", async () => {
+    await runEvals({ ...metered(), cases: [ALICE], models: { agent: labeledModel(ALICE) }, cacheMode: "live", cacheDir: dir });
+    let projection: SpendProjection | undefined;
+
+    await runEvals({ ...metered({ onProjected: (p) => (projection = p) }), cases: [ALICE], models: { agent: labeledModel(ALICE) }, cacheMode: "fresh", cacheDir: dir });
+
+    expect(projection).toMatchObject({ uncachedRuns: 1, estimate: { source: "cache" } });
+  });
+
+  it("appends the actual cost of the model's answers to the ledger and reports the running total", async () => {
+    spentSoFar(5_000);
+    const model = labeledModel(ALICE);
+
+    const report = await runEvals({ ...metered(), cases: [ALICE], models: { agent: model }, cacheMode: "live", cacheDir: dir });
+
+    const calls = model.doGenerateCalls.length;
+    const spentMicros = Math.round(perCallMicros * calls);
+    expect(report.spend).toMatchObject({ spentMicros, totalMicros: 5_000 + spentMicros, forced: false });
+    expect(readSpendTotalMicros(ledgerFile)).toBe(5_000 + spentMicros);
+    const last = JSON.parse(readFileSync(ledgerFile, "utf8").trimEnd().split("\n").at(-1)!);
+    expect(last).toEqual({
+      at: "2026-12-19T12:00:00.000Z",
+      cacheMode: "live",
+      modelId: MODEL_ID,
+      priceTableVersion: "test.1",
+      cases: 1,
+      modelCalls: calls,
+      usage: { inputTokens: 100 * calls, cachedInputTokens: 20 * calls, outputTokens: 20 * calls },
+      costMicros: spentMicros,
+      forced: false,
+    });
+  });
+
+  it("refuses a run whose projection would take the ledger past the cap, before any model call", async () => {
+    spentSoFar(999_800);
+    const model = labeledModel(ALICE);
+    const before = readFileSync(ledgerFile, "utf8");
+
+    const run = runEvals({ ...metered({ capMicros: 1_000_000 }), cases: [ALICE], models: { agent: model }, cacheMode: "live", cacheDir: dir });
+
+    await expect(run).rejects.toThrow(SpendCapError);
+    await expect(run).rejects.toThrow(/\$0\.9998 spent so far \+ \$0\.0003 projected is over the \$1\.0000 cap/);
+    expect(model.doGenerateCalls).toHaveLength(0);
+    expect(readFileSync(ledgerFile, "utf8")).toBe(before);
+  });
+
+  it("runs past the cap with force, and marks the ledger entry as forced", async () => {
+    spentSoFar(999_800);
+    const model = labeledModel(ALICE);
+
+    const report = await runEvals({ ...metered({ capMicros: 1_000_000, force: true }), cases: [ALICE], models: { agent: model }, cacheMode: "live", cacheDir: dir });
+
+    expect(model.doGenerateCalls.length).toBeGreaterThan(0);
+    expect(report.spend).toMatchObject({ forced: true });
+    expect(readSpendTotalMicros(ledgerFile)).toBe(999_800 + report.spend!.spentMicros);
+  });
+
+  it("has no cap when none is set", async () => {
+    spentSoFar(50_000_000);
+
+    const report = await runEvals({ ...metered(), cases: [ALICE], models: { agent: labeledModel(ALICE) }, cacheMode: "live", cacheDir: dir });
+
+    expect(report.cases[0]!.run.kind).toBe("completed");
+  });
+
+  it("refuses a live run with no ledger to meter it", async () => {
+    await expect(runEvals({ prices, cases: [ALICE], models: { agent: labeledModel(ALICE) }, cacheMode: "live", cacheDir: dir })).rejects.toThrow(/metered/);
+  });
+
+  it("reports the recorded cost of a replay and adds nothing to the ledger", async () => {
+    const recorded = await runEvals({ ...metered(), cases: [ALICE], models: { agent: labeledModel(ALICE) }, cacheMode: "live", cacheDir: dir });
+    const before = readFileSync(ledgerFile, "utf8");
+
+    const replayed = await runEvals({
+      ...metered({ capMicros: 0 }),
+      cases: [ALICE],
+      models: { agent: replayOnlyModel({ provider: PROVIDER, modelId: MODEL_ID }) },
+      cacheMode: "replay",
+      cacheDir: dir,
+    });
+
+    expect(replayed.spend).toBeNull();
+    expect(replayed.recordedCostMicros).toBe(recorded.spend!.spentMicros);
+    expect(replayed.cases[0]!.costMicros).toBe(recorded.cases[0]!.costMicros);
+    expect(readFileSync(ledgerFile, "utf8")).toBe(before);
+  });
+
+  it("writes no ledger at all when only replaying", async () => {
+    await runEvals({ ...metered(), cases: [ALICE], models: { agent: replayOnlyModel({ provider: PROVIDER, modelId: MODEL_ID }) }, cacheMode: "replay", cacheDir: dir });
+
+    expect(existsSync(ledgerFile)).toBe(false);
   });
 });
 
@@ -153,10 +330,11 @@ describe("selectCases", () => {
 });
 
 describe("parseEvalArgs", () => {
-  it("reads --case and --fresh", () => {
-    expect(parseEvalArgs([])).toEqual({ fresh: false });
-    expect(parseEvalArgs(["--case", "alice-where-is-my-order", "--fresh"])).toEqual({ caseId: "alice-where-is-my-order", fresh: true });
-    expect(parseEvalArgs(["--case=alice-where-is-my-order"])).toEqual({ caseId: "alice-where-is-my-order", fresh: false });
+  it("reads --case, --fresh and --force", () => {
+    expect(parseEvalArgs([])).toEqual({ fresh: false, force: false });
+    expect(parseEvalArgs(["--case", "alice-where-is-my-order", "--fresh"])).toEqual({ caseId: "alice-where-is-my-order", fresh: true, force: false });
+    expect(parseEvalArgs(["--case=alice-where-is-my-order"])).toEqual({ caseId: "alice-where-is-my-order", fresh: false, force: false });
+    expect(parseEvalArgs(["--force"])).toEqual({ fresh: false, force: true });
   });
 
   it("refuses an unknown flag or a --case with no id", () => {

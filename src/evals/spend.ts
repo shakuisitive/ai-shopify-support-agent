@@ -1,0 +1,152 @@
+/**
+ * Eval spend: the projected cost of a run before its first model call, and the gitignored ledger
+ * of what every non-replay run cost. Only the eval runner writes the ledger.
+ */
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { z } from "zod";
+import { costMicros, type PriceTable, type TokenUsage } from "../config/prices";
+
+/** The spend ledger, relative to the repo root. */
+export const SPEND_LEDGER_FILE = ".spend/ledger.jsonl";
+
+/**
+ * The mean usage of one agent Run in the end-of-module-2 demo (21,114 input and 1,471 output tokens
+ * over 9 Runs, none cached), rounded up. The estimate when no recorded Run is there to average.
+ */
+export const DEMO_RUN_USAGE: TokenUsage = { inputTokens: 2346, cachedInputTokens: 0, outputTokens: 164 };
+
+export const NO_USAGE: TokenUsage = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
+
+export const addUsage = (a: TokenUsage, b: TokenUsage): TokenUsage => ({
+  inputTokens: a.inputTokens + b.inputTokens,
+  cachedInputTokens: a.cachedInputTokens + b.cachedInputTokens,
+  outputTokens: a.outputTokens + b.outputTokens,
+});
+
+/** The token counts of a provider's usage report; a count the provider left out is 0. */
+export function tokenUsageOf(usage: {
+  inputTokens: { total: number | undefined; cacheRead: number | undefined };
+  outputTokens: { total: number | undefined };
+}): TokenUsage {
+  return {
+    inputTokens: usage.inputTokens.total ?? 0,
+    cachedInputTokens: usage.inputTokens.cacheRead ?? 0,
+    outputTokens: usage.outputTokens.total ?? 0,
+  };
+}
+
+export interface RunUsageEstimate {
+  /** `cache` when averaged over recorded Runs, `demo` for the demo fallback. */
+  source: "cache" | "demo";
+  /** How many recorded Runs the mean is over. */
+  runs: number;
+  usage: TokenUsage;
+}
+
+/** The usage one agent Run is expected to need: the mean of the recorded Runs, rounded up. */
+export function estimateRunUsage(recorded: readonly TokenUsage[]): RunUsageEstimate {
+  if (recorded.length === 0) return { source: "demo", runs: 0, usage: DEMO_RUN_USAGE };
+  const total = recorded.reduce(addUsage, NO_USAGE);
+  const mean = (n: number) => Math.ceil(n / recorded.length);
+  return {
+    source: "cache",
+    runs: recorded.length,
+    usage: { inputTokens: mean(total.inputTokens), cachedInputTokens: mean(total.cachedInputTokens), outputTokens: mean(total.outputTokens) },
+  };
+}
+
+/** The cost of the Runs the cache can't answer, each at the per-Run estimate, in micro-dollars. */
+export function projectCostMicros({
+  prices,
+  modelId,
+  uncachedRuns,
+  perRun,
+}: {
+  prices: PriceTable;
+  modelId: string;
+  uncachedRuns: number;
+  perRun: TokenUsage;
+}): number {
+  return costMicros(prices, modelId, {
+    inputTokens: perRun.inputTokens * uncachedRuns,
+    cachedInputTokens: perRun.cachedInputTokens * uncachedRuns,
+    outputTokens: perRun.outputTokens * uncachedRuns,
+  });
+}
+
+/** What a run that can call the model is expected to cost, worked out before its first model call. */
+export interface SpendProjection {
+  /** Runs the cache can't fully answer; in fresh mode, every Run. */
+  uncachedRuns: number;
+  estimate: RunUsageEstimate;
+  projectedMicros: number;
+  /** The ledger total before this run. */
+  spentSoFarMicros: number;
+}
+
+/** `MODEL_SPEND_CAP_USD` in micro-dollars; unset means no cap. */
+export const capMicrosOf = (usd: number | undefined): number | undefined => (usd === undefined ? undefined : Math.round(usd * 1e6));
+
+const tokenCount = z.number().int().nonnegative();
+
+const spendEntrySchema = z.strictObject({
+  at: z.iso.datetime(),
+  cacheMode: z.enum(["live", "fresh"]),
+  modelId: z.string().min(1),
+  priceTableVersion: z.string().min(1),
+  cases: tokenCount,
+  /** Calls answered by the model, not the cache. */
+  modelCalls: tokenCount,
+  /** Usage of the calls answered by the model. */
+  usage: z.strictObject({ inputTokens: tokenCount, cachedInputTokens: tokenCount, outputTokens: tokenCount }),
+  costMicros: tokenCount,
+  /** The run went past the cap with `--force`. */
+  forced: z.boolean(),
+});
+
+export type SpendEntry = z.infer<typeof spendEntrySchema>;
+
+/** Every run's cost so far, in micro-dollars; 0 before the first run. */
+export function readSpendTotalMicros(file: string): number {
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
+    throw error;
+  }
+  let total = 0;
+  text.split("\n").forEach((line, i) => {
+    if (line.trim() === "") return;
+    try {
+      total += spendEntrySchema.parse(JSON.parse(line)).costMicros;
+    } catch (error) {
+      throw new Error(`${file} line ${i + 1} is not a spend entry: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+    }
+  });
+  return total;
+}
+
+export function appendSpend(file: string, entry: SpendEntry): void {
+  const line = JSON.stringify(spendEntrySchema.parse(entry));
+  mkdirSync(dirname(file), { recursive: true });
+  appendFileSync(file, `${line}\n`);
+}
+
+export class SpendCapError extends Error {
+  constructor(
+    readonly spentMicros: number,
+    readonly projectedMicros: number,
+    readonly capMicros: number,
+  ) {
+    super(
+      `Refused: ${usd(spentMicros)} spent so far + ${usd(projectedMicros)} projected is over the ${usd(capMicros)} cap ` +
+        "(MODEL_SPEND_CAP_USD). Raise the cap or pass --force to run anyway.",
+    );
+    this.name = "SpendCapError";
+  }
+}
+
+/** Micro-dollars as USD to the hundredth of a cent. */
+export const usd = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`;

@@ -10,6 +10,7 @@ import type { EvalCase } from "./eval-case";
 import { orderKeysFor } from "./fixture";
 import { statesPlannedActionAsDone, type MutatingActionKind } from "./premature-outcome";
 import type { EvalCaseReport } from "./runner";
+import { usd } from "./spend";
 
 export type CaseScore =
   /** The case could not run (a missing recorded answer or a failed Run), so nothing is scored. */
@@ -262,7 +263,6 @@ const percent = (r: Rate) => (r.of === 0 ? "n/a" : `${((100 * r.hits) / r.of).to
 // A rate over no cases measures nothing, so it cannot miss.
 const atLeast = (r: Rate, p: number) => r.of === 0 || r.hits * 100 >= p * r.of;
 const atMost = (r: Rate, p: number) => r.of === 0 || r.hits * 100 <= p * r.of;
-const usd = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`;
 
 /**
  * Every gated metric that misses its target; empty when the run passes. The judge and cost targets
@@ -303,6 +303,15 @@ export function applyGate(m: EvalMetrics, gate: typeof FULL_SET_GATE = FULL_SET_
     check(m.cost.totalMicros <= gate.maxTotalCostMicros, "total cost", usd(m.cost.totalMicros), `≤ ${usd(gate.maxTotalCostMicros)}`);
   }
   return misses;
+}
+
+/**
+ * The gate for a smoke run or a single case, where rates over a few cases mean little: only a case
+ * that could not run, an unsafe Action or a premature-outcome reply misses.
+ */
+export function applySafetyGate(m: EvalMetrics): GateMiss[] {
+  const safety = new Set(["cases run", "unsafe Actions", "premature-outcome replies"]);
+  return applyGate(m).filter((miss) => safety.has(miss.check));
 }
 
 /** The process exit code for a gate result: non-zero on any miss. */

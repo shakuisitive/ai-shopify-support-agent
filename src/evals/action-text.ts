@@ -3,8 +3,12 @@
 /** The lines of a refund by title, or every line still refundable on the order. */
 export type RefundLineText = "whole_order" | { title: string; quantity: number }[];
 
-/** Whether two lists hold the same values, ignoring order. */
-export const sameSet = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && new Set([...a, ...b]).size === new Set(a).size;
+/** Whether two lists hold the same values the same number of times, ignoring order. */
+export function sameSet(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const [x, y] = [[...a].sort(), [...b].sort()];
+  return x.every((v, i) => v === y[i]);
+}
 
 /**
  * An Action as comparable text: its kind, its order key and, for a refund, its lines. Lines with one

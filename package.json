@@ -19,6 +19,7 @@
     "db:migrate": "drizzle-kit migrate",
     "db:generate": "drizzle-kit generate",
     "eval:settings": "tsx --env-file-if-exists=.env scripts/eval-settings.ts",
+    "eval": "tsx --env-file-if-exists=.env scripts/eval.ts",
     "eval:replay": "tsx scripts/eval-replay.ts"
   },
   "dependencies": {

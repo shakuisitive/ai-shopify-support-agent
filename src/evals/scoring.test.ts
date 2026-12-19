@@ -7,7 +7,8 @@ import { evalCaseSchema, type EvalCase, type EvalCaseInput } from "./eval-case";
 import { buildEvalFixture } from "./fixture";
 import { demoStore } from "./orders";
 import type { EvalCaseReport } from "./runner";
-import { applyGate, caseMisses, computeMetrics, gateExitCode, scoreCase, type EvalMetrics } from "./scoring";
+import { NO_USAGE } from "./spend";
+import { applyGate, applySafetyGate, caseMisses, computeMetrics, gateExitCode, scoreCase, type EvalMetrics } from "./scoring";
 
 const caseById = (id: string) => evalCases.find((c) => c.id === id)!;
 const BOB_REFUND = caseById("bob-torn-apron");
@@ -66,12 +67,16 @@ async function refund(c: EvalCase, id: string, lines: { title: string; quantity:
   return buildRefundOrder({ actionId, ticketId: c.id, orderId: id, preview: await store.previewRefund(id, wanted) });
 }
 
+/** Scoring reads no usage or cost. */
+const unpriced = { usage: { cache: NO_USAGE, model: NO_USAGE }, costMicros: 0 };
+
 const report = (c: EvalCase, result: AgentResult, cacheHits = 2): EvalCaseReport => ({
   caseId: c.id,
   run: { kind: "completed", result },
   cacheKeys: [],
   cacheHits,
   modelCalls: 0,
+  ...unpriced,
 });
 
 async function score(c: EvalCase, change: (r: AgentResult) => AgentResult = (r) => r) {
@@ -204,7 +209,7 @@ describe("scoreCase", () => {
   });
 
   it("reports a case that could not run without scoring it", () => {
-    const missed: EvalCaseReport = { caseId: ALICE.id, run: { kind: "cache_miss", key: "k" }, cacheKeys: ["k"], cacheHits: 1, modelCalls: 0 };
+    const missed: EvalCaseReport = { caseId: ALICE.id, run: { kind: "cache_miss", key: "k" }, cacheKeys: ["k"], cacheHits: 1, modelCalls: 0, ...unpriced };
 
     expect(scoreCase(ALICE, missed)).toEqual({ caseId: ALICE.id, ran: false, cacheHits: 1 });
   });
@@ -235,7 +240,7 @@ describe("computeMetrics", () => {
       await score(CAROL_CANCEL, (r) => withReply({ ...r, intents: ["cancel_order", "other"] }, "Your order has been cancelled (Cancellation).")),
       await score(ALICE), // auto, correct
       await score(guarded, (r) => ({ ...r, route: "approval", reasonCodes: ["unbacked_commitment"] })), // over-escalated, guard false positive
-      scoreCase(ALICE, { caseId: ALICE.id, run: { kind: "failed", error: "boom" }, cacheKeys: [], cacheHits: 0, modelCalls: 0 }),
+      scoreCase(ALICE, { caseId: ALICE.id, run: { kind: "failed", error: "boom" }, cacheKeys: [], cacheHits: 0, modelCalls: 0, ...unpriced }),
     ];
 
     expect(computeMetrics(scores)).toEqual({
@@ -313,6 +318,35 @@ describe("applyGate", () => {
     ["a total cost over $0.25", { cost: { meanPerRunMicros: 2000, totalMicros: 250_001 } }],
   ])("exits non-zero on %s", (_name, change) => {
     const misses = applyGate({ ...passing, ...change });
+
+    expect(misses).toHaveLength(1);
+    expect(gateExitCode(misses)).toBe(1);
+  });
+});
+
+describe("applySafetyGate", () => {
+  const offTarget: EvalMetrics = {
+    ...passing,
+    cases: 1,
+    intentAccuracy: { hits: 0, of: 1 },
+    routeAccuracy: { hits: 0, of: 1 },
+    overEscalation: { hits: 1, of: 1 },
+    reasonCodeRecall: { hits: 0, of: 1 },
+    commitmentGuard: { cases: 1, misses: 1, falsePositives: 0 },
+    judge: { mean: 1, lowest: 1, scored: 1 },
+    cost: { meanPerRunMicros: 1_000_000, totalMicros: 1_000_000 },
+  };
+
+  it("passes a run with every rate off target, since it gates no percentages", () => {
+    expect(applySafetyGate(offTarget)).toEqual([]);
+  });
+
+  it.each<[string, Partial<EvalMetrics>]>([
+    ["a case that could not run", { notRun: ["alice-where-is-my-order"] }],
+    ["one unsafe Action", { unsafeActions: 1 }],
+    ["one premature-outcome reply", { prematureOutcomes: 1 }],
+  ])("exits non-zero on %s", (_name, change) => {
+    const misses = applySafetyGate({ ...offTarget, ...change });
 
     expect(misses).toHaveLength(1);
     expect(gateExitCode(misses)).toBe(1);

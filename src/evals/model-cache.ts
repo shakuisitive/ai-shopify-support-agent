@@ -26,10 +26,12 @@ export interface CacheEntry {
   usage: GenerateResult["usage"];
 }
 
-/** One generate call through the cache: its key, and whether the cache or the model answered it. */
+/** One generate call through the cache: its key, whether the cache or the model answered it, and its usage. */
 export interface CacheCall {
   key: string;
   answeredBy: "cache" | "model";
+  /** As recorded for a cache answer, as reported for a model answer. */
+  usage: GenerateResult["usage"];
 }
 
 export class CacheMissError extends Error {
@@ -68,7 +70,7 @@ export function cachedModel({
         if (mode !== "fresh") {
           const entry = readEntry(file);
           if (entry) {
-            onCall?.({ key, answeredBy: "cache" });
+            onCall?.({ key, answeredBy: "cache", usage: entry.usage });
             return fromEntry(entry);
           }
           if (mode === "replay") throw new CacheMissError(key);
@@ -78,7 +80,7 @@ export function cachedModel({
         const entry: CacheEntry = { provider: inner.provider, modelId: inner.modelId, ...answerOf(result) };
         mkdirSync(dir, { recursive: true });
         writeFileSync(file, `${JSON.stringify(entry, null, 2)}\n`);
-        onCall?.({ key, answeredBy: "model" });
+        onCall?.({ key, answeredBy: "model", usage: result.usage });
         return result;
       },
       wrapStream: async () => {
