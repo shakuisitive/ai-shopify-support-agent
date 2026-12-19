@@ -4,7 +4,7 @@
  */
 import { StoreError } from "../store/errors";
 import type { Store } from "../store/snapshot";
-import { SEED_TAG_PREFIX, type SeedClient, type SeedOrderRef } from "../store/shopify/seed";
+import { SEED_TAG_PREFIX, type SeedClient, type SeedOrderInput, type SeedOrderRef } from "../store/shopify/seed";
 import { instantDaysAgo } from "../store/fake-dates";
 import type { DemoCustomer, DemoStore } from "./orders";
 
@@ -43,7 +43,7 @@ export function customerEmails(base: string, customers: Pick<DemoCustomer, "emai
   return Object.fromEntries(customers.map((c) => [c.emailTag, `${base}+${c.emailTag}@gmail.com`]));
 }
 
-export const seedTag = (key: string) => `${SEED_TAG_PREFIX}${key}`;
+const seedTag = (key: string) => `${SEED_TAG_PREFIX}${key}`;
 
 /** The dev store's order-create limit. */
 const CREATES_PER_WINDOW = 5;
@@ -77,12 +77,25 @@ export async function seed(deps: SeedDeps): Promise<SeedResult> {
     result.names[order.key] = ref.name;
     if (i === 0) {
       // The agent finds orders by name, so a custom name is only worth giving if that lookup finds it.
-      const refs = await deps.store.findOrdersByNumber(order.name);
+      const refs = await searchPatiently(deps, () => deps.store.findOrdersByNumber(order.name));
       result.customNames = refs.some((r) => r.id === ref.id);
       if (!result.customNames) deps.log(`a lookup of ${order.name} did not find ${order.key}; Shopify names the rest`);
     }
   }
   return result;
+}
+
+/** Shopify adds a new order to search a little after creating it. */
+const SEARCH_TRIES = 7;
+const SEARCH_WAIT_MS = 5_000;
+
+/** Runs a search until it finds something, waiting between tries, so an order created moments ago is not missed. */
+async function searchPatiently<T>(deps: Pick<SeedDeps, "sleep">, search: () => Promise<T[]>): Promise<T[]> {
+  for (let tried = 1; ; tried++) {
+    const found = await search();
+    if (found.length > 0 || tried >= SEARCH_TRIES) return found;
+    await deps.sleep(SEARCH_WAIT_MS);
+  }
 }
 
 const CREATE_ATTEMPTS = 3;
@@ -91,21 +104,24 @@ const THROTTLE_WAIT_MS = CREATE_WINDOW_MS;
 
 /**
  * Finds the order by its seed tag, creating it if missing. A create that is throttled or whose
- * outcome is unclear is never repeated blind: the next attempt starts by looking the tag up again.
+ * outcome is unclear is never repeated blind: the next attempt starts by looking the tag up again,
+ * and after an unclear create it keeps looking long enough for search to catch up with the order.
  */
 async function ensureOrder(
   deps: SeedDeps,
   order: DemoOrder,
-  input: () => Record<string, unknown>,
+  input: () => SeedOrderInput,
   beforeCreate: () => Promise<void>,
 ): Promise<{ ref: Pick<SeedOrderRef, "id" | "name">; created: boolean }> {
-  let tried = false;
+  let createSent = false;
+  let mayHaveRun = false;
   for (let attempt = 1; ; attempt++) {
-    const found = await findOne(deps, order);
-    if (found) return { ref: found, created: tried };
+    const found = await findOne(deps, order, mayHaveRun);
+    // Found after a create this run sent: that create went through.
+    if (found) return { ref: found, created: createSent };
     if (attempt > CREATE_ATTEMPTS) throw new Error(`${order.key}: not created after ${CREATE_ATTEMPTS} attempts`);
     await beforeCreate();
-    tried = true;
+    createSent = true;
     try {
       return { ref: await deps.client.orderCreate(input(), { inventoryBehaviour: "BYPASS" }), created: true };
     } catch (e) {
@@ -116,6 +132,7 @@ async function ensureOrder(
         await deps.sleep(detail.retryAfterMs ?? THROTTLE_WAIT_MS);
       } else if (detail.kind === "unclear" || detail.kind === "unreachable") {
         deps.log(`${order.key}: create ${detail.kind}, looking it up again`);
+        mayHaveRun = true;
       } else {
         throw new Error(`${order.key}: create failed (${detail.kind})`, { cause: e });
       }
@@ -124,13 +141,13 @@ async function ensureOrder(
 }
 
 /** The orderCreate input for a definition order: a test order paid by a manual sale, dated from the seed time. */
-function createInput(deps: SeedDeps, order: DemoOrder, seedTime: Date, customName: boolean): Record<string, unknown> {
+function createInput(deps: SeedDeps, order: DemoOrder, seedTime: Date, customName: boolean): SeedOrderInput {
   const customer = deps.definition.customers.find((c) => c.emailTag === order.emailTag);
   const email = deps.emails[order.emailTag];
   if (!customer || !email) throw new Error(`${order.key}: no address for its customer`);
   const processedAt = instantDaysAgo(seedTime, deps.timeZone, { daysAgo: order.processedDaysAgo, time: order.processedTime });
   const money = (amount: string) => ({ shopMoney: { amount, currencyCode: order.currency } });
-  const a = order.shippingAddress;
+  const address = order.shippingAddress;
   return {
     ...(customName && { name: order.name }),
     email,
@@ -144,24 +161,25 @@ function createInput(deps: SeedDeps, order: DemoOrder, seedTime: Date, customNam
       return { title: l.title, quantity: l.quantity, requiresShipping: true, priceSet: money(l.unitPrice) };
     }),
     transactions: [{ kind: "SALE", status: "SUCCESS", gateway: "manual", processedAt, amountSet: money(order.total) }],
-    ...(a && {
+    ...(address && {
       shippingAddress: {
-        firstName: a.firstName,
-        lastName: a.lastName,
-        address1: a.address1,
-        address2: a.address2,
-        city: a.city,
-        provinceCode: a.provinceCode,
-        zip: a.zip,
-        countryCode: a.countryCode,
+        firstName: address.firstName,
+        lastName: address.lastName,
+        address1: address.address1,
+        address2: address.address2,
+        city: address.city,
+        provinceCode: address.provinceCode,
+        zip: address.zip,
+        countryCode: address.countryCode,
       },
     }),
   };
 }
 
-async function findOne(deps: SeedDeps, order: DemoOrder): Promise<SeedOrderRef | undefined> {
-  const refs = await deps.client.findBySeedTag(seedTag(order.key));
+/** The order carrying the order's seed tag, if any. `patient` keeps searching a while before taking "none". */
+async function findOne(deps: SeedDeps, order: DemoOrder, patient: boolean): Promise<SeedOrderRef | undefined> {
+  const search = () => deps.client.findBySeedTag(seedTag(order.key));
+  const refs = patient ? await searchPatiently(deps, search) : await search();
   if (refs.length > 1) throw new Error(`${order.key}: ${refs.length} orders carry its seed tag`);
   return refs[0];
 }
-

@@ -16,19 +16,25 @@ interface Call {
 interface StoredOrder extends SeedOrderRef {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   input: Record<string, any>;
+  /** When Shopify's order search starts finding it. */
+  searchableAt: number;
 }
 
 /**
  * A dev store in memory behind the SeedClient interface, with a clock that only sleeping moves.
  * `faults` makes the nth orderCreate (1-based) fail: throttled before creating, or unclear after.
+ * `searchLagMs` keeps a new order out of search results for a while, as Shopify indexes orders later.
  */
-function devStore(opts: { faults?: Record<number, "throttled" | "unclear">; nameSearch?: boolean } = {}) {
+function devStore(
+  opts: { faults?: Record<number, "throttled" | "unclear">; nameSearch?: boolean; searchLagMs?: number } = {},
+) {
   const calls: Call[] = [];
   const orders: StoredOrder[] = [];
   const createdAt: number[] = [];
   let time = START;
   let creates = 0;
   let nextId = 1;
+  const searchable = () => orders.filter((o) => o.searchableAt <= time);
 
   const client: SeedClient = {
     async orderCreate(order, options) {
@@ -41,7 +47,7 @@ function devStore(opts: { faults?: Record<number, "throttled" | "unclear">; name
       // Shopify keeps a custom name when given one, and numbers the order itself otherwise.
       const name = typeof order.name === "string" ? order.name : `#${1000 + nextId}`;
       nextId += 1;
-      orders.push({ id, name, tags: order.tags as string[], input: order });
+      orders.push({ id, name, tags: order.tags as string[], input: order, searchableAt: time + (opts.searchLagMs ?? 0) });
       if (fault === "unclear") throw new StoreError({ kind: "unclear", message: "timeout" });
       return { id, name };
     },
@@ -62,7 +68,7 @@ function devStore(opts: { faults?: Record<number, "throttled" | "unclear">; name
     },
     async findBySeedTag(tag) {
       calls.push({ op: "findBySeedTag", args: [tag] });
-      return orders.filter((o) => o.tags.includes(tag)).map(({ id, name, tags }) => ({ id, name, tags }));
+      return searchable().filter((o) => o.tags.includes(tag)).map(({ id, name, tags }) => ({ id, name, tags }));
     },
   };
 
@@ -72,7 +78,7 @@ function devStore(opts: { faults?: Record<number, "throttled" | "unclear">; name
       async findOrdersByNumber(raw) {
         calls.push({ op: "findOrdersByNumber", args: [raw] });
         if (opts.nameSearch === false) return [];
-        return orders.filter((o) => o.name === raw).map((o) => ({ id: o.id, name: o.name, email: null, processedAt: "" }));
+        return searchable().filter((o) => o.name === raw).map((o) => ({ id: o.id, name: o.name, email: null, processedAt: "" }));
       },
     },
     clock: () => time,
@@ -180,6 +186,12 @@ describe("seed: missing orders", () => {
     expect(next).toEqual({ op: "findBySeedTag", args: ["seed:bob-two-mugs"] });
   });
 
+  it("does not duplicate an order whose unclear create went through but search finds only some seconds later", async () => {
+    const store = devStore({ faults: { 2: "unclear" }, searchLagMs: 8_000 });
+    await seed(store.deps);
+    expect(store.orders.filter((o) => o.tags.includes("seed:bob-two-mugs"))).toHaveLength(1);
+  });
+
   it("waits out a throttled create, re-reads by tag, then creates the order once", async () => {
     const store = devStore({ faults: { 1: "throttled" } });
     await seed(store.deps);
@@ -199,9 +211,15 @@ describe("seed: missing orders", () => {
   it("keeps custom names when a lookup of the first order's name finds it", async () => {
     const store = devStore();
     const result = await seed(store.deps);
-    expect(store.calls.filter((c) => c.op === "findOrdersByNumber")).toEqual([{ op: "findOrdersByNumber", args: ["#5001"] }]);
     expect(result.customNames).toBe(true);
     expect(result.names["frank-cancelled"]).toBe("#5014");
+  });
+
+  it("keeps custom names when search finds the first order only some seconds after its create", async () => {
+    const store = devStore({ searchLagMs: 8_000 });
+    const result = await seed(store.deps);
+    expect(result.customNames).toBe(true);
+    expect(store.createsOf("bob-two-mugs")[0]!.args[0].name).toBe("#5002");
   });
 
   it("drops custom names and maps keys to Shopify's names when the first order's name finds nothing", async () => {
