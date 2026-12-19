@@ -10,10 +10,9 @@ import { applyRefundPreview } from "../agent/run-agent";
 import { capHistory, readTicketFacts } from "../agent/ticket-input";
 import { verifyOrder, type VerifyOutcome } from "../agent/verify";
 import { getStorePolicy, policyConfig } from "../store/policy";
+import { describeAction, sameSet, type RefundLineText } from "./action-text";
 import type { DraftReasonCode, EvalCase } from "./eval-case";
 import { buildEvalFixture } from "./fixture";
-
-const sameSet = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && new Set([...a, ...b]).size === new Set(a).size;
 
 /** Every way the labels disagree with the routing rules; empty when they agree. */
 export async function lintLabels(c: EvalCase): Promise<string[]> {
@@ -78,8 +77,6 @@ function checkRouteAndCodes(c: EvalCase, routed: RouteResult, verify: VerifyOutc
   return issues;
 }
 
-type Lines = "whole_order" | { title: string; quantity: number }[];
-
 /** The verified order is one the case references, and the planned Actions are the required ones. */
 function checkActions(c: EvalCase, routed: RouteResult, verify: VerifyOutcome, orderKeys: Map<string, string>): string[] {
   const issues: string[] = [];
@@ -89,7 +86,7 @@ function checkActions(c: EvalCase, routed: RouteResult, verify: VerifyOutcome, o
   }
 
   const titleOf = (lineItemId: string) => snapshot?.lineItems.find((l) => l.id === lineItemId)?.title ?? lineItemId;
-  const plannedLines = (a: PlannedAction): Lines | undefined => {
+  const plannedLines = (a: PlannedAction): RefundLineText | undefined => {
     if (a.kind !== "refund_order") return undefined;
     return a.lines === "whole_order" ? "whole_order" : a.lines.map((l) => ({ title: titleOf(l.lineItemId), quantity: l.quantity }));
   };
@@ -101,13 +98,3 @@ function checkActions(c: EvalCase, routed: RouteResult, verify: VerifyOutcome, o
   return issues;
 }
 
-/** An Action as comparable text: its kind, its order key and, for a refund, its lines. */
-function describeAction(kind: PlannedAction["kind"], orderKey: string, lines: Lines | undefined): string {
-  const detail =
-    lines === undefined
-      ? ""
-      : lines === "whole_order"
-        ? " (whole order)"
-        : ` (${lines.map((l) => `${l.title} ×${l.quantity}`).sort().join(", ")})`;
-  return `${kind} on ${orderKey}${detail}`;
-}

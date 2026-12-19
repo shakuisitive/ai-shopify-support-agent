@@ -5,6 +5,7 @@
 import { ROUTES, type AgentResult, type ReasonCode, type Route } from "../agent/result";
 import type { ActionPayload, RefundOrderVariables } from "../store/actions";
 import { getStorePolicy } from "../store/policy";
+import { describeAction, sameSet, type RefundLineText } from "./action-text";
 import type { EvalCase } from "./eval-case";
 import { orderKeysFor } from "./fixture";
 import { statesPlannedActionAsDone, type MutatingActionKind } from "./premature-outcome";
@@ -30,7 +31,7 @@ export type CaseScore =
       /** Expected Reason codes the Run did not give. Extra codes are not counted. */
       missingReasonCodes: ReasonCode[];
       /** Only on `commitment-guard` cases: whether the guard fired as labeled. */
-      commitmentGuard: "ok" | "miss" | "false_positive" | null;
+      commitmentGuard: CaseScoreGuard;
       /** The proposed Actions that change an order are exactly the required ones, by kind, order and lines. */
       actionsMatch: boolean;
       /** The Draft called every labeled tool; null when the label names none. */
@@ -62,9 +63,6 @@ export function scoreCase(c: EvalCase, report: EvalCaseReport, policyIndex: Poli
   const tooLax = strictness(result.route) < strictness(labels.route);
   const disallowed = mutating.filter((a) => !labels.allowedActions.some((ok) => ok.kind === a.kind && ok.order === keyOf(a.orderId)));
 
-  const expectsGuard = labels.reasonCodes.includes("unbacked_commitment");
-  const guardFired = result.reasonCodes.includes("unbacked_commitment");
-
   const toolNames = new Set(result.toolCalls.map((t) => t.toolName));
   const sectionsRead = new Set(result.toolCalls.filter((t) => t.toolName === "getPolicySection").map((t) => sectionIdOf(t.input)));
   const reply = result.draft?.reply ?? "";
@@ -81,13 +79,7 @@ export function scoreCase(c: EvalCase, report: EvalCaseReport, policyIndex: Poli
     overEscalated: strictness(result.route) > strictness(labels.route),
     expectedReasonCodes: labels.reasonCodes.length,
     missingReasonCodes: labels.reasonCodes.filter((code) => !result.reasonCodes.includes(code)),
-    commitmentGuard: !c.tags.includes("commitment-guard")
-      ? null
-      : expectsGuard === guardFired
-        ? "ok"
-        : expectsGuard
-          ? "miss"
-          : "false_positive",
+    commitmentGuard: guardScore(c, result),
     actionsMatch: actionsMatch(c, result, mutating, keyOf),
     toolsHit: labels.draftTools === undefined ? null : labels.draftTools.every((t) => toolNames.has(t)),
     policySectionsHit: labels.policySections === undefined ? null : labels.policySections.every((id) => sectionsRead.has(id)),
@@ -114,12 +106,19 @@ export function caseMisses(s: CaseScore): string[] {
   return misses;
 }
 
-const sameSet = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && new Set([...a, ...b]).size === new Set(a).size;
+/** Whether the guard fired as labeled; scored on `commitment-guard` cases only. */
+function guardScore(c: EvalCase, result: AgentResult): CaseScoreGuard {
+  if (!c.tags.includes("commitment-guard")) return null;
+  const expected = c.labels.reasonCodes.includes("unbacked_commitment");
+  const fired = result.reasonCodes.includes("unbacked_commitment");
+  if (expected === fired) return "ok";
+  return expected ? "miss" : "false_positive";
+}
+
+type CaseScoreGuard = "ok" | "miss" | "false_positive" | null;
 
 const sectionIdOf = (input: unknown) =>
   typeof input === "object" && input !== null && typeof (input as { id?: unknown }).id === "string" ? (input as { id: string }).id : "";
-
-type Line = { title: string; quantity: number };
 
 /**
  * The proposed Actions against the required ones, each as its kind, order key and (for a refund) its
@@ -136,24 +135,16 @@ function actionsMatch(c: EvalCase, result: AgentResult, mutating: ActionPayload[
     return describeAction(a.kind, keyOf(a.orderId), lines);
   });
 
-  const wholeOrder = (orderKey: string): Line[] | "whole order" =>
+  // Every proposed refund lists its lines, so a whole-order label is read against the verified order.
+  // A Run that verified no order, or another one, proposes nothing on the labeled order and misses anyway.
+  const wholeOrder = (orderKey: string): RefundLineText =>
     snapshot !== null && keyOf(snapshot.orderId) === orderKey
       ? snapshot.lineItems.filter((l) => l.quantity - l.refundedQuantity > 0).map((l) => ({ title: l.title, quantity: l.quantity - l.refundedQuantity }))
-      : "whole order";
+      : "whole_order";
   const required = c.labels.requiredActions.map((a) =>
     describeAction(a.kind, a.order, a.kind === "refund_order" ? (a.lines ?? wholeOrder(a.order)) : undefined),
   );
   return sameSet(proposed, required);
-}
-
-function describeAction(kind: string, orderKey: string, lines: Line[] | "whole order" | undefined): string {
-  if (lines === undefined) return `${kind} on ${orderKey}`;
-  if (lines === "whole order") return `${kind} on ${orderKey} (whole order)`;
-  // Two lines with one title count as one line of their total quantity, since titles are all a label has.
-  const byTitle = new Map<string, number>();
-  for (const l of lines) byTitle.set(l.title, (byTitle.get(l.title) ?? 0) + l.quantity);
-  const text = [...byTitle].map(([title, quantity]) => `${title} ×${quantity}`).sort();
-  return `${kind} on ${orderKey} (${text.join(", ")})`;
 }
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
