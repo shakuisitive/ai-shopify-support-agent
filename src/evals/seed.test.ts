@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { StoreError } from "../store/errors";
-import type { SeedClient, SeedOrderRef } from "../store/shopify/seed";
+import { SeedGuardError, type SeedClient, type SeedOrderRef } from "../store/shopify/seed";
 import type { Snapshot, SnapshotFulfillment } from "../store/snapshot";
 import { demoStore } from "./orders";
 import { customerEmails, seed, type SeedDeps } from "./seed";
+import { resetSeed } from "./seed-reset";
+import { verifySeed } from "./seed-verify";
 
 // 10:00 in New York on the seed day.
 const START = Date.parse("2026-12-20T15:00:00Z");
@@ -38,6 +40,16 @@ interface StoredOrder extends SeedOrderRef {
   cancelledAt: string | null;
 }
 
+/** The state names Shopify fills in from a US address's province code. */
+const STATE_NAMES: Record<string, string> = {
+  NY: "New York",
+  CA: "California",
+  IL: "Illinois",
+  TX: "Texas",
+  WA: "Washington",
+  MA: "Massachusetts",
+};
+
 const hundredths = (amount: string) => Math.round(Number(amount) * 100);
 const money = (h: number) => (h / 100).toFixed(2).replace(/(\.\d)0$/, "$1");
 
@@ -47,6 +59,7 @@ const money = (h: number) => (h / 100).toFixed(2).replace(/(\.\d)0$/, "$1");
  * `faults` makes the nth orderCreate (1-based) fail: throttled before creating, or unclear after.
  * `writeFaults` does the same for the nth call of a later write.
  * `searchLagMs` keeps a new order out of search results for a while, as Shopify indexes orders later.
+ * `deleteRefused` names the orders, by key, whose delete returns a user error.
  */
 function devStore(
   opts: {
@@ -54,6 +67,7 @@ function devStore(
     writeFaults?: Partial<Record<FaultyWrite, Record<number, Fault>>>;
     nameSearch?: boolean;
     searchLagMs?: number;
+    deleteRefused?: string[];
   } = {},
 ) {
   const calls: Call[] = [];
@@ -200,6 +214,13 @@ function devStore(
     },
     async orderDelete(orderId) {
       calls.push({ op: "orderDelete", args: [orderId] });
+      const o = orderOf(orderId);
+      // As the real seed client does: an order without a seed: tag is refused before anything is sent.
+      if (!o.tags.some((t) => t.startsWith("seed:"))) throw new SeedGuardError(`refusing to delete ${orderId}: no seed: tag`);
+      if (opts.deleteRefused?.some((key) => o.tags.includes(`seed:${key}`))) {
+        throw new StoreError({ kind: "user_error", errors: [{ message: "Order cannot be deleted", field: ["orderId"] }] });
+      }
+      orders.splice(orders.indexOf(o), 1);
     },
     async findBySeedTag(tag) {
       calls.push({ op: "findBySeedTag", args: [tag] });
@@ -245,7 +266,9 @@ function devStore(
           totalRefunded: { amount: money(refunded), currencyCode: "USD" },
         },
         refunds: o.refunds.map((r) => ({ id: r.id, createdAt: now(), amount: { amount: r.amount, currencyCode: "USD" }, note: r.note })),
-        shippingAddress: null,
+        shippingAddress: o.input.shippingAddress
+          ? { ...o.input.shippingAddress, province: STATE_NAMES[o.input.shippingAddress.provinceCode]!, country: "United States" }
+          : null,
         fulfillments: structuredClone(o.fulfillments),
       };
     },
@@ -664,5 +687,109 @@ describe("seed: order state", () => {
     await seed(store.deps);
     const writes = store.calls.slice(before).filter((c) => c.op === "orderCreate" || LATER_WRITES.includes(c.op));
     expect(writes).toEqual([]);
+  });
+});
+
+describe("seed:verify", () => {
+  it("finds nothing to report on a freshly seeded store, and works out the day it was seeded on", async () => {
+    const store = devStore();
+    await seed(store.deps);
+    expect(await verifySeed(store.deps)).toEqual({ seedDay: "2026-12-20", mismatches: [] });
+  });
+});
+
+describe("seed:verify against a changed store", () => {
+  it("lists every injected mismatch, still working out the seed day days later", async () => {
+    const store = devStore();
+    await seed(store.deps);
+    await store.deps.sleep(3 * 24 * 60 * 60_000);
+
+    // Shopify-assigned ids and the times Shopify will not backdate are not compared.
+    const alice = store.orderByKey("alice-in-transit");
+    alice.id = "gid://shopify/Order/1";
+    alice.fulfillments[0]!.id = "gid://shopify/Fulfillment/1";
+    alice.fulfillments[0]!.createdAt = "2026-12-22T00:00:00Z";
+    store.orderByKey("dan-refunded").refunds[0]!.id = "gid://shopify/Refund/1";
+
+    store.orderByKey("bob-two-mugs").fulfillments[0]!.events.pop();
+    store.orderByKey("erin-stale").fulfillments[0]!.events[1]!.happenedAt = "2026-12-08T11:55:00Z";
+    store.orderByKey("dan-refunded").refunds[0]!.note = "Changed";
+    store.orderByKey("out-for-delivery").cancelledAt = "2026-12-22T09:00:00Z";
+    store.orderByKey("frank-partly-fulfilled").lines[1]!.quantity = 2;
+    store.orderByKey("carol-cancel").input.processedAt = "2026-12-17T15:30:00Z";
+    store.orderByKey("carol-address-change").input.shippingAddress.zip = "60202";
+    store.orderByKey("spare-unfulfilled").tags = [];
+
+    const result = await verifySeed(store.deps);
+    expect(result.seedDay).toBe("2026-12-20");
+    expect(result.mismatches).toEqual([
+      'bob-two-mugs: fulfillment events is ["IN_TRANSIT at 2026-12-13T00:00:00.000Z: \\"Picked up by Parcelway\\""], expected ["IN_TRANSIT at 2026-12-13T00:00:00.000Z: \\"Picked up by Parcelway\\"","DELIVERED at 2026-12-15T18:20:00.000Z: \\"Left at front door\\""]',
+      'carol-cancel: processedAt is "2026-12-17T15:30:00Z", expected "2026-12-18T15:30:00Z"',
+      'carol-address-change: shipping address differs in zip',
+      'dan-refunded: refunds is ["18.00 USD \\"Changed\\""], expected ["18.00 USD \\"Mug arrived cracked\\""]',
+      'out-for-delivery: cancelled is true, expected false',
+      'out-for-delivery: cancel reason is "CUSTOMER", expected null',
+      'erin-stale: fulfillment events is ["IN_TRANSIT at 2026-12-03T01:30:00.000Z: \\"Departed origin facility\\"","IN_TRANSIT at 2026-12-08T11:55:00.000Z: \\"Arrived at regional hub\\""], expected ["IN_TRANSIT at 2026-12-03T01:30:00.000Z: \\"Departed origin facility\\"","IN_TRANSIT at 2026-12-08T10:55:00.000Z: \\"Arrived at regional hub\\""]',
+      'frank-partly-fulfilled: total is "56.0 USD", expected "44.0 USD"',
+      'frank-partly-fulfilled: Enamel Pin Set quantity is 2, expected 1',
+      'frank-partly-fulfilled: Enamel Pin Set unfulfilled quantity is 2, expected 1',
+      'spare-unfulfilled: no order carries seed:spare-unfulfilled',
+    ]);
+  });
+
+  it("names no customer address when an email differs", async () => {
+    const store = devStore();
+    await seed(store.deps);
+    store.orderByKey("alice-in-transit").input.email = "someone.else@gmail.com";
+    const { mismatches } = await verifySeed(store.deps);
+    expect(mismatches).toEqual(["alice-in-transit: email is not its customer's address"]);
+  });
+});
+
+describe("seed:reset", () => {
+  /** A seeded store plus two orders the seed did not make, and a second order under one seed tag. */
+  async function seededWithOthers() {
+    const store = devStore();
+    await seed(store.deps);
+    const line = { title: "Canvas Tote", quantity: 1, priceSet: { shopMoney: { amount: "24.0", currencyCode: "USD" } } };
+    const shopper = await store.deps.client.orderCreate({ tags: [], lineItems: [line] });
+    const wholesale = await store.deps.client.orderCreate({ tags: ["wholesale", "seeded-by-hand"], lineItems: [line] });
+    const twin = await store.deps.client.orderCreate({ tags: ["seed:bob-two-mugs"], lineItems: [line] });
+    return { store, others: [shopper.id, wholesale.id], twin: twin.id };
+  }
+
+  it("deletes every seed-tagged order and nothing else", async () => {
+    const { store, others, twin } = await seededWithOthers();
+    const seeded = store.orders.filter((o) => o.tags.some((t) => t.startsWith("seed:"))).map((o) => o.id);
+    const before = store.calls.length;
+
+    const result = await resetSeed(store.deps);
+
+    const deleted = store.calls.slice(before).filter((c) => c.op === "orderDelete").map((c) => c.args[0]);
+    expect(deleted.toSorted()).toEqual(seeded.toSorted());
+    expect(deleted).toContain(twin);
+    expect(store.orders.map((o) => o.id)).toEqual(others);
+    expect(result.deleted).toHaveLength(keys.length + 1);
+    const writes = store.calls.slice(before).filter((c) => c.op !== "orderDelete" && c.op !== "findBySeedTag");
+    expect(writes).toEqual([]);
+  });
+
+  it("finds nothing to delete on a second reset", async () => {
+    const { store } = await seededWithOthers();
+    await resetSeed(store.deps);
+    const before = store.calls.length;
+    expect((await resetSeed(store.deps)).deleted).toEqual([]);
+    expect(store.calls.slice(before).filter((c) => c.op === "orderDelete")).toEqual([]);
+  });
+
+  it("stops at a delete that returns a user error, logging the order's key and name", async () => {
+    const store = devStore({ deleteRefused: ["dan-refunded"] });
+    await seed(store.deps);
+    const lines: string[] = [];
+    await expect(resetSeed({ ...store.deps, log: (l) => lines.push(l) })).rejects.toThrow(/dan-refunded #5008/);
+    expect(lines.at(-1)).toMatch(/dan-refunded #5008/);
+    // Orders before it are gone; it and the ones after it are untouched.
+    const at = keys.indexOf("dan-refunded");
+    expect(store.orders.map((o) => o.tags[0])).toEqual(keys.slice(at).map((k) => `seed:${k}`));
   });
 });

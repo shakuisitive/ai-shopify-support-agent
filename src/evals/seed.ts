@@ -50,7 +50,7 @@ export function customerEmails(base: string, customers: Pick<DemoCustomer, "emai
   return Object.fromEntries(customers.map((c) => [c.emailTag, `${base}+${c.emailTag}@gmail.com`]));
 }
 
-const seedTag = (key: string) => `${SEED_TAG_PREFIX}${key}`;
+export const seedTag = (key: string) => `${SEED_TAG_PREFIX}${key}`;
 
 /** The namespace of seed refund keys. Fixed: changing it changes every key. */
 const REFUND_KEY_NAMESPACE = "6cd360c6-41aa-4d6c-8267-3c68d209e4a3";
@@ -108,7 +108,7 @@ const SEARCH_TRIES = 7;
 const SEARCH_WAIT_MS = 5_000;
 
 /** Runs a search until it finds something, waiting between tries, so an order created moments ago is not missed. */
-async function searchPatiently<T>(deps: Pick<SeedDeps, "sleep">, search: () => Promise<T[]>): Promise<T[]> {
+export async function searchPatiently<T>(deps: Pick<SeedDeps, "sleep">, search: () => Promise<T[]>): Promise<T[]> {
   for (let tried = 1; ; tried++) {
     const found = await search();
     if (found.length > 0 || tried >= SEARCH_TRIES) return found;
