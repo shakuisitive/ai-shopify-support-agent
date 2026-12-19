@@ -367,7 +367,7 @@ describe("runAgent: address_change", () => {
   });
 
   it("only tells the customer a cancelled order is cancelled, with no Action", async () => {
-    const o = unfulfilledOrder({ cancelledAt: "2026-12-13T12:00:00Z" });
+    const o = unfulfilledOrder({ cancelled: { daysAgo: 1, time: "07:00" } });
     const result = await runAgent(ticket(), deps(mockModel(cls(), draftStep()), { store: storeWith(o), newActionId: counter() }));
 
     expect(result).toMatchObject({ route: "approval", reasonCodes: ["order_cancelled"], actions: [] });
@@ -544,7 +544,7 @@ describe("runAgent: read-only case table", () => {
     { name: "tracking 7 days old is not stale", orders: [fresh], expected: { route: "auto", reasonCodes: [], snapshotName: "#9001" } },
     {
       name: "a cancelled order goes to Approval as order_cancelled",
-      orders: [order(9001, { fulfillmentStatus: "UNFULFILLED", fulfillments: [], cancelledAt: "2026-12-10T12:00:00Z", cancelReason: "CUSTOMER" })],
+      orders: [order(9001, { fulfillmentStatus: "UNFULFILLED", fulfillments: [], cancelled: { daysAgo: 4, time: "07:00" }, cancelReason: "CUSTOMER" })],
       expected: { route: "approval", reasonCodes: ["order_cancelled"], snapshotName: "#9001" },
     },
     {
@@ -857,7 +857,7 @@ describe("runAgent: cancel_order", () => {
     expect(result.draft?.reply).toContain("can no longer be cancelled");
   });
 
-  const cancelled = () => unfulfilledOrder({ cancelledAt: "2026-12-10T12:00:00Z", cancelReason: "CUSTOMER" });
+  const cancelled = () => unfulfilledOrder({ cancelled: { daysAgo: 4, time: "07:00" }, cancelReason: "CUSTOMER" });
 
   it("confirms an already cancelled order as Auto, with no Action", async () => {
     const model = mockModel(cancelCls, toolStep("getOrderDetails", {}), draftStep({ reply: "Hi Dana, your order #9001 has already been cancelled." }));
@@ -1067,7 +1067,7 @@ describe("runAgent: refund_request", () => {
   });
 
   it("says a cancelled order's refund will be looked at by the team, with no Action", async () => {
-    const cancelled = unfulfilledOrder({ cancelledAt: "2026-12-10T12:00:00Z", cancelReason: "CUSTOMER" });
+    const cancelled = unfulfilledOrder({ cancelled: { daysAgo: 4, time: "07:00" }, cancelReason: "CUSTOMER" });
     const model = mockModel(refundCls(), draftStep({ reply: "Hi Dana, your order was cancelled and the team will confirm the refund." }));
     const result = await runAgent(ticket(), deps(model, { store: storeWith(cancelled), newActionId: counter() }));
 

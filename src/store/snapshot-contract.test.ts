@@ -32,7 +32,7 @@ function orderFor(s: Snapshot, now: Date): SharedOrder {
     fulfillmentStatus: s.fulfillmentStatus,
     financialStatus: s.financialStatus,
     returnStatus: s.returnStatus,
-    cancelledAt: s.cancelledAt,
+    cancelled: s.cancelledAt === null ? null : offsetOf(s.cancelledAt, now),
     cancelReason: s.cancelReason,
     refunds: s.refunds.map(({ createdAt, ...r }) => ({ ...r, at: offsetOf(createdAt, now) })),
     shippingAddress: s.shippingAddress,

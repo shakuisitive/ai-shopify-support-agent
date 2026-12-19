@@ -86,7 +86,7 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
         fulfillmentStatus: o.fulfillmentStatus ?? "UNFULFILLED",
         financialStatus: o.financialStatus === undefined ? "PAID" : o.financialStatus,
         returnStatus: o.returnStatus ?? "NO_RETURN",
-        cancelledAt: o.cancelledAt ?? null,
+        cancelledAt: o.cancelled ? at(o.cancelled) : null,
         cancelReason: o.cancelReason ?? null,
         lineItems: o.lineItems.map((l) => {
           const fulfilled = l.fulfilledQuantity ?? 0;
@@ -209,7 +209,7 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
       if (!job.applied) {
         job.applied = true;
         const o = orders.find((x) => x.id === job.orderId)!;
-        o.cancelledAt = opts.now.toISOString().replace(".000Z", "Z");
+        o.cancelled = { daysAgo: 0 };
         o.cancelReason = "CUSTOMER";
         if (job.refund) {
           // The whole remaining balance goes back to the original payment methods.
@@ -233,7 +233,7 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
       guard("readCancelState");
       const o = orders.find((x) => x.id === orderId);
       if (!o) throw new StoreError({ kind: "not_found", what: "order" });
-      return { cancelledAt: o.cancelledAt ?? null };
+      return { cancelledAt: o.cancelled ? at(o.cancelled) : null };
     },
 
     async updateShippingAddress(payload) {

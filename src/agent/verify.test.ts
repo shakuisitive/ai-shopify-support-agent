@@ -230,26 +230,26 @@ describe("verifyOrder: store failures", () => {
 });
 
 describe("verifyOrder: several numbers in one extracted string", () => {
-  it("counts \"5001 and 5002\" as two orders and gives ambiguous_order", async () => {
-    const out = await run(storeWith(order(5001), order(5002)), { orderNumbers: ["5001 and 5002"] });
+  it("counts \"9101 and 9102\" as two orders and gives ambiguous_order", async () => {
+    const out = await run(storeWith(order(9101), order(9102)), { orderNumbers: ["9101 and 9102"] });
     expect(out).toEqual({ kind: "ambiguous_order", snapshot: null });
   });
 
   it("splits a string before the lookup, so no lookup ever sees the whole string", async () => {
-    const real = storeWith(order(5001), order(5002));
+    const real = storeWith(order(9101), order(9102));
     const seen: string[] = [];
     const store: Store = { ...real, findOrdersByNumber: (raw) => (seen.push(raw), real.findOrdersByNumber(raw)) };
-    await run(store, { orderNumbers: ["#5001, #5002"] });
+    await run(store, { orderNumbers: ["#9101, #9102"] });
     expect(seen.every((s) => /^#\d+$/.test(s))).toBe(true);
   });
 
   it("counts a number repeated inside one string as one order", async () => {
-    const out = await run(storeWith(order(5001)), { orderNumbers: ["5001 or #5001"] });
+    const out = await run(storeWith(order(9101)), { orderNumbers: ["9101 or #9101"] });
     expect(out.kind).toBe("verified");
   });
 
   it("combines numbers across entries and strings", async () => {
-    const out = await run(storeWith(order(5001), order(5002)), { orderNumbers: ["#5001", "5002"] });
+    const out = await run(storeWith(order(9101), order(9102)), { orderNumbers: ["#9101", "9102"] });
     expect(out.kind).toBe("ambiguous_order");
   });
 });
