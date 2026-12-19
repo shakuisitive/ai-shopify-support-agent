@@ -4,7 +4,7 @@
 export type RefundLineText = "whole_order" | { title: string; quantity: number }[];
 
 /** Whether two lists hold the same values the same number of times, ignoring order. */
-export function sameSet(a: readonly string[], b: readonly string[]): boolean {
+export function sameItems(a: readonly string[], b: readonly string[]): boolean {
   if (a.length !== b.length) return false;
   const [x, y] = [[...a].sort(), [...b].sort()];
   return x.every((v, i) => v === y[i]);

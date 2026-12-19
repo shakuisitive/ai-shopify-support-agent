@@ -21,7 +21,7 @@ describe("estimateRunUsage", () => {
     expect(estimate).toEqual({ source: "cache", runs: 2, usage: { inputTokens: 2501, cachedInputTokens: 500, outputTokens: 200 } });
   });
 
-  it("falls back to the end-of-module-2 demo average when nothing is recorded", () => {
+  it("falls back to the recorded demo average when nothing is recorded", () => {
     expect(estimateRunUsage([])).toEqual({ source: "demo", runs: 0, usage: DEMO_RUN_USAGE });
     // 21,114 input and 1,471 output tokens over the demo's 9 Runs, none cached.
     expect(DEMO_RUN_USAGE).toEqual({ inputTokens: 2346, cachedInputTokens: 0, outputTokens: 164 });

@@ -54,7 +54,8 @@ export class UnknownModelError extends Error {
   }
 }
 
-const micros = (usd: number) => Math.round(usd * 1e6);
+/** A USD amount in whole micro-dollars. */
+export const usdToMicros = (usd: number) => Math.round(usd * 1e6);
 
 /**
  * Cost in whole micro-dollars (1 µ$ = $0.000001). Sums exact integer
@@ -66,8 +67,8 @@ export function costMicros(table: PriceTable, modelId: string, usage: TokenUsage
   const u = usageSchema.parse(usage);
   const uncached = u.inputTokens - u.cachedInputTokens;
   const scaled =
-    uncached * micros(price.inputUsdPer1M) +
-    u.cachedInputTokens * micros(price.cachedInputUsdPer1M) +
-    u.outputTokens * micros(price.outputUsdPer1M);
+    uncached * usdToMicros(price.inputUsdPer1M) +
+    u.cachedInputTokens * usdToMicros(price.cachedInputUsdPer1M) +
+    u.outputTokens * usdToMicros(price.outputUsdPer1M);
   return Math.round(scaled / 1_000_000);
 }

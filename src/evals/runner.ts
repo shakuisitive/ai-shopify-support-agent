@@ -19,6 +19,7 @@ import {
   NO_USAGE,
   projectCostMicros,
   readSpendTotalMicros,
+  overCap,
   SpendCapError,
   tokenUsageOf,
   type SpendProjection,
@@ -105,15 +106,18 @@ export interface EvalReport {
 export async function runEvals(input: EvalRunInput): Promise<EvalReport> {
   const { cacheMode, prices, spend } = input;
   const { provider, modelId } = input.models.agent;
-  if (cacheMode !== "replay" && spend === undefined) throw new Error("A run that can call the model must be metered: pass the spend ledger");
 
+  let metered: { mode: "live" | "fresh"; spend: SpendSettings } | undefined;
+  if (cacheMode !== "replay") {
+    if (spend === undefined) throw new Error("A run that can call the model must be metered: pass the spend ledger");
+    metered = { mode: cacheMode, spend };
+  }
   let projection: SpendProjection | undefined;
-  if (spend !== undefined && cacheMode !== "replay") {
-    projection = await project(input, readSpendTotalMicros(spend.ledgerFile));
-    spend.onProjected?.(projection);
-    const { capMicros } = spend;
-    if (capMicros !== undefined && projection.spentSoFarMicros + projection.projectedMicros > capMicros && !spend.force) {
-      throw new SpendCapError(projection.spentSoFarMicros, projection.projectedMicros, capMicros);
+  if (metered !== undefined) {
+    projection = await project(input, readSpendTotalMicros(metered.spend.ledgerFile));
+    metered.spend.onProjected?.(projection);
+    if (overCap(projection, metered.spend.capMicros) && !metered.spend.force) {
+      throw new SpendCapError(projection.spentSoFarMicros, projection.projectedMicros, metered.spend.capMicros);
     }
   }
 
@@ -121,14 +125,14 @@ export async function runEvals(input: EvalRunInput): Promise<EvalReport> {
   for (const c of input.cases) cases.push(await runCase(c, input, cacheMode));
   const recordedCostMicros = costMicros(prices, modelId, cases.map((r) => addUsage(r.usage.cache, r.usage.model)).reduce(addUsage, NO_USAGE));
   const report = { cacheMode, provider, modelId, cases, recordedCostMicros };
-  if (spend === undefined || projection === undefined) return { ...report, spend: null };
+  if (metered === undefined || projection === undefined) return { ...report, spend: null };
 
   const usage = cases.map((r) => r.usage.model).reduce(addUsage, NO_USAGE);
   const spentMicros = costMicros(prices, modelId, usage);
-  const forced = spend.capMicros !== undefined && projection.spentSoFarMicros + projection.projectedMicros > spend.capMicros;
-  appendSpend(spend.ledgerFile, {
-    at: (spend.now?.() ?? new Date()).toISOString(),
-    cacheMode: cacheMode as "live" | "fresh",
+  const forced = overCap(projection, metered.spend.capMicros);
+  appendSpend(metered.spend.ledgerFile, {
+    at: (metered.spend.now?.() ?? new Date()).toISOString(),
+    cacheMode: metered.mode,
     modelId,
     priceTableVersion: prices.version,
     cases: cases.length,
@@ -141,7 +145,7 @@ export async function runEvals(input: EvalRunInput): Promise<EvalReport> {
     ...report,
     spend: {
       projection,
-      ...(spend.capMicros === undefined ? {} : { capMicros: spend.capMicros }),
+      ...(metered.spend.capMicros === undefined ? {} : { capMicros: metered.spend.capMicros }),
       forced,
       spentMicros,
       totalMicros: projection.spentSoFarMicros + spentMicros,

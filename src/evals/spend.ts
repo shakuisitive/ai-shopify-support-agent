@@ -5,13 +5,13 @@
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
-import { costMicros, type PriceTable, type TokenUsage } from "../config/prices";
+import { costMicros, usdToMicros, type PriceTable, type TokenUsage } from "../config/prices";
 
 /** The spend ledger, relative to the repo root. */
 export const SPEND_LEDGER_FILE = ".spend/ledger.jsonl";
 
 /**
- * The mean usage of one agent Run in the end-of-module-2 demo (21,114 input and 1,471 output tokens
+ * The mean usage of one agent Run in the first recorded demo of the agent on gpt-6-luna (21,114 input and 1,471 output tokens
  * over 9 Runs, none cached), rounded up. The estimate when no recorded Run is there to average.
  */
 export const DEMO_RUN_USAGE: TokenUsage = { inputTokens: 2346, cachedInputTokens: 0, outputTokens: 164 };
@@ -85,22 +85,26 @@ export interface SpendProjection {
   spentSoFarMicros: number;
 }
 
-/** `MODEL_SPEND_CAP_USD` in micro-dollars; unset means no cap. */
-export const capMicrosOf = (usd: number | undefined): number | undefined => (usd === undefined ? undefined : Math.round(usd * 1e6));
+/** Whether a run with this projection would take the ledger past the cap; never without a cap. */
+export const overCap = (p: SpendProjection, capMicros: number | undefined): capMicros is number =>
+  capMicros !== undefined && p.spentSoFarMicros + p.projectedMicros > capMicros;
 
-const tokenCount = z.number().int().nonnegative();
+/** `MODEL_SPEND_CAP_USD` in micro-dollars; unset means no cap. */
+export const capMicrosOf = (usd: number | undefined): number | undefined => (usd === undefined ? undefined : usdToMicros(usd));
+
+const count = z.number().int().nonnegative();
 
 const spendEntrySchema = z.strictObject({
   at: z.iso.datetime(),
   cacheMode: z.enum(["live", "fresh"]),
   modelId: z.string().min(1),
   priceTableVersion: z.string().min(1),
-  cases: tokenCount,
+  cases: count,
   /** Calls answered by the model, not the cache. */
-  modelCalls: tokenCount,
+  modelCalls: count,
   /** Usage of the calls answered by the model. */
-  usage: z.strictObject({ inputTokens: tokenCount, cachedInputTokens: tokenCount, outputTokens: tokenCount }),
-  costMicros: tokenCount,
+  usage: z.strictObject({ inputTokens: count, cachedInputTokens: count, outputTokens: count }),
+  costMicros: count,
   /** The run went past the cap with `--force`. */
   forced: z.boolean(),
 });

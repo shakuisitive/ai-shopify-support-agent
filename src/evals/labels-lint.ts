@@ -10,7 +10,7 @@ import { applyRefundPreview } from "../agent/run-agent";
 import { capHistory, readTicketFacts } from "../agent/ticket-input";
 import { verifyOrder, type VerifyOutcome } from "../agent/verify";
 import { getStorePolicy, policyConfig } from "../store/policy";
-import { describeAction, sameSet, type RefundLineText } from "./action-text";
+import { describeAction, sameItems, type RefundLineText } from "./action-text";
 import type { DraftReasonCode, EvalCase } from "./eval-case";
 import { buildEvalFixture } from "./fixture";
 
@@ -73,7 +73,7 @@ function checkRouteAndCodes(c: EvalCase, routed: RouteResult, verify: VerifyOutc
   if (!routes.includes(labeled)) issues.push(`the rules give ${routes.join(" or ")}, labeled ${labeled}`);
 
   const codes = [...new Set([...routed.reasonCodes, ...declared])];
-  if (!sameSet(codes, reasonCodes)) issues.push(`the rules give [${codes.join(", ")}], labeled [${reasonCodes.join(", ")}]`);
+  if (!sameItems(codes, reasonCodes)) issues.push(`the rules give [${codes.join(", ")}], labeled [${reasonCodes.join(", ")}]`);
   return issues;
 }
 
@@ -94,7 +94,7 @@ function checkActions(c: EvalCase, routed: RouteResult, verify: VerifyOutcome, o
   const required = c.labels.requiredActions.map((a) =>
     describeAction(a.kind, a.order, a.kind === "refund_order" ? (a.lines ?? "whole_order") : undefined),
   );
-  if (!sameSet(planned, required)) issues.push(`the rules plan [${planned.join("; ")}], labeled [${required.join("; ")}]`);
+  if (!sameItems(planned, required)) issues.push(`the rules plan [${planned.join("; ")}], labeled [${required.join("; ")}]`);
   return issues;
 }
 

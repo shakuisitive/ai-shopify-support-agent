@@ -48,7 +48,7 @@ export function describeProjection(p: SpendProjection, capMicros: number | undef
   const basis =
     source === "cache"
       ? `the mean of ${runs} cached Run${runs === 1 ? "" : "s"}`
-      : "the end-of-module-2 demo average";
+      : "the recorded demo average";
   const perRun = `${usage.inputTokens} in (${usage.cachedInputTokens} cached) / ${usage.outputTokens} out tokens per Run, ${basis}`;
   const cap = capMicros === undefined ? "no cap" : `cap ${usd(capMicros)}`;
   return `projected ${usd(p.projectedMicros)} for ${p.uncachedRuns} uncached Run${p.uncachedRuns === 1 ? "" : "s"} at ${perRun}; spent so far ${usd(p.spentSoFarMicros)}, ${cap}`;
