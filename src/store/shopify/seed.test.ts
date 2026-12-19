@@ -102,6 +102,87 @@ describe("findBySeedTag", () => {
   });
 });
 
+describe("fulfillmentOrders", () => {
+  it("returns each fulfillment order with its status and line item quantities", async () => {
+    const { sent, transport } = harness([
+      json({
+        data: {
+          order: {
+            id: "gid://shopify/Order/1",
+            fulfillmentOrders: {
+              nodes: [
+                {
+                  id: "gid://shopify/FulfillmentOrder/11",
+                  status: "IN_PROGRESS",
+                  lineItems: {
+                    nodes: [
+                      {
+                        id: "gid://shopify/FulfillmentOrderLineItem/21",
+                        totalQuantity: 2,
+                        remainingQuantity: 1,
+                        lineItem: { id: "gid://shopify/LineItem/31", title: "Ceramic Mug" },
+                      },
+                      {
+                        id: "gid://shopify/FulfillmentOrderLineItem/22",
+                        totalQuantity: 1,
+                        remainingQuantity: 1,
+                        lineItem: { id: "gid://shopify/LineItem/32", title: "Linen Apron" },
+                      },
+                    ],
+                  },
+                },
+                { id: "gid://shopify/FulfillmentOrder/12", status: "CLOSED", lineItems: { nodes: [] } },
+              ],
+            },
+          },
+        },
+      }),
+    ]);
+    const seed = createSeedClient(config, config.storeDomain, transport);
+    const out = await seed.fulfillmentOrders("gid://shopify/Order/1");
+    expect(sent[0]!.variables).toEqual({ id: "gid://shopify/Order/1" });
+    expect(out).toEqual([
+      {
+        id: "gid://shopify/FulfillmentOrder/11",
+        status: "IN_PROGRESS",
+        lineItems: [
+          {
+            id: "gid://shopify/FulfillmentOrderLineItem/21",
+            lineItemId: "gid://shopify/LineItem/31",
+            title: "Ceramic Mug",
+            totalQuantity: 2,
+            remainingQuantity: 1,
+          },
+          {
+            id: "gid://shopify/FulfillmentOrderLineItem/22",
+            lineItemId: "gid://shopify/LineItem/32",
+            title: "Linen Apron",
+            totalQuantity: 1,
+            remainingQuantity: 1,
+          },
+        ],
+      },
+      { id: "gid://shopify/FulfillmentOrder/12", status: "CLOSED", lineItems: [] },
+    ]);
+  });
+
+  it("returns an empty list for an order with no fulfillment orders", async () => {
+    const { transport } = harness([
+      json({ data: { order: { id: "gid://shopify/Order/2", fulfillmentOrders: { nodes: [] } } } }),
+    ]);
+    const seed = createSeedClient(config, config.storeDomain, transport);
+    expect(await seed.fulfillmentOrders("gid://shopify/Order/2")).toEqual([]);
+  });
+
+  it("reports an order that does not exist as not_found", async () => {
+    const { transport } = harness([json({ data: { order: null } })]);
+    const seed = createSeedClient(config, config.storeDomain, transport);
+    const err = await seed.fulfillmentOrders("gid://shopify/Order/3").catch((e) => e);
+    expect(err).toBeInstanceOf(StoreError);
+    expect(err.detail).toEqual({ kind: "not_found", what: "order" });
+  });
+});
+
 describe("orderDelete tag guard", () => {
   it("deletes an order carrying a seed: tag", async () => {
     const { sent, transport } = harness([

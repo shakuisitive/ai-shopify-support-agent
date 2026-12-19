@@ -45,6 +45,22 @@ const READ_ORDER_TAGS = `query($id: ID!) {
   order(id: $id) { id tags }
 }`;
 
+// Seed orders have one or two fulfillment orders of a few lines, well under these pages.
+const READ_FULFILLMENT_ORDERS = `query($id: ID!) {
+  order(id: $id) {
+    id
+    fulfillmentOrders(first: 50) {
+      nodes {
+        id
+        status
+        lineItems(first: 100) {
+          nodes { id totalQuantity remainingQuantity lineItem { id title } }
+        }
+      }
+    }
+  }
+}`;
+
 const FIND_BY_TAG = `query($query: String!) {
   orders(first: 100, query: $query) {
     nodes { id name tags }
@@ -69,10 +85,47 @@ export interface SeedOrderRef {
   tags: string[];
 }
 
+export interface SeedFulfillmentOrderLine {
+  /** The fulfillment-order line item id that fulfillmentCreate takes. */
+  id: string;
+  /** The order line item it fulfils. */
+  lineItemId: string;
+  title: string;
+  totalQuantity: number;
+  remainingQuantity: number;
+}
+export interface SeedFulfillmentOrder {
+  id: string;
+  /** Shopify's FulfillmentOrderStatus, e.g. OPEN, IN_PROGRESS, CLOSED. */
+  status: string;
+  lineItems: SeedFulfillmentOrderLine[];
+}
+
+interface FulfillmentOrdersResponse {
+  order: {
+    fulfillmentOrders: {
+      nodes: {
+        id: string;
+        status: string;
+        lineItems: {
+          nodes: {
+            id: string;
+            totalQuantity: number;
+            remainingQuantity: number;
+            lineItem: { id: string; title: string };
+          }[];
+        };
+      }[];
+    };
+  } | null;
+}
+
 export interface SeedClient {
   orderCreate(order: SeedOrderInput, options?: Record<string, unknown>): Promise<{ id: string; name: string }>;
   fulfillmentCreate(fulfillment: SeedFulfillmentInput): Promise<{ id: string }>;
   fulfillmentEventCreate(event: SeedFulfillmentEventInput): Promise<{ id: string }>;
+  /** The order's fulfillment orders, with the ids and quantities fulfillmentCreate needs. */
+  fulfillmentOrders(orderId: string): Promise<SeedFulfillmentOrder[]>;
   /** Refuses an order that does not carry a `seed:` tag. */
   orderDelete(orderId: string): Promise<void>;
   /** Orders carrying exactly this tag, which must start with `seed:`. */
@@ -118,6 +171,22 @@ export function createSeedClientFrom(client: ShopifyClient): SeedClient {
       const created = unwrap(data.fulfillmentEventCreate).fulfillmentEvent;
       if (!created) throw new StoreError({ kind: "unclear", message: "fulfillmentEventCreate returned no event" });
       return created;
+    },
+
+    async fulfillmentOrders(orderId) {
+      const data = await client.read<FulfillmentOrdersResponse>(READ_FULFILLMENT_ORDERS, { id: orderId });
+      if (!data.order) throw new StoreError({ kind: "not_found", what: "order" });
+      return data.order.fulfillmentOrders.nodes.map((fo) => ({
+        id: fo.id,
+        status: fo.status,
+        lineItems: fo.lineItems.nodes.map((li) => ({
+          id: li.id,
+          lineItemId: li.lineItem.id,
+          title: li.lineItem.title,
+          totalQuantity: li.totalQuantity,
+          remainingQuantity: li.remainingQuantity,
+        })),
+      }));
     },
 
     async orderDelete(orderId) {
