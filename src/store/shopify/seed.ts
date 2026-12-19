@@ -45,15 +45,18 @@ const READ_ORDER_TAGS = `query($id: ID!) {
   order(id: $id) { id tags }
 }`;
 
-// Seed orders have one or two fulfillment orders of a few lines, well under these pages.
+// Seed orders have one or two fulfillment orders of a few lines, well under these pages;
+// a fuller page is refused rather than read partly.
 const READ_FULFILLMENT_ORDERS = `query($id: ID!) {
   order(id: $id) {
     id
     fulfillmentOrders(first: 50) {
+      pageInfo { hasNextPage }
       nodes {
         id
         status
         lineItems(first: 100) {
+          pageInfo { hasNextPage }
           nodes { id totalQuantity remainingQuantity lineItem { id title } }
         }
       }
@@ -104,10 +107,12 @@ export interface SeedFulfillmentOrder {
 interface FulfillmentOrdersResponse {
   order: {
     fulfillmentOrders: {
+      pageInfo: { hasNextPage: boolean };
       nodes: {
         id: string;
         status: string;
         lineItems: {
+          pageInfo: { hasNextPage: boolean };
           nodes: {
             id: string;
             totalQuantity: number;
@@ -176,17 +181,22 @@ export function createSeedClientFrom(client: ShopifyClient): SeedClient {
     async fulfillmentOrders(orderId) {
       const data = await client.read<FulfillmentOrdersResponse>(READ_FULFILLMENT_ORDERS, { id: orderId });
       if (!data.order) throw new StoreError({ kind: "not_found", what: "order" });
-      return data.order.fulfillmentOrders.nodes.map((fo) => ({
-        id: fo.id,
-        status: fo.status,
-        lineItems: fo.lineItems.nodes.map((li) => ({
-          id: li.id,
-          lineItemId: li.lineItem.id,
-          title: li.lineItem.title,
-          totalQuantity: li.totalQuantity,
-          remainingQuantity: li.remainingQuantity,
-        })),
-      }));
+      const page = data.order.fulfillmentOrders;
+      if (page.pageInfo.hasNextPage) throw new Error(`${orderId} has more fulfillment orders than one page`);
+      return page.nodes.map((fo) => {
+        if (fo.lineItems.pageInfo.hasNextPage) throw new Error(`${fo.id} has more line items than one page`);
+        return {
+          id: fo.id,
+          status: fo.status,
+          lineItems: fo.lineItems.nodes.map((li) => ({
+            id: li.id,
+            lineItemId: li.lineItem.id,
+            title: li.lineItem.title,
+            totalQuantity: li.totalQuantity,
+            remainingQuantity: li.remainingQuantity,
+          })),
+        };
+      });
     },
 
     async orderDelete(orderId) {

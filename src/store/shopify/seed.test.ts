@@ -110,11 +110,13 @@ describe("fulfillmentOrders", () => {
           order: {
             id: "gid://shopify/Order/1",
             fulfillmentOrders: {
+              pageInfo: { hasNextPage: false },
               nodes: [
                 {
                   id: "gid://shopify/FulfillmentOrder/11",
                   status: "IN_PROGRESS",
                   lineItems: {
+                    pageInfo: { hasNextPage: false },
                     nodes: [
                       {
                         id: "gid://shopify/FulfillmentOrderLineItem/21",
@@ -131,7 +133,7 @@ describe("fulfillmentOrders", () => {
                     ],
                   },
                 },
-                { id: "gid://shopify/FulfillmentOrder/12", status: "CLOSED", lineItems: { nodes: [] } },
+                { id: "gid://shopify/FulfillmentOrder/12", status: "CLOSED", lineItems: { pageInfo: { hasNextPage: false }, nodes: [] } },
               ],
             },
           },
@@ -168,10 +170,46 @@ describe("fulfillmentOrders", () => {
 
   it("returns an empty list for an order with no fulfillment orders", async () => {
     const { transport } = harness([
-      json({ data: { order: { id: "gid://shopify/Order/2", fulfillmentOrders: { nodes: [] } } } }),
+      json({ data: { order: { id: "gid://shopify/Order/2", fulfillmentOrders: { pageInfo: { hasNextPage: false }, nodes: [] } } } }),
     ]);
     const seed = createSeedClient(config, config.storeDomain, transport);
     expect(await seed.fulfillmentOrders("gid://shopify/Order/2")).toEqual([]);
+  });
+
+  it("refuses to return a partial list when there are more fulfillment orders than one page", async () => {
+    const { transport } = harness([
+      json({
+        data: {
+          order: {
+            id: "gid://shopify/Order/4",
+            fulfillmentOrders: {
+              pageInfo: { hasNextPage: true },
+              nodes: [{ id: "gid://shopify/FulfillmentOrder/41", status: "OPEN", lineItems: { pageInfo: { hasNextPage: false }, nodes: [] } }],
+            },
+          },
+        },
+      }),
+    ]);
+    const seed = createSeedClient(config, config.storeDomain, transport);
+    await expect(seed.fulfillmentOrders("gid://shopify/Order/4")).rejects.toThrow(/more fulfillment orders/);
+  });
+
+  it("refuses to return a partial list when a fulfillment order has more line items than one page", async () => {
+    const { transport } = harness([
+      json({
+        data: {
+          order: {
+            id: "gid://shopify/Order/5",
+            fulfillmentOrders: {
+              pageInfo: { hasNextPage: false },
+              nodes: [{ id: "gid://shopify/FulfillmentOrder/51", status: "OPEN", lineItems: { pageInfo: { hasNextPage: true }, nodes: [] } }],
+            },
+          },
+        },
+      }),
+    ]);
+    const seed = createSeedClient(config, config.storeDomain, transport);
+    await expect(seed.fulfillmentOrders("gid://shopify/Order/5")).rejects.toThrow(/more line items/);
   });
 
   it("reports an order that does not exist as not_found", async () => {
