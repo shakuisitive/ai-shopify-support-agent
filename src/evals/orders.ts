@@ -1,12 +1,17 @@
 /**
- * Shared orders definition: the orders the fake store serves and the seed writes to the dev store.
+ * Shared orders: the order shape the fake store serves, and the demo store, the committed customers,
+ * catalogue and orders that the fake store serves by default and the seed writes to the dev store.
  * Same import path, one copy only.
  */
 import { z } from "zod";
+import { usStateCode } from "../agent/address";
 import { agentConfig } from "../agent/config";
 import { address, fulfillment, money } from "../store/snapshot";
 import { policyConfig } from "../store/policy/config";
 import { demoStoreDefinition } from "./demo-store-data";
+
+/** A lower-case slug: a demo customer's email tag or an order key. Safe inside an email address and a Shopify tag. */
+const slug = z.string().regex(/^[a-z0-9-]+$/);
 
 /** Wall-clock time of day, `HH:mm` or `HH:mm:ss`. */
 const timeOfDay = z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/);
@@ -30,7 +35,7 @@ const sharedRefund = z.strictObject({ id: z.string(), at: dayOffset, amount: mon
 
 const orderFields = z.strictObject({
   /** Stable key of a demo store order. The seed tags the order it creates `seed:<key>`. */
-  key: z.string().regex(/^[a-z0-9-]+$/).optional(),
+  key: slug.optional(),
   id: z.string(),
   name: z.string(),
   customerFirstName: z.string(),
@@ -74,7 +79,7 @@ const orderFields = z.strictObject({
  * in tests or recorded fixtures gives its `email` outright. Exactly one of the two.
  */
 export const sharedOrderSchema = z.xor([
-  orderFields.extend({ emailTag: z.string().regex(/^[a-z0-9-]+$/), email: z.never().optional() }),
+  orderFields.extend({ emailTag: slug, email: z.never().optional() }),
   orderFields.extend({ email: z.string().min(1), emailTag: z.never().optional() }),
 ]);
 
@@ -95,20 +100,6 @@ export function evalEmailOf(order: SharedOrder): string {
   return order.emailTag !== undefined ? evalEmailForTag(order.emailTag) : order.email;
 }
 
-
-/** US state and DC codes with the names Shopify returns for them. */
-const US_STATES: Record<string, string> = {
-  AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado",
-  CT: "Connecticut", DE: "Delaware", DC: "District of Columbia", FL: "Florida", GA: "Georgia",
-  HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky",
-  LA: "Louisiana", ME: "Maine", MD: "Maryland", MA: "Massachusetts", MI: "Michigan", MN: "Minnesota",
-  MS: "Mississippi", MO: "Missouri", MT: "Montana", NE: "Nebraska", NV: "Nevada", NH: "New Hampshire",
-  NJ: "New Jersey", NM: "New Mexico", NY: "New York", NC: "North Carolina", ND: "North Dakota",
-  OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania", RI: "Rhode Island",
-  SC: "South Carolina", SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont",
-  VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming",
-};
-
 const CARRIER = "Parcelway";
 const MINUTES_PER_DAY = 24 * 60;
 /**
@@ -128,7 +119,7 @@ const latest = (offsets: TimedOffset[]): TimedOffset | undefined =>
 const hasTime = (o: DayOffset): o is TimedOffset => o.time !== undefined;
 
 const demoCustomer = z.strictObject({
-  emailTag: z.string().regex(/^[a-z0-9-]+$/),
+  emailTag: slug,
   firstName: z.string().min(1),
   lastName: z.string().min(1),
 });
@@ -137,8 +128,8 @@ const catalogueItem = z.strictObject({ title: z.string().min(1), unitPrice: z.st
 
 /** A demo store order: a stable key and a demo customer's tag. The dates rule asks for a fixed local time on every date. */
 const demoOrder = orderFields.extend({
-  key: z.string().regex(/^[a-z0-9-]+$/),
-  emailTag: z.string().regex(/^[a-z0-9-]+$/),
+  key: slug,
+  emailTag: slug,
 });
 
 type DemoOrder = z.infer<typeof demoOrder>;
@@ -163,7 +154,7 @@ function checkDates(o: DemoOrder, issue: Issue): void {
     if (!hasTime(offset)) issue(`${o.key}: ${what} needs a fixed local time`);
   }
   for (const f of o.fulfillments ?? []) {
-    if (f.estimatedDeliveryAt !== null) issue(`${o.key}: fulfillment ${f.id} estimatedDeliveryAt is not a day offset with a fixed local time`);
+    if (f.estimatedDeliveryAt !== null) issue(`${o.key}: fulfillment ${f.id} estimatedDeliveryAt must be null, since it would be a date without a day offset`);
   }
 }
 
@@ -192,7 +183,7 @@ function checkWindowEdges(o: DemoOrder, issue: Issue): void {
 
 function checkLines(o: DemoOrder, catalogue: Map<string, string>, issue: Issue): void {
   for (const l of o.lineItems) {
-    if (catalogue.get(l.title) === undefined || catalogue.get(l.title) !== l.unitPrice) {
+    if (l.unitPrice === undefined || catalogue.get(l.title) !== l.unitPrice) {
       issue(`${o.key}: line ${l.id} is not a catalogue item at its catalogue price`);
     }
     if (l.requiresShipping !== true) issue(`${o.key}: line ${l.id} must require shipping`);
@@ -202,8 +193,8 @@ function checkLines(o: DemoOrder, catalogue: Map<string, string>, issue: Issue):
 function checkAddress(o: DemoOrder, issue: Issue): void {
   const a = o.shippingAddress;
   if (!a || a.countryCode !== "US") return;
-  const name = a.provinceCode === null ? undefined : US_STATES[a.provinceCode];
-  if (name === undefined || a.province !== name || a.country !== "United States") {
+  const isStateCode = a.provinceCode !== null && usStateCode(a.provinceCode) === a.provinceCode;
+  if (!isStateCode || usStateCode(a.province) !== a.provinceCode || a.country !== "United States") {
     issue(`${o.key}: a US address needs a state code, its state's name and the country "United States"`);
   }
 }

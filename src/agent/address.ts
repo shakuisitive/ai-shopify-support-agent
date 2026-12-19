@@ -30,7 +30,7 @@ export function normaliseCountryCode(value: string | null): string | null {
 }
 
 /** A US state as its code, from the code or the full name. */
-function usStateCode(province: string | null): string | null {
+export function usStateCode(province: string | null): string | null {
   const text = clean(province);
   if (text === null) return null;
   const upper = text.toUpperCase();

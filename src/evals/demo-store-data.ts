@@ -43,10 +43,10 @@ const at = (daysAgo: number, time: string): DayOffset => ({ daysAgo, time });
 const money = (hundredths: number) => (hundredths / 100).toFixed(2).replace(/(\.\d)0$/, "$1");
 const hundredths = (amount: string) => Math.round(Number(amount) * 100);
 
-/** Line `n` of order `number`, a catalogue item at its price. Fulfilled and refunded counts default to none. */
-function line(number: number, n: number, title: Title, quantity: number, counts: Partial<Line> = {}): Line {
+/** Line `n` of order `number`, a catalogue item at its price. Fulfilled and refunded counts default to none; `over` sets the refunded count. */
+function line(number: number, n: number, title: Title, quantity: number, over: Pick<Line, "refundedQuantity"> = {}): Line {
   const unitPrice = catalogue.find((c) => c.title === title)!.unitPrice;
-  return { id: `gid://shopify/LineItem/${number}0${n}`, title, quantity, unitPrice, requiresShipping: true, ...counts };
+  return { id: `gid://shopify/LineItem/${number}0${n}`, title, quantity, unitPrice, requiresShipping: true, ...over };
 }
 
 const shipped = (l: Line): Line => ({ ...l, fulfilledQuantity: l.quantity });

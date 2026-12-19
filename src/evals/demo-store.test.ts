@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { agentConfig } from "../agent/config";
 import { isInsideRefundWindow, isTrackingStale } from "../agent/dates";
 import { createFakeStore } from "../store/fake";
+import { policyConfig } from "../store/policy/config";
 import type { Snapshot } from "../store/snapshot";
 import { demoStore, demoStoreSchema, evalEmailForTag, type DemoStore } from "./orders";
 
@@ -15,7 +16,7 @@ describe("demo store roles", () => {
     return Promise.all(refs.map((r) => store.buildSnapshot(r.id)));
   };
   const delivered = (s: Snapshot) => s.fulfillments.flatMap((f) => (f.deliveredAt ? [f.deliveredAt] : []));
-  const inWindow = (s: Snapshot) => isInsideRefundWindow(delivered(s), NOW, ZONE, 30);
+  const inWindow = (s: Snapshot) => isInsideRefundWindow(delivered(s), NOW, ZONE, policyConfig.refundWindowDays.value);
   const latestStatus = (s: Snapshot) => s.fulfillments[0]?.events.at(-1)?.status;
   const stale = (s: Snapshot) =>
     s.fulfillments.some((f) => isTrackingStale(f, NOW, ZONE, agentConfig.staleTrackingDays));
