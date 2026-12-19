@@ -765,6 +765,16 @@ describe("route: refund_request line matching", () => {
       lines: [{ lineItemId: LINE_1, quantity: 1 }, { lineItemId: LINE_2, quantity: 2 }],
     },
     { name: "the full quantity bought", snap: many(), items: [{ title: "Ceramic Mug", quantity: 3 }], lines: [{ lineItemId: LINE_2, quantity: 3 }] },
+    { name: "one word of the title on several lines", snap: many(), items: [{ title: "Mug", quantity: null }], lines: [{ lineItemId: LINE_2, quantity: 3 }] },
+    { name: "a plural of a word of the title", snap: many(), items: [{ title: "mugs", quantity: 2 }], lines: [{ lineItemId: LINE_2, quantity: 2 }] },
+    { name: "a plural with filler words", snap: many(), items: [{ title: "the two mugs", quantity: 2 }], lines: [{ lineItemId: LINE_2, quantity: 2 }] },
+    { name: "the title's words in the plural", snap: many(), items: [{ title: "both Canvas Totes", quantity: null }], lines: [{ lineItemId: LINE_1, quantity: 2 }] },
+    {
+      name: "a plural ending in -es",
+      snap: deliveredOrder(3, { lineItems: [TOTE, { ...MUG, title: "Gift Box" }] }),
+      items: [{ title: "my gift boxes", quantity: 1 }],
+      lines: [{ lineItemId: LINE_2, quantity: 1 }],
+    },
   ])("plans the refund for the matched lines: $name", ({ snap, items, lines }) => {
     expect(refundRoute(snap, { mentionedItems: items })).toMatchObject({
       route: "approval",
@@ -776,7 +786,14 @@ describe("route: refund_request line matching", () => {
 
   it.each([
     { name: "a title that matches no line on several lines", snap: many(), items: [{ title: "Wool Hat", quantity: null }] },
-    { name: "a partial title on several lines", snap: many(), items: [{ title: "Mug", quantity: null }] },
+    { name: "a word that is in no title on several lines", snap: many(), items: [{ title: "mug lids", quantity: null }] },
+    {
+      name: "a word shared by the titles of two lines",
+      snap: deliveredOrder(3, { lineItems: [{ ...MUG, id: LINE_1, title: "Travel Mug" }, MUG] }),
+      items: [{ title: "the mugs", quantity: 1 }],
+    },
+    { name: "only filler words on several lines", snap: many(), items: [{ title: "the two of them", quantity: null }] },
+    { name: "a plural mention with a quantity above what was bought", snap: many(), items: [{ title: "the mugs", quantity: 4 }] },
     { name: "one matched and one unmatched item", snap: many(), items: [{ title: "Canvas Tote", quantity: 1 }, { title: "Wool Hat", quantity: null }] },
     { name: "a quantity above what was bought on one line", snap: one(), items: [{ title: "Canvas Tote", quantity: 3 }] },
     { name: "a quantity above what was bought on several lines", snap: many(), items: [{ title: "Ceramic Mug", quantity: 4 }] },

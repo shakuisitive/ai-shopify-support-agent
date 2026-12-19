@@ -231,7 +231,35 @@ function planCancel(snapshot: Snapshot, policy: RouteInput["policyConfig"]): Can
   return cancelAction(snapshot);
 }
 
-const normaliseTitle = (title: string): string => title.trim().replace(/\s+/g, " ").toLowerCase();
+/** Words that say which or how many, not what: dropped from titles and mentions before they are compared. */
+const FILLER_WORDS = new Set([
+  ...["a", "an", "the", "my", "our", "your", "his", "her", "their", "this", "that", "these", "those", "it", "them"],
+  ...["of", "both", "all", "some", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"],
+]);
+
+/** A simple English plural back to its singular: -ies to -y, -es after s, x, z, ch or sh, and a lone -s. */
+function singularise(word: string): string {
+  if (word.length > 4 && word.endsWith("ies")) return `${word.slice(0, -3)}y`;
+  if (/(s|x|z|ch|sh)es$/.test(word)) return word.slice(0, -2);
+  if (word.length > 3 && /[^s]s$/.test(word)) return word.slice(0, -1);
+  return word;
+}
+
+/** The words of a title or mention that name the item: lower case, singular, with filler words and numbers dropped. */
+const itemWords = (text: string): string[] =>
+  text
+    .toLowerCase()
+    .replace(/['’]s\b/g, "")
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w !== "" && !FILLER_WORDS.has(w) && !/^\d+$/.test(w))
+    .map(singularise);
+
+/** Every word left in the mention is in the line's title; a mention with no words left names nothing. */
+function mentionMatchesTitle(mention: string, title: string): boolean {
+  const words = itemWords(mention);
+  const titleWords = new Set(itemWords(title));
+  return words.length > 0 && words.every((w) => titleWords.has(w));
+}
 
 type LineItem = Snapshot["lineItems"][number];
 
@@ -239,15 +267,15 @@ type LineItem = Snapshot["lineItems"][number];
 type LineMatch = { kind: "matched"; lines: RefundLines } | { kind: "unmatched" };
 
 /**
- * A one-line order maps any mentioned item to that line; several lines match by exact normalised
- * title (a title shared by two lines is no match). Nothing mentioned means the whole order. A
- * quantity above what was bought on a line is no match.
+ * A one-line order maps any mentioned item to that line; on several lines a mention matches a line
+ * when all its words are in the line's title, and must match exactly one line. Nothing mentioned
+ * means the whole order. A quantity above what was bought on a line is no match.
  */
 function matchRefundLines(lineItems: readonly LineItem[], mentioned: Extracted["lineItems"]): LineMatch {
   if (mentioned.length === 0) return { kind: "matched", lines: "whole_order" };
   const wanted = new Map<string, { line: LineItem; quantity: number }>();
   for (const item of mentioned) {
-    const candidates = lineItems.length === 1 ? lineItems : lineItems.filter((l) => normaliseTitle(l.title) === normaliseTitle(item.title));
+    const candidates = lineItems.length === 1 ? lineItems : lineItems.filter((l) => mentionMatchesTitle(item.title, l.title));
     if (candidates.length !== 1) return { kind: "unmatched" };
     const [line] = candidates;
     if (line === undefined) return { kind: "unmatched" };

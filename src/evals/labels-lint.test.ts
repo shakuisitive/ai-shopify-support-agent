@@ -159,17 +159,8 @@ describe("lintLabels on Actions and the Draft's reading", () => {
   });
 });
 
-/** Cases labeled with the right answer that today's routing rules do not give yet, so their lint is expected to fail. */
-const AHEAD_OF_THE_RULES = new Set(["bob-two-mugs-chipped"]);
-
 describe("labels:lint", () => {
-  const cases = (ahead: boolean) => evalCases.filter((c) => AHEAD_OF_THE_RULES.has(c.id) === ahead).map((c) => [c.id, c] as const);
-
-  it.each(cases(false))("%s has labels that follow the routing rules", async (_, c) => {
-    expect(await lintLabels(c)).toEqual([]);
-  });
-
-  it.fails.each(cases(true))("%s is labeled ahead of the routing rules", async (_, c) => {
+  it.each(evalCases.map((c) => [c.id, c] as const))("%s has labels that follow the routing rules", async (_, c) => {
     expect(await lintLabels(c)).toEqual([]);
   });
 });
