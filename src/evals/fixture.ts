@@ -26,6 +26,10 @@ export function buildEvalFixture(c: EvalCase): EvalFixture {
     messages: c.messages.map((m) => ({ ...m })),
     otherOpenTickets: c.otherOpenTickets.map((offset) => ({ createdAt: new Date(instantDaysAgo(now, timeZone, offset)) })),
   };
-  const orderKeys = new Map([...demoStore.orders, ...c.extraOrders].map((o) => [o.id, o.key!]));
-  return { store, ticket, now, timeZone, orderKeys };
+  return { store, ticket, now, timeZone, orderKeys: orderKeysFor(c) };
+}
+
+/** Order id to order key, for the demo store and the case's extra orders. */
+export function orderKeysFor(c: EvalCase): Map<string, string> {
+  return new Map([...demoStore.orders, ...c.extraOrders].map((o) => [o.id, o.key!]));
 }
