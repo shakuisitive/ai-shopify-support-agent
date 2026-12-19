@@ -775,6 +775,17 @@ describe("route: refund_request line matching", () => {
       items: [{ title: "my gift boxes", quantity: 1 }],
       lines: [{ lineItemId: LINE_2, quantity: 1 }],
     },
+    ...[
+      { singular: "Phone Case", plural: "the phone cases" },
+      { singular: "Hoodie", plural: "hoodies" },
+      { singular: "Tea Cozy", plural: "tea cozies" },
+      { singular: "Crème Candle", plural: "creme candles" },
+    ].map(({ singular, plural }) => ({
+      name: `"${plural}" for a ${singular}`,
+      snap: deliveredOrder(3, { lineItems: [TOTE, { ...MUG, title: singular }] }),
+      items: [{ title: plural, quantity: 1 }],
+      lines: [{ lineItemId: LINE_2, quantity: 1 }],
+    })),
   ])("plans the refund for the matched lines: $name", ({ snap, items, lines }) => {
     expect(refundRoute(snap, { mentionedItems: items })).toMatchObject({
       route: "approval",

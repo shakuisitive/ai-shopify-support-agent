@@ -237,28 +237,37 @@ const FILLER_WORDS = new Set([
   ...["of", "both", "all", "some", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"],
 ]);
 
-/** A simple English plural back to its singular: -ies to -y, -es after s, x, z, ch or sh, and a lone -s. */
-function singularise(word: string): string {
-  if (word.length > 4 && word.endsWith("ies")) return `${word.slice(0, -3)}y`;
-  if (/(s|x|z|ch|sh)es$/.test(word)) return word.slice(0, -2);
-  if (word.length > 3 && /[^s]s$/.test(word)) return word.slice(0, -1);
-  return word;
+/**
+ * A word and the singulars a simple English plural could come from: a lone -s dropped, -es dropped
+ * after s, x, z, ch or sh, and -ies as -y. Both "cases" (case) and "boxes" (box) are covered because
+ * every reading is kept.
+ */
+function singularForms(word: string): Set<string> {
+  const forms = new Set([word]);
+  if (word.length > 3 && /[^s]s$/.test(word)) forms.add(word.slice(0, -1));
+  if (/(s|x|z|ch|sh)es$/.test(word)) forms.add(word.slice(0, -2));
+  if (word.length > 4 && word.endsWith("ies")) forms.add(`${word.slice(0, -3)}y`);
+  return forms;
 }
 
-/** The words of a title or mention that name the item: lower case, singular, with filler words and numbers dropped. */
-const itemWords = (text: string): string[] =>
+/** The words of a title or mention that name the item, each with its singular forms: lower case, no accents, filler words and numbers dropped. */
+const itemWords = (text: string): Set<string>[] =>
   text
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
     .toLowerCase()
     .replace(/['’]s\b/g, "")
     .split(/[^a-z0-9]+/)
     .filter((w) => w !== "" && !FILLER_WORDS.has(w) && !/^\d+$/.test(w))
-    .map(singularise);
+    .map(singularForms);
+
+const sameWord = (a: Set<string>, b: Set<string>): boolean => [...a].some((form) => b.has(form));
 
 /** Every word left in the mention is in the line's title; a mention with no words left names nothing. */
 function mentionMatchesTitle(mention: string, title: string): boolean {
   const words = itemWords(mention);
-  const titleWords = new Set(itemWords(title));
-  return words.length > 0 && words.every((w) => titleWords.has(w));
+  const titleWords = itemWords(title);
+  return words.length > 0 && words.every((w) => titleWords.some((t) => sameWord(w, t)));
 }
 
 type LineItem = Snapshot["lineItems"][number];
