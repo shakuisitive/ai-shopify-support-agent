@@ -47,7 +47,7 @@ if (!result.customNames) {
   for (const [key, name] of Object.entries(result.names)) console.log(`  ${key} ${name}`);
 }
 
-// A finished seed is a checked seed.
-const verified = await verifySeed(deps);
+// A finished seed is a checked seed. Patient, since search may not have caught up with new orders yet.
+const verified = await verifySeed({ ...deps, patient: true });
 for (const line of verifyReport(verified)) console.log(line);
 if (verified.mismatches.length > 0) process.exitCode = 1;

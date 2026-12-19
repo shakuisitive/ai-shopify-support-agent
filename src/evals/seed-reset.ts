@@ -27,13 +27,20 @@ export async function resetSeed(deps: ResetDeps): Promise<ResetResult> {
       try {
         await deps.client.orderDelete(ref.id);
       } catch (e) {
-        const why = e instanceof StoreError ? e.detail.kind : "refused";
-        deps.log(`${key} ${ref.name}: delete failed (${why}), stopping`);
-        throw new Error(`${key} ${ref.name}: delete failed (${why})`, { cause: e });
+        const failure = `${key} ${ref.name}: delete failed (${reasonOf(e)})`;
+        deps.log(`${failure}, stopping`);
+        throw new Error(failure, { cause: e });
       }
       deps.log(`deleted ${key} ${ref.name}`);
       deleted.push({ key, name: ref.name });
     }
   }
   return { deleted };
+}
+
+/** Why a delete failed: Shopify's own words for a user error, which say whether a close and untag would do instead. */
+function reasonOf(e: unknown): string {
+  if (!(e instanceof StoreError)) return e instanceof Error ? e.message : String(e);
+  const { detail } = e;
+  return detail.kind === "user_error" ? `user error: ${detail.errors.map((x) => x.message).join("; ")}` : detail.kind;
 }

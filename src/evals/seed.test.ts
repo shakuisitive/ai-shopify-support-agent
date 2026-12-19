@@ -723,6 +723,7 @@ describe("seed:verify against a changed store", () => {
     const result = await verifySeed(store.deps);
     expect(result.seedDay).toBe("2026-12-20");
     expect(result.mismatches).toEqual([
+      "orders disagree on the seed day: 13 on 2026-12-20, 1 on 2026-12-19",
       'bob-two-mugs: fulfillment events is ["IN_TRANSIT at 2026-12-13T00:00:00.000Z: \\"Picked up by Parcelway\\""], expected ["IN_TRANSIT at 2026-12-13T00:00:00.000Z: \\"Picked up by Parcelway\\"","DELIVERED at 2026-12-15T18:20:00.000Z: \\"Left at front door\\""]',
       'carol-cancel: processedAt is "2026-12-17T15:30:00Z", expected "2026-12-18T15:30:00Z"',
       'carol-address-change: shipping address differs in zip',
@@ -735,6 +736,26 @@ describe("seed:verify against a changed store", () => {
       'frank-partly-fulfilled: Enamel Pin Set unfulfilled quantity is 2, expected 1',
       'spare-unfulfilled: no order carries seed:spare-unfulfilled',
     ]);
+  });
+
+  it("says once that the orders disagree on the seed day, besides each order off it", async () => {
+    const store = devStore();
+    await seed(store.deps);
+    store.orderByKey("carol-cancel").input.processedAt = "2026-12-17T15:30:00Z";
+    const { seedDay, mismatches } = await verifySeed(store.deps);
+    expect(seedDay).toBe("2026-12-20");
+    expect(mismatches[0]).toBe("orders disagree on the seed day: 14 on 2026-12-20, 1 on 2026-12-19");
+  });
+
+  it("reports a missing order at once unless asked to wait for search, and finds a just-created one when it waits", async () => {
+    const store = devStore();
+    await seed(store.deps);
+    const lagging = store.orderByKey("spare-unfulfilled");
+    lagging.searchableAt = store.deps.clock() + 8_000;
+    const before = store.deps.clock();
+    expect((await verifySeed(store.deps)).mismatches).toEqual(["spare-unfulfilled: no order carries seed:spare-unfulfilled"]);
+    expect(store.deps.clock()).toBe(before);
+    expect((await verifySeed({ ...store.deps, patient: true })).mismatches).toEqual([]);
   });
 
   it("names no customer address when an email differs", async () => {
@@ -786,7 +807,7 @@ describe("seed:reset", () => {
     const store = devStore({ deleteRefused: ["dan-refunded"] });
     await seed(store.deps);
     const lines: string[] = [];
-    await expect(resetSeed({ ...store.deps, log: (l) => lines.push(l) })).rejects.toThrow(/dan-refunded #5008/);
+    await expect(resetSeed({ ...store.deps, log: (l) => lines.push(l) })).rejects.toThrow("dan-refunded #5008: delete failed (user error: Order cannot be deleted)");
     expect(lines.at(-1)).toMatch(/dan-refunded #5008/);
     // Orders before it are gone; it and the ones after it are untouched.
     const at = keys.indexOf("dan-refunded");

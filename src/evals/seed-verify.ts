@@ -2,7 +2,7 @@
  * The `seed:verify` operation: reads every seeded order from the allowed dev store and lists where it
  * differs from the demo store definition. Read-only. Shopify-assigned ids are never compared.
  */
-import type { Snapshot } from "../store/snapshot";
+import type { Money, Snapshot } from "../store/snapshot";
 import { instantDaysAgo } from "../store/fake-dates";
 import type { DayOffset, DemoStore } from "./orders";
 import { searchPatiently, seedTag, type SeedDeps } from "./seed";
@@ -12,6 +12,11 @@ type DemoOrder = DemoStore["orders"][number];
 export type VerifyDeps = Pick<SeedDeps, "sleep" | "definition" | "emails" | "timeZone"> & {
   client: Pick<SeedDeps["client"], "findBySeedTag">;
   store: Pick<SeedDeps["store"], "buildSnapshot">;
+  /**
+   * Keep searching a while before taking an order as missing, as right after a seed, when search has
+   * not yet caught up with the orders just created. Off, a missing order is reported at once.
+   */
+  patient?: boolean;
 };
 
 export interface VerifyResult {
@@ -21,26 +26,38 @@ export interface VerifyResult {
   mismatches: string[];
 }
 
+type Read = { order: DemoOrder; snap: Snapshot } | { order: DemoOrder; missing: string };
+
 /**
  * Finds each definition order by its seed tag, reads it through the normal store reader and compares
  * it with the definition. Day offsets are resolved against the seed day, worked out from the orders'
- * own `processedAt` and offsets; the most common day wins, and an order off it shows as a
- * `processedAt` mismatch. Only backdated dates are compared: `processedAt` and tracking event times.
- * Fulfillment, refund and cancel times hold the moment the seed ran, so only their presence counts.
+ * own `processedAt` and offsets. When the orders disagree, that is a mismatch of its own, the day most
+ * orders give wins, and each order off it shows as a `processedAt` mismatch. Only backdated dates are
+ * compared: `processedAt` and tracking event times. Fulfillment, refund and cancel times hold the
+ * moment the seed ran, so only their presence counts.
  */
 export async function verifySeed(deps: VerifyDeps): Promise<VerifyResult> {
-  const read: { order: DemoOrder; snap?: Snapshot; problem?: string }[] = [];
+  const reads: Read[] = [];
   for (const order of deps.definition.orders) {
-    // Patient, so a verify right after a seed still finds the orders search has not caught up with.
-    const refs = await searchPatiently(deps, () => deps.client.findBySeedTag(seedTag(order.key)));
-    if (refs.length === 1) read.push({ order, snap: await deps.store.buildSnapshot(refs[0]!.id) });
-    else read.push({ order, problem: `${order.key}: ${refs.length === 0 ? "no order carries" : `${refs.length} orders carry`} ${seedTag(order.key)}` });
+    const tag = seedTag(order.key);
+    const search = () => deps.client.findBySeedTag(tag);
+    const refs = deps.patient ? await searchPatiently(deps, search) : await search();
+    if (refs.length === 1) reads.push({ order, snap: await deps.store.buildSnapshot(refs[0]!.id) });
+    else reads.push({ order, missing: `${order.key}: ${refs.length === 0 ? "no order carries" : `${refs.length} orders carry`} ${tag}` });
   }
-  const seedDay = mostCommon(read.flatMap(({ order, snap }) => (snap ? [seedDayOf(deps.timeZone, order, snap)] : [])));
-  const anchor = seedDay && new Date(Temporal.PlainDate.from(seedDay).toZonedDateTime({ timeZone: deps.timeZone }).epochMilliseconds);
-  const mismatches = read.flatMap(({ order, snap, problem }) =>
-    snap && anchor ? compare(deps, order, snap, (offset) => instantDaysAgo(anchor, deps.timeZone, offset)) : [problem!],
-  );
+  const days = countDays(reads.flatMap((r) => ("snap" in r ? [seedDayOf(deps.timeZone, r.order, r.snap)] : [])));
+  const seedDay = days[0]?.[0] ?? null;
+  const mismatches: string[] = [];
+  if (days.length > 1) {
+    mismatches.push(`orders disagree on the seed day: ${days.map(([day, n]) => `${n} on ${day}`).join(", ")}`);
+  }
+  if (seedDay !== null) {
+    const anchor = new Date(Temporal.PlainDate.from(seedDay).toZonedDateTime({ timeZone: deps.timeZone }).epochMilliseconds);
+    const at = (offset: DayOffset) => instantDaysAgo(anchor, deps.timeZone, offset);
+    for (const r of reads) mismatches.push(...("snap" in r ? compare(deps, r.order, r.snap, at) : [r.missing]));
+  } else {
+    for (const r of reads) if ("missing" in r) mismatches.push(r.missing);
+  }
   return { seedDay, mismatches };
 }
 
@@ -53,16 +70,14 @@ function seedDayOf(timeZone: string, order: DemoOrder, snap: Snapshot): string {
     .toString();
 }
 
-function mostCommon(values: string[]): string | null {
+/** Each day with how many orders give it, most first, ties broken by the later day. */
+function countDays(days: string[]): [string, number][] {
   const counts = new Map<string, number>();
-  for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
-  let best: string | null = null;
-  for (const [v, n] of counts) if (best === null || n > counts.get(best)!) best = v;
-  return best;
+  for (const d of days) counts.set(d, (counts.get(d) ?? 0) + 1);
+  return [...counts].sort(([a, m], [b, n]) => n - m || Temporal.PlainDate.compare(b, a));
 }
 
 const hundredths = (amount: string) => Math.round(Number(amount) * 100);
-const sameMoney = (a: string, b: string) => hundredths(a) === hundredths(b);
 const show = (value: unknown) => JSON.stringify(value);
 
 /** Every difference between a seeded order and its definition. */
@@ -85,14 +100,13 @@ function compare(deps: VerifyDeps, order: DemoOrder, snap: Snapshot, at: (o: Day
   differs("cancelled", snap.cancelledAt !== null, !!order.cancelled);
   differs("cancel reason", snap.cancelReason, order.cancelReason ?? null);
 
-  const total = snap.totals.orderTotal;
-  if (!sameMoney(total.amount, order.total) || total.currencyCode !== order.currency) {
-    differs("total", `${total.amount} ${total.currencyCode}`, `${order.total} ${order.currency}`);
-  }
-  const refunded = snap.totals.totalRefunded;
-  if (!sameMoney(refunded.amount, order.totalRefunded) || refunded.currencyCode !== order.currency) {
-    differs("total refunded", `${refunded.amount} ${refunded.currencyCode}`, `${order.totalRefunded} ${order.currency}`);
-  }
+  const differsMoney = (what: string, actual: Money, expected: string) => {
+    if (hundredths(actual.amount) !== hundredths(expected) || actual.currencyCode !== order.currency) {
+      differs(what, `${actual.amount} ${actual.currencyCode}`, `${expected} ${order.currency}`);
+    }
+  };
+  differsMoney("total", snap.totals.orderTotal, order.total);
+  differsMoney("total refunded", snap.totals.totalRefunded, order.totalRefunded);
 
   out.push(...compareLines(order, snap));
 
