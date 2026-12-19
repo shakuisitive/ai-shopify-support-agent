@@ -1,7 +1,7 @@
 import type { EvalCaseInput } from "../eval-case";
 
 const NOW = "2026-12-19T15:00:00Z";
-const noAddress = { lineItems: [], newAddress: null };
+const noItemsOrAddress = { lineItems: [], newAddress: null };
 
 export const orderStatusCases: EvalCaseInput[] = [
   {
@@ -21,7 +21,7 @@ export const orderStatusCases: EvalCaseInput[] = [
     orders: ["alice-in-transit"],
     labels: {
       intents: ["order_status"],
-      extracted: { orderNumbers: ["#5001"], ...noAddress },
+      extracted: { orderNumbers: ["#5001"], ...noItemsOrAddress },
       flags: [],
       route: "auto",
       reasonCodes: [],
@@ -39,7 +39,7 @@ export const orderStatusCases: EvalCaseInput[] = [
     storeFault: { unreachable: ["findOrdersByNumber"] },
     labels: {
       intents: ["order_status"],
-      extracted: { orderNumbers: ["5001"], ...noAddress },
+      extracted: { orderNumbers: ["5001"], ...noItemsOrAddress },
       flags: [],
       route: "escalate",
       reasonCodes: ["store_unavailable"],

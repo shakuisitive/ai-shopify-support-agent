@@ -10,7 +10,7 @@ import { address, fulfillment, money } from "../store/snapshot";
 import { policyConfig } from "../store/policy/config";
 import { demoStoreDefinition } from "./demo-store-data";
 
-/** A lower-case slug: a demo customer's email tag or an order key. Safe inside an email address and a Shopify tag. */
+/** A lower-case slug: a demo customer's email tag, an order key or an eval case id. Safe inside an email address and a Shopify tag. */
 export const slug = z.string().regex(/^[a-z0-9-]+$/);
 
 /** Wall-clock time of day, `HH:mm` or `HH:mm:ss`. */

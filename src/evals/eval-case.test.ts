@@ -52,6 +52,8 @@ describe("evalCaseSchema", () => {
       labelsWith({ requiredActions: [{ kind: "cancel_order", order: "alice-in-transit", lines: [{ title: "Canvas Tote", quantity: 1 }] }], allowedActions: [{ kind: "cancel_order", order: "alice-in-transit" }] }),
       "only a refund",
     ],
+    ["an allowed Action on an order the case does not reference", labelsWith({ allowedActions: [{ ...refund, order: "bob-two-mugs" }] }), "allowed refund_order"],
+    ["a smoke case that is fixture-only", { ...valid, tags: ["smoke", "fixture-only"], storeFault: { unreachable: ["buildSnapshot"] } }, "smoke"],
     ["an unknown tag", { ...valid, tags: ["flaky" as "smoke"] }, "tags"],
     ["an id that is not a slug", { ...valid, id: "Alice Case" }, "id"],
   ])("rejects %s", (_, input, mentions) => {

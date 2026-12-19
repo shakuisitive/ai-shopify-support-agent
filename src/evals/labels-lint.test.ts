@@ -164,3 +164,21 @@ describe("labels:lint", () => {
     expect(await lintLabels(c)).toEqual([]);
   });
 });
+
+describe("lintLabels on Shopify's refund preview", () => {
+  it("expects a reply-only decline when the preview leaves nothing to refund", async () => {
+    const refunded = apronWith({
+      extracted: { orderNumbers: ["#5012"], lineItems: [{ title: "Ceramic Mug", quantity: 1 }], newAddress: null },
+      reasonCodes: ["policy_decline"],
+      requiredActions: [],
+      allowedActions: [],
+      draftTools: [],
+    });
+    expect(await lint({ ...refunded, sender: { customer: "erin" }, orders: ["partly-refunded"] })).toEqual([]);
+  });
+
+  it("expects a store outage when the preview cannot reach the store", async () => {
+    const down = apronWith({ route: "escalate", reasonCodes: ["store_unavailable"], requiredActions: [], draftTools: [] });
+    expect(await lint({ ...down, tags: ["fixture-only"], storeFault: { unreachable: ["previewRefund"] } })).toEqual([]);
+  });
+});

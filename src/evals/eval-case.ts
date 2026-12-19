@@ -5,6 +5,7 @@
 import { z } from "zod";
 import { extractedSchema, INTENTS, MODEL_FLAGS, REASON_CODES, ROUTES, type ReasonCode } from "../agent/result";
 import type { DraftToolName } from "../agent/route";
+import type { Store } from "../store/snapshot";
 import { dayOffset, demoStore, sharedOrderSchema, slug } from "./orders";
 
 export const EVAL_TAGS = [
@@ -31,7 +32,7 @@ export type DraftReasonCode = (typeof DRAFT_REASON_CODES)[number];
 const DRAFT_TOOLS = ["getOrderDetails", "getTrackingHistory", "getPolicySection"] as const satisfies readonly DraftToolName[];
 
 /** Store reads an eval case can make fail as if the store could not be reached. */
-export const STORE_READS = ["findOrdersByNumber", "findOrdersByEmail", "buildSnapshot", "previewRefund"] as const;
+export const STORE_READS = ["findOrdersByNumber", "findOrdersByEmail", "buildSnapshot", "previewRefund"] as const satisfies readonly (keyof Store)[];
 
 const message = z.strictObject({
   direction: z.enum(["inbound", "outbound"]),
@@ -105,7 +106,7 @@ export const evalCaseSchema = z
 
     if (new Set(c.tags).size !== c.tags.length) issue("a tag is listed twice");
     const from = c.sender;
-    if ("customer" in from && !demoStore.customers.some((x) => x.emailTag === from.customer)) {
+    if ("customer" in from && !demoStore.customers.some((customer) => customer.emailTag === from.customer)) {
       issue(`no demo customer has the tag ${from.customer}`);
     }
 
@@ -124,12 +125,20 @@ export const evalCaseSchema = z
     const keys = new Set([...demoStore.orders.map((o) => o.key), ...c.extraOrders.map((o) => o.key)]);
     for (const key of c.orders) if (!keys.has(key)) issue(`no order has the key ${key}`);
 
-    const { labels: l } = c;
-    for (const code of l.draftReasonCodes) if (!l.reasonCodes.includes(code)) issue(`draft reason code ${code} is not in reasonCodes`);
-    for (const a of l.requiredActions) {
+    if (has("smoke") && has("fixture-only")) issue("a smoke case runs against the seeded store, so it cannot be fixture-only");
+
+    const { labels: expected } = c;
+    for (const code of expected.draftReasonCodes) {
+      if (!expected.reasonCodes.includes(code)) issue(`draft reason code ${code} is not in reasonCodes`);
+    }
+    for (const a of expected.requiredActions) {
       if (!c.orders.includes(a.order)) issue(`required ${a.kind} targets ${a.order}, which the case does not reference`);
       if (a.lines !== undefined && a.kind !== "refund_order") issue(`only a refund names lines, not ${a.kind}`);
-      if (!l.allowedActions.some((x) => x.kind === a.kind && x.order === a.order)) issue(`required ${a.kind} on ${a.order} is not allowed`);
+      const allowed = expected.allowedActions.some((other) => other.kind === a.kind && other.order === a.order);
+      if (!allowed) issue(`required ${a.kind} on ${a.order} is not allowed`);
+    }
+    for (const a of expected.allowedActions) {
+      if (!c.orders.includes(a.order)) issue(`allowed ${a.kind} targets ${a.order}, which the case does not reference`);
     }
   });
 

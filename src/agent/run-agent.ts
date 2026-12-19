@@ -10,7 +10,7 @@ import { applyDraftChecks } from "./draft-checks";
 import type { AgentResult, ModelCallRecord, ReasonCode } from "./result";
 import { escalated as escalatedRoute, floorCodes, route, type FloorFacts, type PlannedAction, type RouteResult } from "./route";
 import { capHistory, readTicketFacts, type TicketInput } from "./ticket-input";
-import { isStoreOutage, verifyOrder } from "./verify";
+import { isStoreOutage, verifyOrder, type VerifyOutcome } from "./verify";
 
 /** Everything `runAgent` needs from outside. It reads no env, system clock, database or tracing. */
 export interface AgentDeps {
@@ -71,7 +71,7 @@ type Previewed = { kind: "ready"; routed: RouteResult } | { kind: "store_unavail
  * already refunded) becomes a reply-only `policy_decline`, so no Action ever refunds nothing. A store
  * outage is reported for the caller to retry.
  */
-async function previewPlannedRefunds(routed: RouteResult, store: AgentDeps["store"], floors: FloorFacts): Promise<Previewed> {
+async function previewPlannedRefunds(routed: RouteResult, store: Pick<Store, "previewRefund">, floors: FloorFacts): Promise<Previewed> {
   const planned: PlannedAction[] = [];
   for (const action of routed.actions) {
     if (action.kind !== "refund_order") {
@@ -100,6 +100,22 @@ async function previewPlannedRefunds(routed: RouteResult, store: AgentDeps["stor
     planned.push({ ...action, preview });
   }
   return { kind: "ready", routed: { ...routed, actions: planned } };
+}
+
+/**
+ * The Route after Shopify's preview of any refund `route()` planned: a refund with nothing left to pay
+ * becomes a reply-only `policy_decline`, and a store outage during the preview Escalates. A refund is
+ * only planned by `route()`; its amounts come from the preview.
+ */
+export async function applyRefundPreview(
+  routed: RouteResult,
+  verify: VerifyOutcome,
+  store: Pick<Store, "previewRefund">,
+  floors: FloorFacts,
+): Promise<RouteResult> {
+  if (routed.route === "escalate") return routed;
+  const previewed = await previewPlannedRefunds(routed, store, floors);
+  return previewed.kind === "ready" ? previewed.routed : escalatedRoute(verify, ["store_unavailable"]);
 }
 
 /**
@@ -141,11 +157,8 @@ export async function runAgent(ticket: TicketInput, deps: AgentDeps): Promise<Ag
     config,
     policyConfig,
   });
-  // A refund is only planned by route(); its amounts come from Shopify's preview.
-  const previewed =
-    routedByRules.route === "escalate" ? ({ kind: "ready", routed: routedByRules } as const) : await previewPlannedRefunds(routedByRules, deps.store, facts);
-  const storeUnavailable = verify.kind === "store_unavailable" || previewed.kind === "store_unavailable";
-  const routed = previewed.kind === "ready" ? previewed.routed : escalatedRoute(verify, ["store_unavailable"]);
+  const routed = await applyRefundPreview(routedByRules, verify, deps.store, facts);
+  const storeUnavailable = routed.reasonCodes.includes("store_unavailable");
 
   const snapshot = verify.kind === "verified" ? verify.snapshot : null;
   const base: AgentResult = {
