@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SharedOrder } from "../evals/orders";
+import type { EmailedOrder, SharedOrder } from "../evals/orders";
 import { StoreError } from "../store/errors";
 import { createFakeStore } from "../store/fake";
 import { policyConfig } from "../store/policy/config";
@@ -12,7 +12,7 @@ const ZONE = "America/New_York";
 const NOW = new Date("2026-12-14T15:00:00Z");
 const SENDER = "dana.example@example.com";
 
-const order = (n: number, over: Partial<SharedOrder> = {}): SharedOrder => ({
+const order = (n: number, over: Partial<EmailedOrder> = {}): EmailedOrder => ({
   id: `gid://shopify/Order/${n}`,
   name: `#${n}`,
   email: SENDER,

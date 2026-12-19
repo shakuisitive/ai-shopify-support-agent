@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SharedOrder } from "../evals/orders";
 import { StoreError } from "./errors";
 import { createFakeStore } from "./fake";
+import { placeholderOrders } from "./testing/placeholder-orders";
 import type { Store } from "./snapshot";
 import { createShopifyClient } from "./shopify/client";
 import { createShopifyStore } from "./shopify/store";
@@ -181,8 +182,22 @@ describe("fake faults", () => {
     });
   });
 
-  it("serves the shared orders", async () => {
-    const refs = await createFakeStore({ now: new Date("2026-12-14T00:00:00Z") }).findOrdersByNumber("#1001");
+  it("serves the orders it is given", async () => {
+    const store = createFakeStore({ now: new Date("2026-12-14T00:00:00Z"), extraOrders: placeholderOrders });
+    const refs = await store.findOrdersByNumber("#1001");
     expect(refs).toHaveLength(1);
+  });
+
+  it("gives a demo customer's order the eval stand-in address for its tag", async () => {
+    const { email: _email, ...rest } = fixtureOrder;
+    const store = createFakeStore({ now: new Date("2026-12-14T00:00:00Z"), extraOrders: [{ ...rest, emailTag: "alice" }] });
+    const [ref] = await store.findOrdersByEmail("shopper+alice@example.test");
+    expect(ref).toMatchObject({ id: fixtureOrder.id, email: "shopper+alice@example.test" });
+    expect((await store.buildSnapshot(fixtureOrder.id)).email).toBe("shopper+alice@example.test");
+  });
+
+  it("rejects an extra order with neither an email tag nor an email", () => {
+    const { email: _email, ...rest } = fixtureOrder;
+    expect(() => createFakeStore({ now: new Date(), extraOrders: [rest as SharedOrder] })).toThrow();
   });
 });

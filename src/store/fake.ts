@@ -1,4 +1,12 @@
-import { sharedOrders, type DayOffset, type SharedOrder, type SharedRefund } from "../evals/orders";
+import {
+  evalEmailOf,
+  sharedOrderSchema,
+  sharedOrders,
+  type DayOffset,
+  type EmailedOrder,
+  type SharedOrder,
+  type SharedRefund,
+} from "../evals/orders";
 import { DEFAULT_STORE_TIMEZONE } from "../config/env";
 import { instantDaysAgo } from "./fake-dates";
 import { StoreError } from "./errors";
@@ -21,7 +29,11 @@ export interface FakeStoreOptions {
 }
 
 export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
-  const orders = [...sharedOrders, ...(opts.extraOrders ?? [])].map((o) => structuredClone(o));
+  // Parsing checks each order and gives the fake its own copy. A tag becomes the eval stand-in address.
+  const orders: EmailedOrder[] = [...sharedOrders, ...(opts.extraOrders ?? [])].map((o) => {
+    const { emailTag: _tag, ...order } = sharedOrderSchema.parse(o);
+    return { ...order, email: evalEmailOf(o) };
+  });
   const timeZone = opts.timeZone ?? DEFAULT_STORE_TIMEZONE;
   const at = (offset: DayOffset) => instantDaysAgo(opts.now, timeZone, offset);
   const refundOf = ({ at: when, ...r }: SharedRefund) => ({ ...r, createdAt: at(when) });

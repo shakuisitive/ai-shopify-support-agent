@@ -1,6 +1,6 @@
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
-import type { SharedFulfillment, SharedOrder } from "../evals/orders";
+import type { EmailedOrder, SharedFulfillment, SharedOrder } from "../evals/orders";
 import { StoreError } from "../store/errors";
 import { createFakeStore } from "../store/fake";
 import { parsePolicy } from "../store/policy/loader";
@@ -81,7 +81,7 @@ const fulfillment = (over: Partial<SharedFulfillment> = {}): SharedFulfillment =
   ...over,
 });
 
-const order = (n: number, over: Partial<SharedOrder> = {}): SharedOrder => ({
+const order = (n: number, over: Partial<EmailedOrder> = {}): EmailedOrder => ({
   id: `gid://shopify/Order/${n}`,
   name: `#${n}`,
   email: SENDER,
@@ -262,7 +262,7 @@ describe("runAgent: Escalate paths that need no Action", () => {
 });
 
 describe("runAgent: address_change", () => {
-  const unfulfilledOrder = (over: Partial<SharedOrder> = {}) =>
+  const unfulfilledOrder = (over: Partial<EmailedOrder> = {}) =>
     order(9001, {
       fulfillmentStatus: "UNFULFILLED",
       fulfillments: [],
@@ -765,7 +765,7 @@ describe("runAgent: Draft checks tighten a Run", () => {
 });
 
 describe("runAgent: cancel_order", () => {
-  const unfulfilledOrder = (over: Partial<SharedOrder> = {}) =>
+  const unfulfilledOrder = (over: Partial<EmailedOrder> = {}) =>
     order(9001, {
       fulfillmentStatus: "UNFULFILLED",
       fulfillments: [],
@@ -939,8 +939,8 @@ describe("runAgent: refund_request", () => {
   const LINE = "gid://shopify/LineItem/9001";
   const delivered = (daysAgo: number) =>
     fulfillment({ displayStatus: "DELIVERED", delivered: { daysAgo }, events: [{ status: "DELIVERED", at: { daysAgo }, message: "Delivered" }] });
-  const deliveredOrder = (over: Partial<SharedOrder> = {}, daysAgo = 5) => order(9001, { fulfillments: [delivered(daysAgo)], ...over });
-  const unfulfilledOrder = (over: Partial<SharedOrder> = {}) =>
+  const deliveredOrder = (over: Partial<EmailedOrder> = {}, daysAgo = 5) => order(9001, { fulfillments: [delivered(daysAgo)], ...over });
+  const unfulfilledOrder = (over: Partial<EmailedOrder> = {}) =>
     order(9001, { fulfillmentStatus: "UNFULFILLED", fulfillments: [], lineItems: [{ id: LINE, title: "Canvas Tote", quantity: 1, fulfilledQuantity: 0 }], ...over });
   const storeWith = (o: SharedOrder, unreachable: Parameters<typeof createFakeStore>[0]["unreachable"] = {}) =>
     createFakeStore({ now: NOW, timeZone: ZONE, extraOrders: [o], unreachable });
