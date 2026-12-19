@@ -31,8 +31,9 @@ export interface FakeStoreOptions {
 export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
   // Parsing checks each order and gives the fake its own copy. A tag becomes the eval stand-in address.
   const orders: EmailedOrder[] = [...sharedOrders, ...(opts.extraOrders ?? [])].map((o) => {
-    const { emailTag: _tag, ...order } = sharedOrderSchema.parse(o);
-    return { ...order, email: evalEmailOf(o) };
+    const parsed = sharedOrderSchema.parse(o);
+    const { emailTag: _tag, ...order } = parsed;
+    return { ...order, email: evalEmailOf(parsed) };
   });
   const timeZone = opts.timeZone ?? DEFAULT_STORE_TIMEZONE;
   const at = (offset: DayOffset) => instantDaysAgo(opts.now, timeZone, offset);

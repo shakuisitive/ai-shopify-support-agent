@@ -5,13 +5,16 @@
 import { z } from "zod";
 import { address, fulfillment, money } from "../store/snapshot";
 
+/** Wall-clock time of day, `HH:mm` or `HH:mm:ss`. */
+const timeOfDay = z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/);
+
 /**
  * A moment as whole calendar days before the fake store's fixed `now`, counted in the store timezone.
  * The time of day is that of `now` unless `time` (`HH:mm` or `HH:mm:ss`, store timezone) is given.
  */
 const dayOffset = z.strictObject({
   daysAgo: z.number().int().nonnegative(),
-  time: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).optional(),
+  time: timeOfDay.optional(),
 });
 
 const sharedFulfillment = fulfillment.omit({ createdAt: true, deliveredAt: true, events: true }).extend({
@@ -28,8 +31,8 @@ const orderFields = z.strictObject({
   customerFirstName: z.string(),
   /** Calendar days before the fake store's `now`, in the store timezone. */
   processedDaysAgo: z.number().int().nonnegative(),
-  /** Wall-clock time of `processedAt` (`HH:mm`), store timezone. Defaults to the time of `now`. */
-  processedTime: z.string().optional(),
+  /** Wall-clock time of `processedAt`, store timezone. Defaults to the time of `now`. */
+  processedTime: timeOfDay.optional(),
   currency: z.string(),
   /** Fulfilled, refunded and unfulfilled counts default to none, none and the whole quantity. */
   lineItems: z.array(

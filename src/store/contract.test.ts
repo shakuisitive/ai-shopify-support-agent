@@ -176,7 +176,7 @@ describe("fake faults", () => {
   });
 
   it("fails buildSnapshot as unreachable on request", async () => {
-    const store = createFakeStore({ now: new Date(), unreachable: { buildSnapshot: true } });
+    const store = createFakeStore({ now: new Date(), extraOrders: placeholderOrders, unreachable: { buildSnapshot: true } });
     await expect(store.buildSnapshot("gid://shopify/Order/1001")).rejects.toMatchObject({
       detail: { kind: "unreachable" },
     });
