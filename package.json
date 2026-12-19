@@ -16,7 +16,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "db:migrate": "drizzle-kit migrate",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "eval:settings": "tsx --env-file-if-exists=.env scripts/eval-settings.ts"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.134",
@@ -37,6 +38,7 @@
     "drizzle-kit": "^0.31.11",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.75.0",
     "vitest": "^5.1.2"
