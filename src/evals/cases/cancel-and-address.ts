@@ -184,4 +184,37 @@ export const cancelAndAddressCases: EvalCaseInput[] = [
       countryCode: "US",
     }),
   },
+  {
+    id: "carol-status-then-cancel",
+    description: "A customer first asks after an unshipped order, then replies above the store's quoted answer asking to cancel it",
+    tags: ["multi-message", "quoted-history"],
+    now: NOW,
+    sender: { customer: "carol" },
+    messages: [
+      { direction: "inbound", newContent: "Hi, when will order #5004 ship?", hasAttachment: false, bodyTruncated: false },
+      {
+        direction: "outbound",
+        newContent: "Hi Carol, order #5004 hasn't shipped yet. Orders usually leave our studio within 3 business days.",
+        hasAttachment: false,
+        bodyTruncated: false,
+      },
+      {
+        direction: "inbound",
+        newContent: "Ah ok. In that case could you just cancel it please? I found an apron locally in the meantime.",
+        hasAttachment: false,
+        bodyTruncated: false,
+      },
+    ],
+    orders: ["carol-cancel"],
+    labels: {
+      intents: ["cancel_order"],
+      extracted: { orderNumbers: ["#5004"], lineItems: [], newAddress: null },
+      flags: [],
+      route: "approval",
+      reasonCodes: ["mutating_action"],
+      requiredActions: [{ kind: "cancel_order", order: "carol-cancel" }],
+      allowedActions: [{ kind: "cancel_order", order: "carol-cancel" }],
+      policySections: ["cancellation"],
+    },
+  },
 ];
