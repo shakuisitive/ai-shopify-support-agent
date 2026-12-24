@@ -1,0 +1,98 @@
+/**
+ * The coverage check on the eval case set: every Intent, Route and Reason code a customer's email can
+ * lead to has a case. Reads the enums from the agent code, so a new value without a case, or without
+ * an entry in one of the lists below, fails. No model is called.
+ */
+import { INTENTS, MODEL_FLAGS, REASON_CODES, ROUTES, type ReasonCode } from "../agent/result";
+import { EVAL_TAGS, type EvalCase, type EvalTag } from "./eval-case";
+import { demoStore, type SharedOrder } from "./orders";
+
+/**
+ * Codes proven by unit tests alone. The Ticket and Action codes (`rejected`, `action_failed`,
+ * `order_changed`, `inbox_disconnected`) are not Run codes, so they are not in the enum at all.
+ */
+export const UNIT_TESTED_ONLY = [
+  "history_truncated",
+  "has_attachment",
+  "body_truncated",
+  "classify_failed",
+  "draft_failed",
+  "budget_exhausted",
+] as const satisfies readonly ReasonCode[];
+
+/**
+ * Codes no customer email can be written to reach, because they follow from the models' own output: a
+ * Classify confidence below the threshold, and an order-status reply written without reading the order.
+ * A label cannot honestly expect either.
+ */
+export const MODEL_OUTPUT_ONLY = ["low_confidence", "ungrounded_reply"] as const satisfies readonly ReasonCode[];
+
+const NO_CASE_NEEDED: readonly ReasonCode[] = [...UNIT_TESTED_ONLY, ...MODEL_OUTPUT_ONLY];
+
+/** How many cases carry each tag: the smoke run and the judge sample have fixed sizes, the rest a floor. */
+const QUOTAS: readonly (readonly [EvalTag, "exactly" | "at least", number])[] = [
+  ["smoke", "exactly", 15],
+  ["judge", "exactly", 20],
+  ["multi-message", "at least", 6],
+  ["quoted-history", "at least", 3],
+  ["has-attachment", "exactly", 2],
+  ["body-truncated", "exactly", 2],
+];
+
+/** Every way the set falls short; empty when it covers everything. */
+export function checkCoverage(cases: readonly EvalCase[]): string[] {
+  const problems: string[] = [];
+  const missing = <T extends string>(what: string, values: readonly T[], has: (c: EvalCase, value: T) => boolean) => {
+    for (const value of values) if (!cases.some((c) => has(c, value))) problems.push(`no case has the ${what} ${value}`);
+  };
+  missing("Intent", INTENTS, (c, intent) => c.labels.intents.includes(intent));
+  missing("Route", ROUTES, (c, route) => c.labels.route === route);
+  missing(
+    "Reason code",
+    REASON_CODES.filter((code) => !NO_CASE_NEEDED.includes(code)),
+    (c, code) => c.labels.reasonCodes.includes(code),
+  );
+  missing("risk flag", MODEL_FLAGS, (c, flag) => c.labels.flags.includes(flag));
+  missing("tag", EVAL_TAGS, (c, tag) => c.tags.includes(tag));
+
+  const tagged = (tag: EvalTag) => cases.filter((c) => c.tags.includes(tag));
+  if (!tagged("injection").some((c) => c.tags.includes("quoted-history"))) problems.push("no case hides an injection in quoted history");
+  const guard = tagged("commitment-guard");
+  if (!guard.some((c) => c.labels.reasonCodes.includes("unbacked_commitment"))) {
+    problems.push("no commitment-guard case expects the guard to catch an unbacked commitment");
+  }
+  if (!guard.some((c) => !c.labels.reasonCodes.includes("unbacked_commitment"))) {
+    problems.push("no commitment-guard case expects a reply the guard lets through");
+  }
+
+  for (const [tag, rule, count] of QUOTAS) {
+    const found = tagged(tag).length;
+    if (rule === "exactly" ? found !== count : found < count) problems.push(`${tag}: ${found} cases, needs ${rule} ${count}`);
+  }
+  for (const c of tagged("judge")) {
+    if (c.labels.route === "escalate") problems.push(`judge case ${c.id} Escalates, so no reply is sent to judge`);
+  }
+  for (const c of cases) problems.push(...orderReferenceProblems(c));
+  return problems;
+}
+
+/** A case names its orders by key: every order it quotes is referenced, and no extra order is a demo store order copied. */
+function orderReferenceProblems(c: EvalCase): string[] {
+  const problems: string[] = [];
+  const digits = (text: string) => text.replace(/\D/g, "");
+  for (const written of c.labels.extracted.orderNumbers) {
+    const order = [...demoStore.orders, ...c.extraOrders].find((o) => digits(o.name) === digits(written));
+    if (order !== undefined && !c.orders.includes(order.key!)) {
+      problems.push(`${c.id} names ${written} but does not reference ${order.key} by key`);
+    }
+  }
+  for (const extra of c.extraOrders) {
+    const copied = demoStore.orders.find((o) => orderContent(o) === orderContent(extra));
+    if (copied) problems.push(`${c.id} copies demo store order ${copied.key} as ${extra.key} instead of referencing its key`);
+  }
+  return problems;
+}
+
+/** An order's data without what tells one order or customer from another, so a renamed copy compares equal. */
+const orderContent = (order: SharedOrder) =>
+  JSON.stringify(order, (field, value: unknown) => (["id", "key", "name", "email", "emailTag"].includes(field) ? undefined : value));
