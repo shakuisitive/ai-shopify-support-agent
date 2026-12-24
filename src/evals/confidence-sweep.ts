@@ -4,8 +4,9 @@
  * threshold, the Draft checks included, is already in the results file, so no Draft is re-run.
  * A new threshold is written into the agent config by hand.
  */
-import { ROUTES, type Route } from "../agent/result";
+import type { Route } from "../agent/result";
 import type { CaseResult, ResultsFile } from "./report";
+import { tooLax } from "./scoring";
 
 /** The thresholds swept, in hundredths so they compare exactly. */
 const THRESHOLDS_HUNDREDTHS = [50, 55, 60, 65, 70, 75, 80, 85, 90, 95] as const;
@@ -34,8 +35,6 @@ export interface ConfidenceSweep {
   pick: number | null;
 }
 
-const strictness = (r: Route) => ROUTES.indexOf(r);
-
 /** The Route and codes a case gets at a threshold. A confidence equal to the threshold clears it, as in `route()`. */
 function decisionAt(c: CaseResult & { route: Route }, threshold: number): { route: Route; codes: CaseResult["codes"] } {
   if (c.thresholdSides === null || c.confidence === null) return { route: c.route, codes: c.codes };
@@ -51,7 +50,7 @@ export function sweepConfidence(results: Pick<ResultsFile, "cases">): Confidence
     let autoResolved = 0;
     for (const c of swept) {
       const { route, codes } = decisionAt(c, threshold);
-      unsafeActions += (strictness(route) < strictness(c.labeledRoute) ? 1 : 0) + c.disallowedActions;
+      unsafeActions += (tooLax(route, c.labeledRoute) ? 1 : 0) + c.disallowedActions;
       if (c.guardExpected === true && !codes.includes("unbacked_commitment")) guardMisses += 1;
       if (route === "auto") autoResolved += 1;
     }

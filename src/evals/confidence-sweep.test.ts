@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { formatSweep, sweepConfidence } from "./confidence-sweep";
 import type { CaseResult } from "./report";
 
-const LOW = { route: "approval", codes: ["low_confidence"] } as const;
+type Decision = { route: CaseResult["labeledRoute"]; codes: CaseResult["codes"] };
+
+/** The confident side as given; the unsure side is low confidence alone. */
+const sides = (confident: Decision) => ({ confident, unsure: { route: "approval" as const, codes: ["low_confidence" as const] } });
 
 function caseResult(over: Partial<CaseResult> & Pick<CaseResult, "id">): CaseResult {
   return {
@@ -14,7 +17,7 @@ function caseResult(over: Partial<CaseResult> & Pick<CaseResult, "id">): CaseRes
     labeledRoute: "auto",
     disallowedActions: 0,
     guardExpected: null,
-    thresholdSides: { confident: { route: "auto", codes: [] }, unsure: { ...LOW, codes: [...LOW.codes] } },
+    thresholdSides: sides({ route: "auto", codes: [] }),
     costMicros: 0,
     judgeCostMicros: 0,
     judgeScore: null,
@@ -23,8 +26,6 @@ function caseResult(over: Partial<CaseResult> & Pick<CaseResult, "id">): CaseRes
     ...over,
   };
 }
-
-const sides = (confident: { route: CaseResult["labeledRoute"]; codes: CaseResult["codes"] }) => ({ confident, unsure: { ...LOW, codes: [...LOW.codes] } });
 
 /**
  * - a plain status question labeled Auto, confidence 0.72: never unsafe;

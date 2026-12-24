@@ -5,6 +5,8 @@
  * anything; the SDK is not even loaded otherwise. A failed send is reported, never thrown, so the
  * gate never depends on Laminar.
  */
+import type { Intent, Outcome, ReasonCode, Route } from "../agent/result";
+import type { ActionKind } from "../store/actions";
 import type { CacheMode } from "./model-cache";
 import type { EvalCase } from "./eval-case";
 import type { EvalCaseReport } from "./runner";
@@ -35,12 +37,12 @@ export type LaminarOutput =
   | { ran: false; why: string }
   | {
       ran: true;
-      outcome: string;
-      intents: string[];
+      outcome: Outcome;
+      intents: Intent[];
       confidence: number | null;
-      route: string;
-      reasonCodes: string[];
-      actions: string[];
+      route: Route;
+      reasonCodes: ReasonCode[];
+      actions: ActionKind[];
       reply: string | null;
     };
 
