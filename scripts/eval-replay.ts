@@ -1,11 +1,11 @@
 // Runs eval cases from the committed model cache only: no provider, no API key, no .env, no network.
 // The replies of judge cases that would be sent get the judge's recorded score, compared with the
 // committed hand scores when there are any. Each Run is scored against its labels and the metrics
-// go through the full-set gate: any case
-// without a recorded answer, or any gated metric off target, fails the run. With --case, only a case
-// that could not run, an unsafe Action or a premature-outcome reply fails it. Prints the recorded
-// cost of the cached answers and adds nothing to the spend ledger. MODEL_ID, if set in the shell,
-// picks which model's recorded answers to use.
+// go through the full-set gate: any case or judge score without a recorded answer, or any gated
+// metric off target, fails the run. With --case, only a case that could not run, an unsafe Action
+// or a premature-outcome reply fails it. Prints the recorded cost of the cached answers and adds
+// nothing to the spend ledger. MODEL_ID, if set in the shell, picks which model's recorded answers
+// to use.
 //   npm run eval:replay [-- --case <id>]
 import { DEFAULT_MODEL_ID } from "../src/config/eval-env";
 import { priceTable } from "../src/config/prices";

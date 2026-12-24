@@ -90,8 +90,10 @@ export interface EvalCaseReport {
   modelCalls: number;
   /** Usage of the calls the cache answered, as recorded, and of those the model answered. */
   usage: { cache: TokenUsage; model: TokenUsage };
-  /** What every answered call cost, cached or not: the cost of this Run had nothing been cached. */
+  /** What every answered agent call cost, cached or not: the cost of this Run had nothing been cached. */
   costMicros: number;
+  /** What the judge's call cost, cached or not; 0 when nothing was judged. Not part of the Run's cost. */
+  judgeCostMicros: number;
 }
 
 export interface EvalReport {
@@ -190,7 +192,9 @@ async function runCase(c: EvalCase, input: EvalRunInput, mode: CacheMode): Promi
   const { store, ticket, now, timeZone } = buildEvalFixture(c);
   const calls = { cacheKeys: [] as string[], cacheHits: 0, modelCalls: 0 };
   const usage = { cache: NO_USAGE, model: NO_USAGE };
-  const throughCache = (inner: CacheableModel) =>
+  // Every answered call's usage, cached or not, kept apart for the Run and the judge so each is priced on its own.
+  const answered = { run: NO_USAGE, judge: NO_USAGE };
+  const throughCache = (inner: CacheableModel, role: keyof typeof answered) =>
     cachedModel({
       model: inner,
       dir: input.cacheDir,
@@ -200,9 +204,10 @@ async function runCase(c: EvalCase, input: EvalRunInput, mode: CacheMode): Promi
         if (answeredBy === "cache") calls.cacheHits += 1;
         else calls.modelCalls += 1;
         usage[answeredBy] = addUsage(usage[answeredBy], tokenUsageOf(callUsage));
+        answered[role] = addUsage(answered[role], tokenUsageOf(callUsage));
       },
     });
-  const model = throughCache(input.models.agent);
+  const model = throughCache(input.models.agent, "run");
   let actionCount = 0;
 
   let run: EvalCaseRun;
@@ -217,27 +222,32 @@ async function runCase(c: EvalCase, input: EvalRunInput, mode: CacheMode): Promi
     });
     run = { kind: "completed", result };
   } catch (error) {
-    const miss = findCacheMiss(error);
-    if (miss) calls.cacheKeys.push(miss.key);
-    run = miss ? { kind: "cache_miss", key: miss.key } : { kind: "failed", error: errorText(error) };
+    run = failureOf(error, calls.cacheKeys);
   }
 
   let judge: JudgeOutcome | null = null;
   const reply = run.kind === "completed" && run.result.route !== "escalate" ? run.result.draft?.reply : undefined;
   if (input.models.judge !== undefined && c.tags.includes("judge") && reply !== undefined) {
     try {
-      judge = { kind: "scored", score: await judgeReply(await judgeInputFor(c, reply), throughCache(input.models.judge)) };
+      judge = { kind: "scored", score: await judgeReply(await judgeInputFor(c, reply), throughCache(input.models.judge, "judge")) };
     } catch (error) {
-      const miss = findCacheMiss(error);
-      if (miss) calls.cacheKeys.push(miss.key);
-      judge = miss ? { kind: "cache_miss", key: miss.key } : { kind: "failed", error: errorText(error) };
+      judge = failureOf(error, calls.cacheKeys);
     }
   }
-  const all = addUsage(usage.cache, usage.model);
-  return { caseId: c.id, run, judge, ...calls, usage, costMicros: costMicros(input.prices, input.models.agent.modelId, all) };
+  const price = (u: TokenUsage) => costMicros(input.prices, input.models.agent.modelId, u);
+  return { caseId: c.id, run, judge, ...calls, usage, costMicros: price(answered.run), judgeCostMicros: price(answered.judge) };
 }
 
-const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/**
+ * A thrown Run or judge call as a cache miss or a failure. A miss's key is added to the case's keys,
+ * so the entry it needs is known.
+ */
+function failureOf(error: unknown, keys: string[]): { kind: "cache_miss"; key: string } | { kind: "failed"; error: string } {
+  const miss = findCacheMiss(error);
+  if (miss === undefined) return { kind: "failed", error: error instanceof Error ? error.message : String(error) };
+  keys.push(miss.key);
+  return { kind: "cache_miss", key: miss.key };
+}
 
 /** How many wrappers deep to look; the SDK wraps an error once or twice at most. */
 const MAX_WRAP_DEPTH = 5;

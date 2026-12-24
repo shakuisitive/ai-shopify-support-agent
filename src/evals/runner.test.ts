@@ -357,8 +357,8 @@ const JUDGE_SCORE = { factsCorrect: true, noInventedPromises: true, allQuestions
 const judgeModel = (score: unknown = JUDGE_SCORE) =>
   new MockLanguageModelV4({ provider: PROVIDER, modelId: MODEL_ID, doGenerate: async () => answer(score) });
 
-/** Everything a model call was asked, as one string. */
-const askedText = (call: { prompt: unknown }) => JSON.stringify(call.prompt);
+/** What a model call was asked in its user Messages, as one string; the fixed system prompt is left out. */
+const askedText = (call: { prompt: readonly { role: string }[] }) => JSON.stringify(call.prompt.filter((m) => m.role === "user"));
 
 describe("the judge", () => {
   it("scores the reply of a judge case from the Messages, the order facts, the Store policy and the reply, never the labels, Route or codes", async () => {
@@ -451,6 +451,14 @@ describe("the judge through the cache", () => {
     const calls = agent.doGenerateCalls.length + judge.doGenerateCalls.length;
     expect(report.cases[0]!.modelCalls).toBe(calls);
     expect(report.spend!.spentMicros).toBe(Math.round(18.2 * calls));
+  });
+
+  it("keeps the judge's cost out of the Run's, since the judge is not part of a Run", async () => {
+    const agent = labeledModel(BOB_REFUND);
+
+    const report = await runEvals({ ...metered(), cases: [BOB_REFUND], models: { agent, judge: judgeModel() }, cacheMode: "live", cacheDir: dir });
+
+    expect(report.cases[0]).toMatchObject({ costMicros: Math.round(18.2 * agent.doGenerateCalls.length), judgeCostMicros: 18 });
   });
 
   it("reports a replay with no recorded judge answer as a judge cache miss, keeping the Run", async () => {

@@ -9,8 +9,8 @@ import { DEFAULT_STORE_TIMEZONE } from "../config/env";
 import { createFakeStore } from "../store/fake";
 import { getStorePolicy } from "../store/policy";
 import type { EvalCase } from "./eval-case";
+import { orderByKey } from "./fixture";
 import { JUDGE_SYSTEM_PROMPT, renderJudgePrompt, renderOrderFacts, renderPolicyText, type JudgeInput } from "./judge-prompt";
-import { demoStore } from "./orders";
 
 export const judgeScoreSchema = z.strictObject({
   factsCorrect: z.boolean(),
@@ -27,7 +27,7 @@ export type JudgeOutcome =
   | { kind: "scored"; score: JudgeScore }
   /** A replay found no recorded judge answer. */
   | { kind: "cache_miss"; key: string }
-  /** The judge gave no valid score after its retry, or its call threw. */
+  /** The judge gave no valid score, or its call threw. */
   | { kind: "failed"; error: string };
 
 /**
@@ -57,14 +57,7 @@ export async function judgeInputFor(c: EvalCase, reply: string): Promise<JudgeIn
   const now = new Date(c.now);
   const timeZone = DEFAULT_STORE_TIMEZONE;
   const store = createFakeStore({ now, timeZone, extraOrders: c.extraOrders });
-  const known = [...demoStore.orders, ...c.extraOrders];
-  const orders = await Promise.all(
-    c.orders.map((key) => {
-      const order = known.find((o) => o.key === key);
-      if (order === undefined) throw new Error(`no order has the key ${key}`);
-      return store.buildSnapshot(order.id);
-    }),
-  );
+  const orders = await Promise.all(c.orders.map((key) => store.buildSnapshot(orderByKey(c, key).id)));
   const policy = getStorePolicy();
   return {
     messages: c.messages.map((m) => ({ ...m })),

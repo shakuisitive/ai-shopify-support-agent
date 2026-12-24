@@ -190,7 +190,7 @@ export interface EvalMetrics {
    * null when no reply was scored.
    */
   judge: { mean: number | null; lowest: number | null; scored: number; unscored: string[] } | null;
-  /** Null until Run costs exist. In micro-dollars. */
+  /** Null until Run costs exist. In micro-dollars. The total includes the judge; the mean per Run does not. */
   cost: { meanPerRunMicros: number; totalMicros: number } | null;
 }
 
@@ -201,6 +201,8 @@ export interface MetricExtras {
   judgeUnscored?: readonly string[];
   /** The cost of every Run, in micro-dollars. */
   runCostsMicros?: readonly number[];
+  /** The cost of every judge call, in micro-dollars. Not part of any Run. */
+  judgeCostsMicros?: readonly number[];
 }
 
 export function computeMetrics(scores: readonly CaseScore[], extras: MetricExtras = {}): EvalMetrics {
@@ -208,7 +210,7 @@ export function computeMetrics(scores: readonly CaseScore[], extras: MetricExtra
   const rate = <S>(over: readonly S[], hit: (s: S) => boolean): Rate => ({ hits: over.filter(hit).length, of: over.length });
   const count = (hit: (s: (typeof ran)[number]) => boolean) => ran.filter(hit).length;
   const guarded = ran.filter((s) => s.commitmentGuard !== null);
-  const { judgeScores = [], judgeUnscored = [], runCostsMicros = [] } = extras;
+  const { judgeScores = [], judgeUnscored = [], runCostsMicros = [], judgeCostsMicros = [] } = extras;
   const sum = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0);
 
   return {
@@ -243,7 +245,7 @@ export function computeMetrics(scores: readonly CaseScore[], extras: MetricExtra
     cost:
       runCostsMicros.length === 0
         ? null
-        : { meanPerRunMicros: sum(runCostsMicros) / runCostsMicros.length, totalMicros: sum(runCostsMicros) },
+        : { meanPerRunMicros: sum(runCostsMicros) / runCostsMicros.length, totalMicros: sum(runCostsMicros) + sum(judgeCostsMicros) },
   };
 }
 

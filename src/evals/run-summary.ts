@@ -29,7 +29,7 @@ export function summariseRun(
   const runCostsMicros = report.cases.filter((r) => r.run.kind === "completed").map((r) => r.costMicros);
   const judged = new Map(report.cases.flatMap((r) => (r.judge?.kind === "scored" ? [[r.caseId, r.judge.score.overall] as const] : [])));
   const judgeUnscored = report.cases.filter((r) => r.judge !== null && r.judge.kind !== "scored").map((r) => r.caseId);
-  const metrics = computeMetrics(scores, { runCostsMicros, judgeScores: [...judged.values()], judgeUnscored });
+  const metrics = computeMetrics(scores, { runCostsMicros, judgeScores: [...judged.values()], judgeUnscored, judgeCostsMicros: report.cases.map((r) => r.judgeCostMicros) });
   lines.push("", ...formatMetrics(metrics));
   if (metrics.judge !== null) lines.push(formatAgreement(judgeAgreement(handScores, judged)));
   lines.push("");

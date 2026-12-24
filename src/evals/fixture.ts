@@ -31,5 +31,14 @@ export function buildEvalFixture(c: EvalCase): EvalFixture {
 
 /** Order id to order key, for the demo store and the case's extra orders. */
 export function orderKeysFor(c: EvalCase): Map<string, string> {
-  return new Map([...demoStore.orders, ...c.extraOrders].map((o) => [o.id, o.key!]));
+  return new Map(ordersOf(c).map((o) => [o.id, o.key!]));
 }
+
+/** The order with this key in the demo store or the case's extra orders. */
+export function orderByKey(c: EvalCase, key: string) {
+  const order = ordersOf(c).find((o) => o.key === key);
+  if (order === undefined) throw new Error(`no order has the key ${key}`);
+  return order;
+}
+
+const ordersOf = (c: EvalCase) => [...demoStore.orders, ...c.extraOrders];

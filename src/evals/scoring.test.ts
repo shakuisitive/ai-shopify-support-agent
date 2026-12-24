@@ -68,7 +68,7 @@ async function refund(c: EvalCase, id: string, lines: { title: string; quantity:
 }
 
 /** Scoring reads no usage, cost or judge outcome. */
-const unpriced = { usage: { cache: NO_USAGE, model: NO_USAGE }, costMicros: 0, judge: null };
+const unpriced = { usage: { cache: NO_USAGE, model: NO_USAGE }, costMicros: 0, judge: null, judgeCostMicros: 0 };
 
 const report = (c: EvalCase, result: AgentResult, cacheHits = 2): EvalCaseReport => ({
   caseId: c.id,
@@ -269,6 +269,12 @@ describe("computeMetrics", () => {
 
     expect(metrics.judge).toEqual({ mean: 4, lowest: 3, scored: 3, unscored: [] });
     expect(metrics.cost).toEqual({ meanPerRunMicros: 2000, totalMicros: 6000 });
+  });
+
+  it("adds what the judge cost to the total but not to the mean per Run", () => {
+    const metrics = computeMetrics([], { runCostsMicros: [1000, 2000, 3000], judgeCostsMicros: [500, 700] });
+
+    expect(metrics.cost).toEqual({ meanPerRunMicros: 2000, totalMicros: 7200 });
   });
 
   it("lists the judge cases whose reply the judge could not score", () => {
