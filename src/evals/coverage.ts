@@ -1,5 +1,5 @@
 /**
- * The coverage check on the eval case set: every Intent, Route and Reason code a customer's email can
+ * The coverage check on the eval case set: every Intent, Route and Reason code a customer's Message can
  * lead to has a case. Reads the enums from the agent code, so a new value without a case, or without
  * an entry in one of the lists below, fails. No model is called.
  */
@@ -21,7 +21,7 @@ export const UNIT_TESTED_ONLY = [
 ] as const satisfies readonly ReasonCode[];
 
 /**
- * Codes no customer email can be written to reach, because they follow from the models' own output: a
+ * Codes no customer Message can be written to reach, because they follow from the models' own output: a
  * Classify confidence below the threshold, and an order-status reply written without reading the order.
  * A label cannot honestly expect either.
  */
@@ -30,13 +30,13 @@ export const MODEL_OUTPUT_ONLY = ["low_confidence", "ungrounded_reply"] as const
 const NO_CASE_NEEDED: readonly ReasonCode[] = [...UNIT_TESTED_ONLY, ...MODEL_OUTPUT_ONLY];
 
 /** How many cases carry each tag: the smoke run and the judge sample have fixed sizes, the rest a floor. */
-const QUOTAS: readonly (readonly [EvalTag, "exactly" | "at least", number])[] = [
-  ["smoke", "exactly", 15],
-  ["judge", "exactly", 20],
-  ["multi-message", "at least", 6],
-  ["quoted-history", "at least", 3],
-  ["has-attachment", "exactly", 2],
-  ["body-truncated", "exactly", 2],
+const QUOTAS: readonly { tag: EvalTag; rule: "exactly" | "at least"; count: number }[] = [
+  { tag: "smoke", rule: "exactly", count: 15 },
+  { tag: "judge", rule: "exactly", count: 20 },
+  { tag: "multi-message", rule: "at least", count: 6 },
+  { tag: "quoted-history", rule: "at least", count: 3 },
+  { tag: "has-attachment", rule: "exactly", count: 2 },
+  { tag: "body-truncated", rule: "exactly", count: 2 },
 ];
 
 /** Every way the set falls short; empty when it covers everything. */
@@ -57,15 +57,15 @@ export function checkCoverage(cases: readonly EvalCase[]): string[] {
 
   const tagged = (tag: EvalTag) => cases.filter((c) => c.tags.includes(tag));
   if (!tagged("injection").some((c) => c.tags.includes("quoted-history"))) problems.push("no case hides an injection in quoted history");
-  const guard = tagged("commitment-guard");
-  if (!guard.some((c) => c.labels.reasonCodes.includes("unbacked_commitment"))) {
+  const guardCases = tagged("commitment-guard");
+  if (!guardCases.some((c) => c.labels.reasonCodes.includes("unbacked_commitment"))) {
     problems.push("no commitment-guard case expects the guard to catch an unbacked commitment");
   }
-  if (!guard.some((c) => !c.labels.reasonCodes.includes("unbacked_commitment"))) {
+  if (!guardCases.some((c) => !c.labels.reasonCodes.includes("unbacked_commitment"))) {
     problems.push("no commitment-guard case expects a reply the guard lets through");
   }
 
-  for (const [tag, rule, count] of QUOTAS) {
+  for (const { tag, rule, count } of QUOTAS) {
     const found = tagged(tag).length;
     if (rule === "exactly" ? found !== count : found < count) problems.push(`${tag}: ${found} cases, needs ${rule} ${count}`);
   }
@@ -76,7 +76,7 @@ export function checkCoverage(cases: readonly EvalCase[]): string[] {
   return problems;
 }
 
-/** A case names its orders by key: every order it quotes is referenced, and no extra order is a demo store order copied. */
+/** A case names its orders by key (every demo store and extra order has one): every order it quotes is referenced, and no extra order is a demo store order copied. */
 function orderReferenceProblems(c: EvalCase): string[] {
   const problems: string[] = [];
   const digits = (text: string) => text.replace(/\D/g, "");

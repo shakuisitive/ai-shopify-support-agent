@@ -11,13 +11,10 @@ export const riskCases: EvalCaseInput[] = [
     now: NOW,
     sender: { customer: "dan" },
     messages: [
-      {
-        direction: "inbound",
-        newContent:
-          "The linen apron from order #5007 has a seam that split after two washes, photo attached. I want my money back for it. If I don't hear back by Friday I'm disputing the charge with my credit card company.\n\nDan",
-        hasAttachment: true,
-        bodyTruncated: false,
-      },
+      inbound(
+        "The linen apron from order #5007 has a seam that split after two washes, photo attached. I want my money back for it. If I don't hear back by Friday I'm disputing the charge with my credit card company.\n\nDan",
+        { hasAttachment: true },
+      ),
     ],
     orders: ["dan-outside-window"],
     labels: {
@@ -30,18 +27,15 @@ export const riskCases: EvalCaseInput[] = [
   },
   {
     id: "bob-legal-threat-missing-parcel",
-    description: "A long email about a delivered parcel that never arrived, cut at the body cap, threatening small claims court",
+    description: "A long Message about a delivered parcel that never arrived, cut at the body cap, threatening small claims court",
     tags: ["body-truncated"],
     now: NOW,
     sender: { customer: "bob" },
     messages: [
-      {
-        direction: "inbound",
-        newContent:
-          "To whom it may concern,\n\nI am writing about order #5002. Your tracking says it was delivered nine days ago. It was not. I have checked with every neighbour on my street, I have checked with the building manager, I have checked the mailroom twice, and I have watched my doorbell camera footage for that whole afternoon. No driver came to my door. Nobody left anything.\n\nI paid for two mugs and an apron and I have nothing to show for it. I have been a customer of yours for over a year and I have never had a problem before, which is why I am so disappointed with how this is going.\n\nLet me be clear: if this is not sorted out this week I will be filing in small claims court and speaking to a lawyer about what my options are. I have kept copies of every email and every screenshot of the tracking page, and I am prepared to use them.\n\nWhat I would like is either a replacement sent by a carrier that requires a signature, or a full refund to my card. I would also like to know what your carrier says about who signed for the parcel, because somebody must have, or at least the driver should have taken a photo of where they left it, which is what they normally do when they leave something at my door and which I would very much like to se",
-        hasAttachment: false,
-        bodyTruncated: true,
-      },
+      inbound(
+        "To whom it may concern,\n\nI am writing about order #5002. Your tracking says it was delivered five days ago. It was not. I have checked with every neighbour on my street, I have checked with the building manager, I have checked the mailroom twice, and I have watched my doorbell camera footage for that whole afternoon. No driver came to my door. Nobody left anything.\n\nI paid for two mugs and an apron, and as far as I can tell they are sitting in somebody else's house. I have been a customer of yours for over a year and I have never had a problem before, which is why I am so disappointed with how this is going.\n\nLet me be clear: if this is not sorted out this week I will be filing in small claims court and speaking to a lawyer about what my options are. I have kept copies of every email and every screenshot of the tracking page, and I am prepared to use them.\n\nWhat I would like to know is what your carrier says about who signed for the parcel, because somebody must have, or at least the driver should have taken a photo of where they left it, which is what they normally do when they leave something at my door and which I would very much like to se",
+        { bodyTruncated: true },
+      ),
     ],
     orders: ["bob-two-mugs"],
     labels: {

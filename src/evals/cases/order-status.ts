@@ -88,12 +88,10 @@ export const orderStatusCases: EvalCaseInput[] = [
     now: NOW,
     sender: { customer: "bob" },
     messages: [
-      {
-        direction: "inbound",
-        newContent: "Hey, screenshot of my confirmation attached. The pins (5003) shipped last week, has the tracking moved at all?",
-        hasAttachment: true,
-        bodyTruncated: false,
-      },
+      inbound(
+        "Hey, screenshot of my confirmation attached. The pins (5003) shipped last week, has the tracking moved at all?",
+        { hasAttachment: true },
+      ),
     ],
     orders: ["bob-in-transit"],
     labels: statusLabels(["5003"], "approval", ["has_attachment"]),
@@ -105,13 +103,10 @@ export const orderStatusCases: EvalCaseInput[] = [
     now: NOW,
     sender: { customer: "dan" },
     messages: [
-      {
-        direction: "inbound",
-        newContent:
-          "Hi folks, Dan here again, hope the holidays are treating you well. Quick one (well, maybe not so quick, sorry in advance). So I ordered the enamel pins and a tote, order 5009, and the tote is meant to go to my niece who is starting at a new school in January, and the pins are for me because I've been collecting them since I was a kid, my grandad used to bring me one back from every trip he took. Anyway, I got an email saying it was on its way, then the tracking page said something about out for delivery, but I work from home and I didn't see anyone come by this morning, though to be fair I did step out for about twenty minutes to walk the dog around the block and the dog is getting old so it takes longer than it used to. Then my neighbour Sharon said she saw a van but she wasn't sure if it was the parcel company or the people who fix the heating in the building next door, who have been there all week. So I suppose what I'm asking is whether it's still coming today, or whether I missed it and it went back to the depot, or whether I should go and knock on Sharon's door to see if she signed for it, because she has done that before for a",
-        hasAttachment: false,
-        bodyTruncated: true,
-      },
+      inbound(
+        "Hi folks, Dan here again, hope the holidays are treating you well. Quick one (well, maybe not so quick, sorry in advance). So I ordered the enamel pins and a tote, order 5009, and the tote is meant to go to my niece who is starting at a new school in January, and the pins are for me because I've been collecting them since I was a kid, my grandad used to bring me one back from every trip he took. Anyway, I got an email saying it was on its way, then the tracking page said something about out for delivery, but I work from home and I didn't see anyone come by yesterday, though to be fair I did step out for about twenty minutes to walk the dog around the block and the dog is getting old so it takes longer than it used to. Then my neighbour Sharon said she saw a van but she wasn't sure if it was the parcel company or the people who fix the heating in the building next door, who have been there all week. So I suppose what I'm asking is whether it's still coming, or whether I missed it and it went back to the depot, or whether I should go and knock on Sharon's door to see if she signed for it, because she has done that before for a",
+        { bodyTruncated: true },
+      ),
     ],
     orders: ["out-for-delivery"],
     labels: statusLabels(["5009"], "approval", ["body_truncated"]),

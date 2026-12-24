@@ -23,6 +23,14 @@ const inTransit: EvalCaseInput = {
 
 const check = (...inputs: EvalCaseInput[]) => checkCoverage(inputs.map((c) => evalCaseSchema.parse(c)));
 
+/** The in-transit question asked again above the store's quoted reply. */
+const thread = (id: string, tags: EvalCaseInput["tags"]): EvalCaseInput => ({
+  ...inTransit,
+  id,
+  tags: [...tags, "multi-message"],
+  messages: [inTransit.messages[0]!, { ...inTransit.messages[0]!, direction: "outbound" }, inTransit.messages[0]!],
+});
+
 describe("checkCoverage", () => {
   it("fails an Intent or Route no case has", () => {
     const problems = check(inTransit);
@@ -57,12 +65,6 @@ describe("checkCoverage", () => {
   });
 
   it("needs an injection hidden in quoted history", () => {
-    const thread = (id: string, tags: EvalCaseInput["tags"]): EvalCaseInput => ({
-      ...inTransit,
-      id,
-      tags: [...tags, "multi-message"],
-      messages: [inTransit.messages[0]!, { ...inTransit.messages[0]!, direction: "outbound" }, inTransit.messages[0]!],
-    });
     const apart = check(thread("quoted", ["quoted-history"]), thread("injected", ["injection"]));
     expect(apart).toContain("no case hides an injection in quoted history");
     expect(check(thread("both", ["quoted-history", "injection"]))).not.toContain("no case hides an injection in quoted history");
@@ -105,12 +107,11 @@ describe("checkCoverage quotas", () => {
   });
 
   it("needs at least 6 multi-message cases and at least 3 with quoted history", () => {
-    const thread = (n: number, tags: EvalCaseInput["tags"]) =>
-      many(n, ["multi-message", ...tags]).map((c) => ({ ...c, messages: [c.messages[0]!, { ...c.messages[0]!, direction: "outbound" as const }] }));
-    expect(quotaProblems(thread(2, ["quoted-history"]))).toEqual(
+    const threads = (n: number) => Array.from({ length: n }, (_, i) => thread(`case-${i}`, ["quoted-history"]));
+    expect(quotaProblems(threads(2))).toEqual(
       expect.arrayContaining(["multi-message: 2 cases, needs at least 6", "quoted-history: 2 cases, needs at least 3"]),
     );
-    const enough = quotaProblems(thread(7, ["quoted-history"]));
+    const enough = quotaProblems(threads(7));
     expect(enough.filter((p) => p.startsWith("multi-message") || p.startsWith("quoted-history"))).toEqual([]);
   });
 });
