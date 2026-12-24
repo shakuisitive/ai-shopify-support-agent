@@ -3,9 +3,9 @@
  * sees the judge's scores, and kept in a committed file keyed by eval case id. Agreement is the
  * share of replies where the judge's overall score is within 1 point of the hand score.
  */
-import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { slug } from "./orders";
+import { readTextIfExists } from "./read-text";
 
 /** The committed hand scores, relative to the repo root. Absent until the judge is calibrated. */
 export const HAND_SCORES_FILE = "evals/hand-scores.json";
@@ -20,13 +20,8 @@ export type HandScores = ReadonlyMap<string, number>;
 
 /** The hand scores in `file`, or null when there is no such file. */
 export function readHandScores(file: string): HandScores | null {
-  let text: string;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
+  const text = readTextIfExists(file);
+  if (text === null) return null;
   return new Map(Object.entries(handScoresSchema.parse(JSON.parse(text))));
 }
 

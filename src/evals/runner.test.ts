@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createOpenAI } from "@ai-sdk/openai";
@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parsePriceTable } from "../config/prices";
 import { evalCases } from "./cases";
 import type { EvalCase } from "./eval-case";
-import { AGENT_PROVIDER, parseEvalArgs, replayOnlyModel, runEvals, selectCases, type EvalCaseReport } from "./runner";
+import { AGENT_PROVIDER, cacheKeysInUse, parseEvalArgs, replayOnlyModel, runEvals, selectCases, type EvalCaseReport } from "./runner";
 import { appendSpend, DEMO_RUN_USAGE, readSpendTotalMicros, SpendCapError, type SpendProjection } from "./spend";
 
 const PROVIDER = AGENT_PROVIDER;
@@ -497,5 +497,21 @@ describe("the judge through the cache", () => {
     });
 
     expect(report.cases[0]!.judge).toMatchObject({ kind: "failed" });
+  });
+});
+
+describe("cacheKeysInUse", () => {
+  it("is every key the cases asked for once every case finished", async () => {
+    const report = await runEvals({ ...metered(), cases: [ALICE, BOB_REFUND], models: { agent: labeledModel(ALICE) }, cacheMode: "live", cacheDir: dir });
+
+    expect(new Set(cacheKeysInUse(report))).toEqual(new Set(readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5))));
+  });
+
+  it("is unknown when a case stopped before asking for all its answers", async () => {
+    await runEvals({ ...metered(), cases: [ALICE], models: { agent: labeledModel(ALICE) }, cacheMode: "live", cacheDir: dir });
+    const replayModel = replayOnlyModel({ provider: PROVIDER, modelId: MODEL_ID });
+    const report = await runEvals({ cases: [ALICE, BOB_REFUND], models: { agent: replayModel }, cacheMode: "replay", cacheDir: dir, prices });
+
+    expect(cacheKeysInUse(report)).toBeNull();
   });
 });

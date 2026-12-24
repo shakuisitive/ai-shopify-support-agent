@@ -4,13 +4,13 @@
  * the script that writes them is a thin wrapper.
  */
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { INTENTS, OUTCOMES, REASON_CODES, ROUTES, type AgentResult, type Route } from "../agent/result";
+import { formatAgreement } from "./calibration";
 import type { EvalCase } from "./eval-case";
 import { canonicalJson } from "./model-cache";
 import { slug } from "./orders";
-import { formatAgreement } from "./calibration";
+import { readTextIfExists } from "./read-text";
 import type { ScoredRun } from "./run-summary";
 import type { EvalReport } from "./runner";
 import { formatRate, gateChecks, type EvalMetrics, type GateMiss } from "./scoring";
@@ -64,24 +64,30 @@ export function labelHash(c: EvalCase): string {
 /**
  * The Route with `low_confidence` taken out. Low confidence only lifts an Auto Run to Approval and
  * an Auto Run carries no Reason codes, so an Approval whose only code is `low_confidence` was Auto.
+ *
+ * The Draft checks (policy grounding, order grounding, the commitment guard) run only on an Auto
+ * Run, so a Run lifted by low confidence was never checked by them. Its Route without
+ * `low_confidence` is Auto as far as anything recorded shows; had it been Auto, those checks might
+ * have made it Approval or Escalate.
  */
 export function routeWithoutLowConfidence(result: Pick<AgentResult, "route" | "reasonCodes">): Route {
   const [only, ...rest] = result.reasonCodes;
   return result.route === "approval" && only === "low_confidence" && rest.length === 0 ? "auto" : result.route;
 }
 
-/** `misses` are each case's misses, in case order, as the run was scored. */
+/** `scored` is the run scored against the same cases, in the same order. */
 export function buildResults({
   cases,
   report,
-  misses,
+  scored,
   ranAt,
 }: {
   cases: readonly EvalCase[];
   report: EvalReport;
-  misses: readonly (readonly string[])[];
+  scored: Pick<ScoredRun, "caseMisses">;
   ranAt: Date;
 }): ResultsFile {
+  const misses = scored.caseMisses;
   return resultsSchema.parse({
     ranAt: ranAt.toISOString(),
     modelId: report.modelId,
@@ -109,13 +115,8 @@ export function buildResults({
 
 /** The results file, or null when there is none yet. */
 export function readResults(file: string): ResultsFile | null {
-  let text: string;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
+  const text = readTextIfExists(file);
+  if (text === null) return null;
   return resultsSchema.parse(JSON.parse(text));
 }
 

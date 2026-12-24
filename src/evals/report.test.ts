@@ -69,7 +69,7 @@ describe("buildResults", () => {
       caseReport(CAROL_CANCEL, { kind: "cache_miss", key: "abc" }),
     ]);
 
-    const results = buildResults({ cases, report, misses: [[], ["route approval, labeled auto"], ["could not run"]], ranAt });
+    const results = buildResults({ cases, report, scored: { caseMisses: [[], ["route approval, labeled auto"], ["could not run"]] }, ranAt });
 
     expect(results).toMatchObject({ ranAt: "2026-12-25T10:00:00.000Z", modelId: "gpt-6-luna" });
     expect(results.cases).toEqual([
@@ -100,7 +100,7 @@ describe("buildResults", () => {
     const results = buildResults({
       cases: [ALICE],
       report: evalReport([caseReport(ALICE, { kind: "completed", result: result("auto", [], 0.95) })]),
-      misses: [[]],
+      scored: { caseMisses: [[]] },
       ranAt,
     });
     writeFileSync(file, JSON.stringify(results));
@@ -123,7 +123,7 @@ describe("labelChanges", () => {
     buildResults({
       cases,
       report: evalReport(cases.map((c) => caseReport(c, { kind: "cache_miss", key: "k" }))),
-      misses: cases.map(() => []),
+      scored: { caseMisses: cases.map(() => []) },
       ranAt: new Date("2026-12-20T10:00:00Z"),
     });
 

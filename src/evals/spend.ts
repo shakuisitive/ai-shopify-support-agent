@@ -2,10 +2,11 @@
  * Eval spend: the projected cost of a run before its first model call, and the gitignored ledger
  * of what every non-replay run cost. Only the eval runner writes the ledger.
  */
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
 import { costMicros, usdToMicros, type PriceTable, type TokenUsage } from "../config/prices";
+import { readTextIfExists } from "./read-text";
 
 /** The spend ledger, relative to the repo root. */
 export const SPEND_LEDGER_FILE = ".spend/ledger.jsonl";
@@ -115,13 +116,8 @@ export type SpendEntry = z.infer<typeof spendEntrySchema>;
 
 /** Every entry in the ledger, oldest first; none before the first run. A line it cannot read throws rather than undercount. */
 function readSpendEntries(file: string): SpendEntry[] {
-  let text: string;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw error;
-  }
+  const text = readTextIfExists(file);
+  if (text === null) return [];
   return text.split("\n").flatMap((line, i) => {
     if (line.trim() === "") return [];
     try {

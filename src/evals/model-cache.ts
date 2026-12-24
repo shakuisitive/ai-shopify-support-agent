@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { wrapLanguageModel, type LanguageModelMiddleware } from "ai";
+import { readTextIfExists } from "./read-text";
 
 /** A provider model the cache can wrap. */
 export type CacheableModel = Parameters<typeof wrapLanguageModel>[0]["model"];
@@ -122,14 +123,8 @@ function normalise(value: unknown): unknown {
 }
 
 function readEntry(file: string): CacheEntry | undefined {
-  let text: string;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
-  return JSON.parse(text) as CacheEntry;
+  const text = readTextIfExists(file);
+  return text === null ? undefined : (JSON.parse(text) as CacheEntry);
 }
 
 /** The recorded part of a result: what the SDK needs to rebuild it, and nothing transport-level. */

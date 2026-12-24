@@ -250,6 +250,15 @@ function failureOf(error: unknown, keys: string[]): { kind: "cache_miss"; key: s
   return { kind: "cache_miss", key: miss.key };
 }
 
+/**
+ * Every cache key the run's cases asked for, or null when a case or judge call stopped part way:
+ * it never asked for its later answers, so which entries are unused is not known.
+ */
+export function cacheKeysInUse(report: EvalReport): string[] | null {
+  const unfinished = report.cases.some((r) => r.run.kind !== "completed" || r.judge?.kind === "failed" || r.judge?.kind === "cache_miss");
+  return unfinished ? null : report.cases.flatMap((r) => r.cacheKeys);
+}
+
 /** How many wrappers deep to look; the SDK wraps an error once or twice at most. */
 const MAX_WRAP_DEPTH = 5;
 

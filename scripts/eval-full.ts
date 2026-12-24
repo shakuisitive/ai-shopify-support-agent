@@ -17,7 +17,7 @@ import { findCommittedSecret } from "../src/evals/committed-secrets";
 import { pruneCache } from "../src/evals/model-cache";
 import { buildResults, EVAL_REPORT_FILE, EVAL_RESULTS_FILE, labelChanges, readResults, renderReport } from "../src/evals/report";
 import { describeProjection, scoreRun, summariseRun } from "../src/evals/run-summary";
-import { AGENT_PROVIDER, EVAL_CACHE_DIR, parseEvalArgs, runEvals, type EvalReport } from "../src/evals/runner";
+import { AGENT_PROVIDER, cacheKeysInUse, EVAL_CACHE_DIR, parseEvalArgs, runEvals, type EvalReport } from "../src/evals/runner";
 import { capMicrosOf, readHandReruns, SPEND_LEDGER_FILE, SpendCapError, usd } from "../src/evals/spend";
 
 const args = parseEvalArgs(process.argv.slice(2));
@@ -34,7 +34,6 @@ if (model.provider !== AGENT_PROVIDER) throw new Error(`expected provider ${AGEN
 const handScores = readHandScores(HAND_SCORES_FILE);
 const previous = readResults(EVAL_RESULTS_FILE);
 const handReruns = readHandReruns(SPEND_LEDGER_FILE, previous?.ranAt ?? null);
-const ranAt = new Date();
 const cacheMode = args.fresh ? "fresh" : "live";
 console.log(`full ${cacheMode} backtest of ${cases.length} eval cases, ${model.provider}/${model.modelId}, cache ${EVAL_CACHE_DIR}`);
 
@@ -66,18 +65,18 @@ if (report?.spend) {
   const cap = spend.capMicros === undefined ? "" : ` of the ${usd(spend.capMicros)} cap${spend.forced ? " (forced past it)" : ""}`;
   console.log(`spent ${usd(spend.spentMicros)} on ${calls} model call(s); project total ${usd(spend.totalMicros)}${cap}`);
 
-  // A case that stopped part way never asked for its later answers, so only a run where every case
-  // and every judge call finished knows which entries are unused.
-  const unfinished = report.cases.filter((r) => r.run.kind !== "completed" || r.judge?.kind === "failed" || r.judge?.kind === "cache_miss");
-  if (unfinished.length === 0) {
-    const removed = pruneCache(EVAL_CACHE_DIR, report.cases.flatMap((r) => r.cacheKeys));
-    console.log(`pruned ${removed.length} unused cache entr${removed.length === 1 ? "y" : "ies"}`);
+  const inUse = cacheKeysInUse(report);
+  if (inUse === null) {
+    console.log("cache not pruned: a case or judge call did not finish");
   } else {
-    console.log(`cache not pruned: ${unfinished.map((r) => r.caseId).join(", ")} did not finish`);
+    const removed = pruneCache(EVAL_CACHE_DIR, inUse);
+    console.log(`pruned ${removed.length} unused cache entr${removed.length === 1 ? "y" : "ies"}`);
   }
 
+  // Stamped after the run, so its own ledger entry is not taken for a later hand re-run.
+  const ranAt = new Date();
   const scored = scoreRun(cases, report, "full", handScores);
-  const results = buildResults({ cases, report, misses: scored.caseMisses, ranAt });
+  const results = buildResults({ cases, report, scored, ranAt });
   const files = [
     { file: EVAL_RESULTS_FILE, text: `${JSON.stringify(results, null, 2)}\n` },
     {
