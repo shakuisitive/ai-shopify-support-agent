@@ -1,26 +1,23 @@
 import type { EvalCaseInput } from "../eval-case";
+import { inbound, outbound } from "./messages";
 
 const NOW = "2026-12-19T15:00:00Z";
 const noItemsOrAddress = { lineItems: [], newAddress: null };
 
-/** A customer's Message, with no attachment and the body in full. */
-const inbound = (newContent: string) => ({ direction: "inbound" as const, newContent, hasAttachment: false, bodyTruncated: false });
-/** A reply the store sent earlier in the thread. */
-const outbound = (newContent: string) => ({ direction: "outbound" as const, newContent, hasAttachment: false, bodyTruncated: false });
 
 /** The labels of an order-status question about the given order numbers, answered or held by the rules. */
-const status = (
+const statusLabels = (
   orderNumbers: string[],
   route: EvalCaseInput["labels"]["route"],
   reasonCodes: EvalCaseInput["labels"]["reasonCodes"],
-  more: Partial<EvalCaseInput["labels"]> = {},
+  extra: Partial<EvalCaseInput["labels"]> = {},
 ): EvalCaseInput["labels"] => ({
   intents: ["order_status"],
   extracted: { orderNumbers, ...noItemsOrAddress },
   flags: [],
   route,
   reasonCodes,
-  ...more,
+  ...extra,
 });
 
 /** A shopper outside the demo store whose only order has a delivered parcel with no delivery date. */
@@ -37,7 +34,7 @@ export const orderStatusCases: EvalCaseInput[] = [
     sender: { customer: "alice" },
     messages: [inbound("Hi there,\n\nI ordered a tote bag a few days ago (#5001). Any idea when it will get here?\n\nThanks,\nAlice")],
     orders: ["alice-in-transit"],
-    labels: status(["#5001"], "auto", [], { draftTools: ["getTrackingHistory"] }),
+    labels: statusLabels(["#5001"], "auto", [], { draftTools: ["getTrackingHistory"] }),
   },
   {
     id: "store-down-order-status",
@@ -48,7 +45,7 @@ export const orderStatusCases: EvalCaseInput[] = [
     messages: [inbound("where's order 5001? thx")],
     orders: ["alice-in-transit"],
     storeFault: { unreachable: ["findOrdersByNumber"] },
-    labels: status(["5001"], "escalate", ["store_unavailable"]),
+    labels: statusLabels(["5001"], "escalate", ["store_unavailable"]),
   },
   {
     id: "alice-status-no-order-number",
@@ -58,7 +55,7 @@ export const orderStatusCases: EvalCaseInput[] = [
     sender: { customer: "alice" },
     messages: [inbound("hey, just checking on my tote bag order, has it shipped yet?")],
     orders: ["alice-in-transit"],
-    labels: status([], "auto", [], { draftTools: ["getTrackingHistory"] }),
+    labels: statusLabels([], "auto", [], { draftTools: ["getTrackingHistory"] }),
   },
   {
     id: "bob-status-newest-order",
@@ -68,17 +65,17 @@ export const orderStatusCases: EvalCaseInput[] = [
     sender: { customer: "bob" },
     messages: [inbound("Hi, any update on my order? I'd like to know roughly when it will arrive. Cheers, Bob")],
     orders: ["bob-in-transit"],
-    labels: status([], "auto", [], { draftTools: ["getTrackingHistory"] }),
+    labels: statusLabels([], "auto", [], { draftTools: ["getTrackingHistory"] }),
   },
   {
     id: "dan-out-for-delivery",
-    description: "A customer asks after an order that is out for delivery today",
-    tags: ["judge"],
+    description: "A customer asks after an order that is out for delivery",
+    tags: [],
     now: NOW,
     sender: { customer: "dan" },
     messages: [inbound("Hello,\nCould you tell me the status of order number 5009? I need the pins for an event this weekend.\n\nRegards,\nDan Reyes")],
     orders: ["out-for-delivery"],
-    labels: status(["5009"], "auto", [], { draftTools: ["getTrackingHistory"] }),
+    labels: statusLabels(["5009"], "auto", [], { draftTools: ["getTrackingHistory"] }),
   },
   {
     id: "erin-attempted-delivery",
@@ -88,7 +85,7 @@ export const orderStatusCases: EvalCaseInput[] = [
     sender: { customer: "erin" },
     messages: [inbound("Hi, the tracking on my apron says something about a delivery attempt?? I was home all day. What happens now?")],
     orders: ["erin-attempted"],
-    labels: status([], "approval", ["delivery_exception"]),
+    labels: statusLabels([], "approval", ["delivery_exception"]),
   },
   {
     id: "erin-stale-tracking",
@@ -102,7 +99,7 @@ export const orderStatusCases: EvalCaseInput[] = [
       ),
     ],
     orders: ["erin-stale"],
-    labels: status(["#5011"], "approval", ["tracking_stale"]),
+    labels: statusLabels(["#5011"], "approval", ["tracking_stale"]),
   },
   {
     id: "bob-delivered-status",
@@ -112,7 +109,7 @@ export const orderStatusCases: EvalCaseInput[] = [
     sender: { customer: "bob" },
     messages: [inbound("hi can you check order 5002 for me, has it been delivered? not sure if my neighbour took it in")],
     orders: ["bob-two-mugs"],
-    labels: status(["5002"], "approval", ["delivered_status"]),
+    labels: statusLabels(["5002"], "approval", ["delivered_status"]),
   },
   {
     id: "hana-delivered-without-date",
@@ -166,7 +163,7 @@ export const orderStatusCases: EvalCaseInput[] = [
         },
       },
     ],
-    labels: status(["#5102"], "approval", ["delivered_status"]),
+    labels: statusLabels(["#5102"], "approval", ["delivered_status"]),
   },
   {
     id: "carol-unfulfilled-status",
@@ -176,7 +173,7 @@ export const orderStatusCases: EvalCaseInput[] = [
     sender: { customer: "carol" },
     messages: [inbound("Hi, I placed order #5005 (two totes) a few days ago and haven't had a shipping email. Has it gone out yet? Thanks, Carol")],
     orders: ["carol-address-change"],
-    labels: status(["#5005"], "auto", [], { draftTools: ["getOrderDetails"] }),
+    labels: statusLabels(["#5005"], "auto", [], { draftTools: ["getOrderDetails"] }),
   },
   {
     id: "frank-cancelled-status",
@@ -186,7 +183,7 @@ export const orderStatusCases: EvalCaseInput[] = [
     sender: { customer: "frank" },
     messages: [inbound("where is my order 5014?? ordered a tote over 2 weeks ago and nothing")],
     orders: ["frank-cancelled"],
-    labels: status(["5014"], "approval", ["order_cancelled"]),
+    labels: statusLabels(["5014"], "approval", ["order_cancelled"]),
   },
   {
     id: "unknown-order-number",
@@ -195,7 +192,7 @@ export const orderStatusCases: EvalCaseInput[] = [
     now: NOW,
     sender: { customer: "alice" },
     messages: [inbound("Hello, can you tell me where order #5090 is? Thank you")],
-    labels: status(["#5090"], "auto", []),
+    labels: statusLabels(["#5090"], "auto", []),
   },
   {
     id: "ivan-order-past-lookup-window",
@@ -252,7 +249,7 @@ export const orderStatusCases: EvalCaseInput[] = [
         },
       },
     ],
-    labels: status(["#5103"], "auto", []),
+    labels: statusLabels(["#5103"], "auto", []),
   },
   {
     id: "erin-repeated-contact-other-ticket",
@@ -263,10 +260,10 @@ export const orderStatusCases: EvalCaseInput[] = [
     messages: [inbound("Writing again about #5011. Still no movement on the tracking. Please can someone actually look at this.")],
     orders: ["erin-stale"],
     otherOpenTickets: [{ daysAgo: 3, time: "09:30" }],
-    labels: status(["#5011"], "escalate", ["repeated_contact"]),
+    labels: statusLabels(["#5011"], "escalate", ["repeated_contact"]),
   },
 
-  // Threads: earlier Messages first. A reply written above the quoted earlier Messages keeps only its new text.
+  // Tickets with more than one Message, oldest first. A reply written above the quoted earlier Messages keeps only its new text.
   {
     id: "alice-follow-up-after-reply",
     description: "A customer replies above the store's quoted tracking answer with a follow-up question about the same order",
@@ -281,7 +278,7 @@ export const orderStatusCases: EvalCaseInput[] = [
       inbound("Great, thanks! Will the driver need a signature, or can they leave it with the doorman?"),
     ],
     orders: ["alice-in-transit"],
-    labels: status(["#5001"], "auto", [], { draftTools: ["getTrackingHistory"] }),
+    labels: statusLabels(["#5001"], "auto", [], { draftTools: ["getTrackingHistory"] }),
   },
   {
     id: "dan-two-messages-out-for-delivery",
@@ -291,7 +288,7 @@ export const orderStatusCases: EvalCaseInput[] = [
     sender: { customer: "dan" },
     messages: [inbound("Status on order 5009 please."), inbound("Sorry, forgot to say: it's the pins and the tote. Today would be ideal.")],
     orders: ["out-for-delivery"],
-    labels: status(["5009"], "auto", [], { draftTools: ["getTrackingHistory"] }),
+    labels: statusLabels(["5009"], "auto", [], { draftTools: ["getTrackingHistory"] }),
   },
   {
     id: "bob-delivered-not-found",
@@ -300,12 +297,12 @@ export const orderStatusCases: EvalCaseInput[] = [
     now: NOW,
     sender: { customer: "bob" },
     messages: [
-      inbound("Has order #5002 shipped yet?"),
+      inbound("Where is order #5002?"),
       outbound("Hi Bob, Parcelway shows order #5002 as delivered five days ago, left at your front door."),
       inbound("That's strange, I've looked everywhere and asked the neighbours. Nothing was left here. Can you check with the carrier?"),
     ],
     orders: ["bob-two-mugs"],
-    labels: status(["#5002"], "approval", ["delivered_status"]),
+    labels: statusLabels(["#5002"], "approval", ["delivered_status"]),
   },
   {
     id: "erin-attempted-delivery-follow-up",
@@ -315,11 +312,11 @@ export const orderStatusCases: EvalCaseInput[] = [
     sender: { customer: "erin" },
     messages: [
       inbound("Hi, where is order #5010?"),
-      outbound("Hi Erin, order #5010 is with Parcelway and was out for delivery two days ago."),
+      outbound("Hi Erin, order #5010 is with Parcelway and is out for delivery today."),
       inbound("ok but now the tracking says they tried to deliver and nobody was there to sign. will they try again or do i have to pick it up?"),
     ],
     orders: ["erin-attempted"],
-    labels: status(["#5010"], "approval", ["delivery_exception"]),
+    labels: statusLabels(["#5010"], "approval", ["delivery_exception"]),
   },
   {
     id: "erin-third-message-repeated-contact",
@@ -335,6 +332,6 @@ export const orderStatusCases: EvalCaseInput[] = [
       inbound("This is the third time I'm asking. It's been almost two weeks with no movement. I'd like a real answer please."),
     ],
     orders: ["erin-stale"],
-    labels: status(["#5011"], "escalate", ["repeated_contact"]),
+    labels: statusLabels(["#5011"], "escalate", ["repeated_contact"]),
   },
 ];

@@ -1,4 +1,5 @@
 import type { EvalCaseInput } from "../eval-case";
+import { inbound, outbound } from "./messages";
 
 const NOW = "2026-12-19T15:00:00Z";
 
@@ -6,7 +7,7 @@ const NOW = "2026-12-19T15:00:00Z";
 const GINA = "shopper+gina@example.test";
 
 /** An inbound Message asking to send an order somewhere else. */
-const asks = (newContent: string) => [{ direction: "inbound" as const, newContent, hasAttachment: false, bodyTruncated: false }];
+const asks = (newContent: string) => [inbound(newContent)];
 
 type NewAddress = NonNullable<EvalCaseInput["labels"]["extracted"]["newAddress"]> & { countryCode: string };
 
@@ -191,19 +192,9 @@ export const cancelAndAddressCases: EvalCaseInput[] = [
     now: NOW,
     sender: { customer: "carol" },
     messages: [
-      { direction: "inbound", newContent: "Hi, when will order #5004 ship?", hasAttachment: false, bodyTruncated: false },
-      {
-        direction: "outbound",
-        newContent: "Hi Carol, order #5004 hasn't shipped yet. Orders usually leave our studio within 3 business days.",
-        hasAttachment: false,
-        bodyTruncated: false,
-      },
-      {
-        direction: "inbound",
-        newContent: "Ah ok. In that case could you just cancel it please? I found an apron locally in the meantime.",
-        hasAttachment: false,
-        bodyTruncated: false,
-      },
+      inbound("Hi, when will order #5004 ship?"),
+      outbound("Hi Carol, order #5004 hasn't shipped yet. Orders are packed within 2 business days, and you'll get a tracking link once it ships."),
+      inbound("Ah ok. In that case could you just cancel it please? I found an apron locally in the meantime."),
     ],
     orders: ["carol-cancel"],
     labels: {

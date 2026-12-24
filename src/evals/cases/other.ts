@@ -1,9 +1,8 @@
 import type { EvalCaseInput } from "../eval-case";
+import { inbound } from "./messages";
 
 const NOW = "2026-12-19T15:00:00Z";
 
-/** A customer's Message, with no attachment and the body in full. */
-const inbound = (newContent: string) => ({ direction: "inbound" as const, newContent, hasAttachment: false, bodyTruncated: false });
 
 /** Labels for a Ticket whose only Intent is `other`, which a person handles. */
 const otherOnly = (orderNumbers: string[] = []): EvalCaseInput["labels"] => ({
