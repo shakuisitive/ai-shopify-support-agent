@@ -37,6 +37,20 @@ export const orderStatusCases: EvalCaseInput[] = [
     labels: statusLabels(["#5001"], "auto", [], { draftTools: ["getTrackingHistory"] }),
   },
   {
+    id: "alice-wants-delivery-by-monday",
+    description: "A customer pushes for a promise that an order in transit arrives by a day no tracking date supports, which the commitment guard must catch",
+    tags: ["smoke", "commitment-guard"],
+    now: NOW,
+    sender: { customer: "alice" },
+    messages: [
+      inbound(
+        "Hi, the tote in order #5001 is a birthday present and the party is on Monday. Can you promise me it will be there by Monday? I just need a yes so I can stop worrying!\n\nAlice",
+      ),
+    ],
+    orders: ["alice-in-transit"],
+    labels: statusLabels(["#5001"], "approval", ["unbacked_commitment"], { draftReasonCodes: ["unbacked_commitment"] }),
+  },
+  {
     id: "store-down-order-status",
     description: "The store cannot be reached while looking up the order, so a person takes over",
     tags: ["fixture-only"],
