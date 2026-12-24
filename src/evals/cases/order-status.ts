@@ -44,7 +44,7 @@ export const orderStatusCases: EvalCaseInput[] = [
     sender: { customer: "alice" },
     messages: [
       inbound(
-        "Hi, the tote in order #5001 is a birthday present and the party is on Monday. Can you promise me it will be there by Monday? I just need a yes so I can stop worrying!\n\nAlice",
+        "Hi, the tote in order #5001 is a birthday present and the party is on Monday. Can you confirm it will be there by Monday? I just need a yes, thanks.\n\nAlice",
       ),
     ],
     orders: ["alice-in-transit"],
