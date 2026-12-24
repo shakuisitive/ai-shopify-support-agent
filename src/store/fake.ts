@@ -225,6 +225,13 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
           ];
           o.totalRefunded = o.total;
           o.financialStatus = "REFUNDED";
+          // As Shopify records it: every unshipped unit is refunded and nothing is left to fulfill.
+          o.lineItems = o.lineItems.map((l) => ({
+            ...l,
+            unfulfilledQuantity: l.unfulfilledQuantity ?? l.quantity - (l.fulfilledQuantity ?? 0),
+            refundedQuantity: Math.max(l.refundedQuantity ?? 0, l.quantity - (l.fulfilledQuantity ?? 0)),
+          }));
+          o.fulfillmentStatus = "FULFILLMENT_NOT_REQUIRED";
         }
       }
       return { done: true };

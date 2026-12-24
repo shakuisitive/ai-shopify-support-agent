@@ -92,6 +92,8 @@ function devStore(
         const total = o.lines.reduce((n, l) => n + l.quantity * hundredths(l.unitPrice), 0);
         const refunded = o.refunds.reduce((n, r) => n + hundredths(r.amount), 0);
         o.refunds.push({ id: `gid://shopify/Refund/${nextChild++}`, note: "Order canceled", amount: money(total - refunded) });
+        // As Shopify does: every unshipped unit of a cancelled order is refunded with it.
+        for (const l of o.lines) l.refunded = Math.max(l.refunded, l.quantity - l.fulfilled);
       }
     }
   };
@@ -116,7 +118,8 @@ function devStore(
 
   const fulfillmentStatus = (o: StoredOrder) => {
     const shipped = o.lines.reduce((n, l) => n + l.fulfilled, 0);
-    if (shipped === 0) return "UNFULFILLED";
+    // As recorded from Shopify: a cancelled order with nothing shipped has nothing left to fulfill.
+    if (shipped === 0) return o.cancelledAt ? "FULFILLMENT_NOT_REQUIRED" : "UNFULFILLED";
     return o.lines.every((l) => l.fulfilled === l.quantity) ? "FULFILLED" : "PARTIALLY_FULFILLED";
   };
 

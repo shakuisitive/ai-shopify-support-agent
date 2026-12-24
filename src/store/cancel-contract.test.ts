@@ -198,7 +198,11 @@ describe("fake cancel behaviour", () => {
     await s.pollJob(jobId);
     await s.pollJob(jobId);
     const snap = await s.buildSnapshot(ORDER_ID);
-    expect(snap).toMatchObject({ cancelReason: "CUSTOMER", financialStatus: "REFUNDED" });
+    // As in the recorded cancelled order: nothing left to fulfill, every line refunded, unfulfilled counts unchanged.
+    expect(snap).toMatchObject({ cancelReason: "CUSTOMER", financialStatus: "REFUNDED", fulfillmentStatus: "FULFILLMENT_NOT_REQUIRED" });
+    expect(snap.lineItems.map((l) => [l.quantity, l.refundedQuantity, l.unfulfilledQuantity])).toEqual(
+      snap.lineItems.map((l) => [l.quantity, l.quantity, l.quantity]),
+    );
     expect(snap.totals.totalRefunded.amount).toBe("61.0");
     expect(snap.refunds).toMatchObject([{ note: "Order canceled", amount: { amount: "61.0" } }]);
   });

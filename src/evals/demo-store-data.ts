@@ -231,7 +231,9 @@ const orders: Order[] = [
       }),
     ],
   }),
-  order(5014, "frank-cancelled", "frank", at(16, "09:30"), [line(5014, 1, "Canvas Tote", 1)], {
+  // Shopify marks every line of an unfulfilled order cancelled with a refund as refunded, with nothing left to fulfill.
+  order(5014, "frank-cancelled", "frank", at(16, "09:30"), [line(5014, 1, "Canvas Tote", 1, { refundedQuantity: 1 })], {
+    fulfillmentStatus: "FULFILLMENT_NOT_REQUIRED",
     cancelled: at(15, "10:05"),
     cancelReason: "CUSTOMER",
     financialStatus: "REFUNDED",
