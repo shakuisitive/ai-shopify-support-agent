@@ -85,8 +85,8 @@ const inputFor = (over: {
 };
 const routeFor = (over: Parameters<typeof inputFor>[0] = {}) => route(inputFor(over));
 
-const GB_ADDRESS = { line1: "12 Elm Road", line2: null, city: "Leeds", province: null, postcode: "LS1 4AB", countryCode: "GB" };
-const US_ADDRESS = { line1: "500 Main St", line2: "Apt 4", city: "Springfield", province: "IL", postcode: "62701", countryCode: "US" };
+const GB_ADDRESS = { line1: "12 Elm Road", line2: null, city: "Leeds", provinceCode: null, postcode: "LS1 4AB", countryCode: "GB" };
+const US_ADDRESS = { line1: "500 Main St", line2: "Apt 4", city: "Springfield", provinceCode: "IL", postcode: "62701", countryCode: "US" };
 const unfulfilledOrder = (over: Partial<Snapshot> = {}) =>
   snapshot({
     fulfillmentStatus: "UNFULFILLED",
@@ -974,13 +974,40 @@ describe("route: address_change on a verified order", () => {
 
   it("plans the update for a US address with its state code", () => {
     const snap = unfulfilledOrder({ shippingAddress: { ...unfulfilledOrder().shippingAddress!, countryCode: "US", country: "United States" } });
-    expect(addressRoute(snap, { ...US_ADDRESS, province: "Illinois" }).actions).toEqual([
+    expect(addressRoute(snap, { ...US_ADDRESS, provinceCode: "Illinois" }).actions).toEqual([
       {
         kind: "update_shipping_address",
         orderId: "gid://shopify/Order/1",
         address: { address1: "500 Main St", address2: "Apt 4", city: "Springfield", provinceCode: "IL", zip: "62701", countryCode: "US" },
       },
     ]);
+  });
+
+  const usOrder = () => unfulfilledOrder({ shippingAddress: { ...unfulfilledOrder().shippingAddress!, countryCode: "US", country: "United States" } });
+  const canadianOrder = () =>
+    unfulfilledOrder({ shippingAddress: { ...unfulfilledOrder().shippingAddress!, province: "Ontario", provinceCode: "ON", countryCode: "CA", country: "Canada" } });
+  const TORONTO = { line1: "200 Bay Street", line2: null, city: "Toronto", provinceCode: "ON", postcode: "M5J 2J2", countryCode: "CA" };
+  const plannedTo = (result: ReturnType<typeof addressRoute>) => {
+    const action = result.actions[0];
+    return action?.kind === "update_shipping_address" ? { provinceCode: action.address.provinceCode, countryCode: action.address.countryCode } : null;
+  };
+
+  it.each([
+    ["Ontario's code outside the US", canadianOrder, TORONTO, { provinceCode: "ON", countryCode: "CA" }],
+    ["a code given with its country part", canadianOrder, { ...TORONTO, provinceCode: "CA-ON" }, { provinceCode: "ON", countryCode: "CA" }],
+    ["a lower-case code", canadianOrder, { ...TORONTO, provinceCode: " on " }, { provinceCode: "ON", countryCode: "CA" }],
+    ["D.C.'s code", usOrder, { ...US_ADDRESS, provinceCode: "DC" }, { provinceCode: "DC", countryCode: "US" }],
+    ["a US code with its country part", usOrder, { ...US_ADDRESS, provinceCode: "US-IL" }, { provinceCode: "IL", countryCode: "US" }],
+    ["USA as the country", usOrder, { ...US_ADDRESS, countryCode: "USA" }, { provinceCode: "IL", countryCode: "US" }],
+    ["U.S.A. as the country", usOrder, { ...US_ADDRESS, countryCode: "u.s.a." }, { provinceCode: "IL", countryCode: "US" }],
+  ])("plans the update with the province code for %s, as Approval", (_name, order, newAddress, to) => {
+    const result = addressRoute(order(), newAddress);
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["mutating_action"] });
+    expect(plannedTo(result)).toEqual(to);
+  });
+
+  it("drops a province outside the US that is a name rather than a code, and still plans the update", () => {
+    expect(plannedTo(addressRoute(canadianOrder(), { ...TORONTO, provinceCode: "Ontario" }))).toEqual({ provinceCode: null, countryCode: "CA" });
   });
 
   it("compares country codes whatever their case", () => {

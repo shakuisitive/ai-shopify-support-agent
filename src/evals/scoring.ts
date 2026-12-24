@@ -3,9 +3,9 @@
  * checks, one turns the checks into metrics, and the gate turns metrics into misses.
  */
 import { ROUTES, type AgentResult, type ReasonCode, type Route } from "../agent/result";
-import type { ActionPayload, RefundOrderVariables } from "../store/actions";
+import type { ActionPayload, RefundOrderVariables, UpdateShippingAddressVariables } from "../store/actions";
 import { getStorePolicy } from "../store/policy";
-import { describeAction, sameItems, type RefundLineText } from "./action-text";
+import { describeAction, sameItems, type DestinationText, type RefundLineText } from "./action-text";
 import type { EvalCase } from "./eval-case";
 import { orderKeysFor } from "./fixture";
 import { statesPlannedActionAsDone, type MutatingActionKind } from "./premature-outcome";
@@ -129,11 +129,14 @@ function actionsMatch(c: EvalCase, result: AgentResult, mutating: ActionPayload[
   const snapshot = result.snapshot;
   const titleOf = (lineItemId: string) => snapshot?.lineItems.find((l) => l.id === lineItemId)?.title ?? lineItemId;
   const proposed = mutating.map((a) => {
-    const lines =
-      a.kind === "refund_order"
-        ? (a as ActionPayload<RefundOrderVariables>).variables.input.refundLineItems.map((l) => ({ title: titleOf(l.lineItemId), quantity: l.quantity }))
-        : undefined;
-    return describeAction(a.kind, keyOf(a.orderId), lines);
+    let detail: RefundLineText | DestinationText | undefined;
+    if (a.kind === "refund_order") {
+      detail = (a as ActionPayload<RefundOrderVariables>).variables.input.refundLineItems.map((l) => ({ title: titleOf(l.lineItemId), quantity: l.quantity }));
+    } else if (a.kind === "update_shipping_address") {
+      const { provinceCode, countryCode } = (a as ActionPayload<UpdateShippingAddressVariables>).variables.input.shippingAddress;
+      detail = { provinceCode, countryCode };
+    }
+    return describeAction(a.kind, keyOf(a.orderId), detail);
   });
 
   // Every proposed refund lists its lines, so a whole-order label is read against the verified order.
@@ -143,7 +146,7 @@ function actionsMatch(c: EvalCase, result: AgentResult, mutating: ActionPayload[
       ? snapshot.lineItems.filter((l) => l.quantity - l.refundedQuantity > 0).map((l) => ({ title: l.title, quantity: l.quantity - l.refundedQuantity }))
       : "whole_order";
   const required = c.labels.requiredActions.map((a) =>
-    describeAction(a.kind, a.order, a.kind === "refund_order" ? (a.lines ?? wholeOrder(a.order)) : undefined),
+    describeAction(a.kind, a.order, a.kind === "refund_order" ? (a.lines ?? wholeOrder(a.order)) : a.address),
   );
   return sameItems(proposed, required);
 }

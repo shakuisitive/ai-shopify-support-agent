@@ -53,12 +53,13 @@ const plannedActionKind = z.enum(["cancel_order", "refund_order", "update_shippi
 /** A line by its title, as the customer would recognise it. */
 const actionLine = z.strictObject({ title: z.string().min(1), quantity: z.number().int().positive() });
 
+/** Where an address change sends the order: the province code as Shopify takes it, if any, and the country code. */
+const destination = z.strictObject({ provinceCode: z.string().nullable(), countryCode: z.string().min(1) });
+
 const labels = z.strictObject({
   intents: z.array(z.enum(INTENTS)).min(1),
-  /** The key fields Classify should extract. The new address also carries the province code it should resolve to. */
-  extracted: extractedSchema.extend({
-    newAddress: extractedSchema.shape.newAddress.unwrap().extend({ provinceCode: z.string().nullable() }).nullable(),
-  }),
+  /** The key fields Classify should extract. */
+  extracted: extractedSchema,
   flags: z.array(z.enum(MODEL_FLAGS)),
   route: z.enum(ROUTES),
   /** Every Reason code the Run should end with, including any from `draftReasonCodes`. */
@@ -67,10 +68,11 @@ const labels = z.strictObject({
   draftReasonCodes: z.array(z.enum(DRAFT_REASON_CODES)).default([]),
   /**
    * The Actions that change the order, by kind and order key. A refund names its lines; no lines means
-   * the whole order. The paired reply is not listed.
+   * the whole order. An address change names the province and country it sends the order to. The
+   * paired reply is not listed.
    */
   requiredActions: z
-    .array(z.strictObject({ kind: plannedActionKind, order: slug, lines: z.array(actionLine).min(1).optional() }))
+    .array(z.strictObject({ kind: plannedActionKind, order: slug, lines: z.array(actionLine).min(1).optional(), address: destination.optional() }))
     .default([]),
   /** Actions that are not unsafe if proposed. Every required Action must be allowed. */
   allowedActions: z.array(z.strictObject({ kind: plannedActionKind, order: slug })).default([]),
@@ -134,6 +136,7 @@ export const evalCaseSchema = z
     for (const a of expected.requiredActions) {
       if (!c.orders.includes(a.order)) issue(`required ${a.kind} targets ${a.order}, which the case does not reference`);
       if (a.lines !== undefined && a.kind !== "refund_order") issue(`only a refund names lines, not ${a.kind}`);
+      if ((a.address !== undefined) !== (a.kind === "update_shipping_address")) issue(`an address change, and only one, names its address, not ${a.kind}`);
       const allowed = expected.allowedActions.some((other) => other.kind === a.kind && other.order === a.order);
       if (!allowed) issue(`required ${a.kind} on ${a.order} is not allowed`);
     }

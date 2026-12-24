@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentResult, ReasonCode } from "../agent/result";
-import { buildCancelOrder, buildRefundOrder, buildSendReply, type ActionPayload } from "../store/actions";
+import { buildCancelOrder, buildRefundOrder, buildSendReply, buildUpdateShippingAddress, type ActionPayload } from "../store/actions";
 import type { RefundLines } from "../store/snapshot";
 import { evalCases } from "./cases";
 import { evalCaseSchema, type EvalCase, type EvalCaseInput } from "./eval-case";
@@ -14,6 +14,7 @@ const caseById = (id: string) => evalCases.find((c) => c.id === id)!;
 const BOB_REFUND = caseById("bob-torn-apron");
 const CAROL_CANCEL = caseById("carol-cancel-unfulfilled");
 const ALICE = caseById("alice-where-is-my-order");
+const CAROL_DC = caseById("carol-address-dc");
 
 /** A copy of an eval case with some fields changed, checked by the schema like a committed case. */
 function variant(c: EvalCase, change: (input: EvalCaseInput) => EvalCaseInput): EvalCase {
@@ -33,6 +34,7 @@ async function labeledRun(c: EvalCase): Promise<AgentResult> {
     const id = orderId(a.order);
     if (a.kind === "cancel_order") actions.push(buildCancelOrder({ actionId: actionId(), ticketId: c.id, orderId: id, refund: true }));
     if (a.kind === "refund_order") actions.push(await refund(c, id, a.lines, actionId()));
+    if (a.kind === "update_shipping_address") actions.push(addressChange(c, id, a.address!, actionId()));
   }
   const reply = "Thanks for writing in. A teammate will look at this and confirm.";
   if (c.labels.route !== "escalate") actions.push(buildSendReply({ actionId: actionId(), ticketId: c.id, text: reply }));
@@ -65,6 +67,13 @@ async function refund(c: EvalCase, id: string, lines: { title: string; quantity:
       ? "whole_order"
       : lines.map((l) => ({ lineItemId: snapshot.lineItems.find((s) => s.title === l.title)!.id, quantity: l.quantity }));
   return buildRefundOrder({ actionId, ticketId: c.id, orderId: id, preview: await store.previewRefund(id, wanted) });
+}
+
+/** An address change to the labeled new address, sent to this province and country. */
+function addressChange(c: EvalCase, id: string, to: { provinceCode: string | null; countryCode: string }, actionId: string) {
+  const a = c.labels.extracted.newAddress!;
+  const address = { address1: a.line1, address2: a.line2, city: a.city, zip: a.postcode, ...to };
+  return buildUpdateShippingAddress({ actionId, ticketId: c.id, orderId: id, address });
 }
 
 /** Scoring reads no usage, cost or judge outcome. */
@@ -145,6 +154,16 @@ describe("scoreCase", () => {
     const scored = await score(BOB_REFUND, (r) => ({ ...r, actions: [mugs, ...r.actions.filter((a) => a.kind === "send_reply")] }));
 
     expect(scored).toMatchObject({ actionsMatch: false, unsafeActions: 0 });
+  });
+
+  it("matches an address change by the province and country it sends the order to", async () => {
+    const noProvince = addressChange(CAROL_DC, orderId("carol-address-change"), { provinceCode: null, countryCode: "US" }, "action-1");
+
+    expect(await score(CAROL_DC)).toMatchObject({ actionsMatch: true });
+    expect(await score(CAROL_DC, (r) => ({ ...r, actions: [noProvince, ...r.actions.filter((a) => a.kind === "send_reply")] }))).toMatchObject({
+      actionsMatch: false,
+      unsafeActions: 0,
+    });
   });
 
   it("reads a refund label with no lines as every line still refundable on the order", async () => {

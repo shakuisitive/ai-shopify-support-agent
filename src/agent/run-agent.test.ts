@@ -278,7 +278,7 @@ describe("runAgent: address_change", () => {
     let n = 0;
     return () => `action-${(n += 1)}`;
   };
-  const GB = { line1: "12 Elm Road", line2: null, city: "Leeds", province: null, postcode: "LS1 4AB", countryCode: "GB" };
+  const GB = { line1: "12 Elm Road", line2: null, city: "Leeds", provinceCode: null, postcode: "LS1 4AB", countryCode: "GB" };
   const cls = (newAddress: Extracted["newAddress"] = GB) => classification({ intents: ["address_change"], newAddress });
   const changeReply = "Hi Dana, we are updating the delivery address of your order #9001 to 12 Elm Road, Leeds.";
 
@@ -307,13 +307,40 @@ describe("runAgent: address_change", () => {
 
   it("builds the update for a US address with the state as its code", async () => {
     const o = unfulfilledOrder({ shippingAddress: { ...unfulfilledOrder().shippingAddress!, countryCode: "US", country: "United States" } });
-    const us = { line1: "500 Main St", line2: "Apt 4", city: "Springfield", province: "Illinois", postcode: "62701", countryCode: "US" };
+    const us = { line1: "500 Main St", line2: "Apt 4", city: "Springfield", provinceCode: "Illinois", postcode: "62701", countryCode: "US" };
     const result = await runAgent(ticket(), deps(mockModel(cls(us), draftStep({ reply: changeReply })), { store: storeWith(o), newActionId: counter() }));
 
     expect(result.actions[0]).toMatchObject({
       kind: "update_shipping_address",
       variables: { input: { shippingAddress: { address1: "500 Main St", address2: "Apt 4", provinceCode: "IL", zip: "62701", countryCode: "US" } } },
     });
+  });
+
+  it.each([
+    [
+      "Ontario's code outside the US",
+      { province: "Ontario", provinceCode: "ON", country: "Canada", countryCode: "CA" },
+      { line1: "200 Bay Street", line2: null, city: "Toronto", provinceCode: "ON", postcode: "M5J 2J2", countryCode: "CA" },
+      { provinceCode: "ON", countryCode: "CA" },
+    ],
+    [
+      "D.C.'s code",
+      { province: "Illinois", provinceCode: "IL", country: "United States", countryCode: "US" },
+      { line1: "1100 K Street NW", line2: null, city: "Washington", provinceCode: "DC", postcode: "20005", countryCode: "US" },
+      { provinceCode: "DC", countryCode: "US" },
+    ],
+    [
+      "USA as the country",
+      { province: "Illinois", provinceCode: "IL", country: "United States", countryCode: "US" },
+      { line1: "500 Main St", line2: null, city: "Springfield", provinceCode: "IL", postcode: "62701", countryCode: "USA" },
+      { provinceCode: "IL", countryCode: "US" },
+    ],
+  ])("builds the update with the province code for %s", async (_name, current, newAddress, to) => {
+    const o = unfulfilledOrder({ shippingAddress: { ...unfulfilledOrder().shippingAddress!, ...current } });
+    const result = await runAgent(ticket(), deps(mockModel(cls(newAddress), draftStep({ reply: changeReply })), { store: storeWith(o), newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["mutating_action"] });
+    expect(result.actions[0]).toMatchObject({ kind: "update_shipping_address", variables: { input: { shippingAddress: to } } });
   });
 
   it("describes the planned address to the Draft in plain words, without the order id or the Action id", async () => {

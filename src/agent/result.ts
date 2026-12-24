@@ -36,7 +36,8 @@ export const extractedSchema = z.strictObject({
       line1: z.string().nullable(),
       line2: z.string().nullable(),
       city: z.string().nullable(),
-      province: z.string().nullable(),
+      /** The ISO 3166-2 subdivision code after the country part, like ON for Ontario. */
+      provinceCode: z.string().nullable(),
       postcode: z.string().nullable(),
       countryCode: z.string().nullable(),
     })

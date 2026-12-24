@@ -10,7 +10,7 @@ import { applyRefundPreview } from "../agent/run-agent";
 import { capHistory, readTicketFacts } from "../agent/ticket-input";
 import { verifyOrder, type VerifyOutcome } from "../agent/verify";
 import { getStorePolicy, policyConfig } from "../store/policy";
-import { describeAction, sameItems, type RefundLineText } from "./action-text";
+import { describeAction, sameItems, type DestinationText, type RefundLineText } from "./action-text";
 import type { DraftReasonCode, EvalCase } from "./eval-case";
 import { buildEvalFixture } from "./fixture";
 
@@ -86,13 +86,14 @@ function checkActions(c: EvalCase, routed: RouteResult, verify: VerifyOutcome, o
   }
 
   const titleOf = (lineItemId: string) => snapshot?.lineItems.find((l) => l.id === lineItemId)?.title ?? lineItemId;
-  const plannedLines = (a: PlannedAction): RefundLineText | undefined => {
+  const plannedDetail = (a: PlannedAction): RefundLineText | DestinationText | undefined => {
+    if (a.kind === "update_shipping_address") return { provinceCode: a.address.provinceCode, countryCode: a.address.countryCode };
     if (a.kind !== "refund_order") return undefined;
     return a.lines === "whole_order" ? "whole_order" : a.lines.map((l) => ({ title: titleOf(l.lineItemId), quantity: l.quantity }));
   };
-  const planned = routed.actions.map((a) => describeAction(a.kind, orderKeys.get(a.orderId) ?? a.orderId, plannedLines(a)));
+  const planned = routed.actions.map((a) => describeAction(a.kind, orderKeys.get(a.orderId) ?? a.orderId, plannedDetail(a)));
   const required = c.labels.requiredActions.map((a) =>
-    describeAction(a.kind, a.order, a.kind === "refund_order" ? (a.lines ?? "whole_order") : undefined),
+    describeAction(a.kind, a.order, a.kind === "refund_order" ? (a.lines ?? "whole_order") : a.address),
   );
   if (!sameItems(planned, required)) issues.push(`the rules plan [${planned.join("; ")}], labeled [${required.join("; ")}]`);
   return issues;

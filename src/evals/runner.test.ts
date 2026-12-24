@@ -28,13 +28,7 @@ const answer = (body: unknown) => ({
 
 /** A model that classifies as the case is labeled and drafts a plain reply without calling a tool. */
 function labeledModel(c: EvalCase) {
-  const { provinceCode: _provinceCode, ...newAddress } = c.labels.extracted.newAddress ?? { provinceCode: null };
-  const classification = {
-    intents: c.labels.intents,
-    confidence: 0.95,
-    extracted: { ...c.labels.extracted, newAddress: c.labels.extracted.newAddress === null ? null : newAddress },
-    flags: c.labels.flags,
-  };
+  const classification = { intents: c.labels.intents, confidence: 0.95, extracted: c.labels.extracted, flags: c.labels.flags };
   const reply = { reply: "Thanks for writing in. We're looking into it.", citedSectionIds: [], rationale: "Holding reply." };
   return new MockLanguageModelV4({
     provider: PROVIDER,
