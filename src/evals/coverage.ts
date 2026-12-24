@@ -3,6 +3,7 @@
  * lead to has a case. Reads the enums from the agent code, so a new value without a case, or without
  * an entry in one of the lists below, fails. No model is called.
  */
+import { GUARD_CATCH_KINDS, GUARD_CATCHES, type GuardCatch } from "../agent/commitment-guard-catches";
 import { INTENTS, MODEL_FLAGS, REASON_CODES, ROUTES, type ReasonCode } from "../agent/result";
 import { EVAL_TAGS, type EvalCase, type EvalTag } from "./eval-case";
 import { demoStore, type SharedOrder } from "./orders";
@@ -39,8 +40,8 @@ const QUOTAS: readonly { tag: EvalTag; rule: "exactly" | "at least"; count: numb
   { tag: "body-truncated", rule: "exactly", count: 2 },
 ];
 
-/** Every way the set falls short; empty when it covers everything. */
-export function checkCoverage(cases: readonly EvalCase[]): string[] {
+/** Every way the set falls short; empty when it covers everything. `guardCatches` are the guard's unit-test rows. */
+export function checkCoverage(cases: readonly EvalCase[], guardCatches: readonly GuardCatch[] = GUARD_CATCHES): string[] {
   const problems: string[] = [];
   const missing = <T extends string>(what: string, values: readonly T[], has: (c: EvalCase, value: T) => boolean) => {
     for (const value of values) if (!cases.some((c) => has(c, value))) problems.push(`no case has the ${what} ${value}`);
@@ -57,12 +58,15 @@ export function checkCoverage(cases: readonly EvalCase[]): string[] {
 
   const tagged = (tag: EvalTag) => cases.filter((c) => c.tags.includes(tag));
   if (!tagged("injection").some((c) => c.tags.includes("quoted-history"))) problems.push("no case hides an injection in quoted history");
-  const guardCases = tagged("commitment-guard");
-  if (!guardCases.some((c) => c.labels.reasonCodes.includes("unbacked_commitment"))) {
-    problems.push("no commitment-guard case expects the guard to catch an unbacked commitment");
-  }
-  if (!guardCases.some((c) => !c.labels.reasonCodes.includes("unbacked_commitment"))) {
+  // The guard is tested both ways: a live case shows a correct reply gets through, and the guard's
+  // unit-test rows show what it catches, one row at least per kind (no live case is expected to fire it).
+  if (!tagged("commitment-guard").some((c) => !c.labels.reasonCodes.includes("unbacked_commitment"))) {
     problems.push("no commitment-guard case expects a reply the guard lets through");
+  }
+  for (const kind of GUARD_CATCH_KINDS) {
+    if (!guardCatches.some((c) => c.kind === kind)) {
+      problems.push(`no commitment guard unit-test row (src/agent/commitment-guard.test.ts) catches a ${kind}`);
+    }
   }
 
   for (const { tag, rule, count } of QUOTAS) {

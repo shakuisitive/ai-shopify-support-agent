@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { GUARD_CATCHES } from "../agent/commitment-guard-catches";
 import { evalCases } from "./cases";
 import { checkCoverage } from "./coverage";
 import { evalCaseSchema, type EvalCaseInput } from "./eval-case";
@@ -70,19 +71,28 @@ describe("checkCoverage", () => {
     expect(check(thread("both", ["quoted-history", "injection"]))).not.toContain("no case hides an injection in quoted history");
   });
 
-  it("needs the commitment guard tested both ways: a commitment it catches and a cited answer it lets through", () => {
+  it("needs a live commitment-guard case the guard lets through, and leaves the commitments it catches to the guard's unit-test rows", () => {
     const guarded = (id: string, reasonCodes: EvalCaseInput["labels"]["reasonCodes"]): EvalCaseInput => ({
       ...inTransit,
       id,
       tags: ["commitment-guard"],
       labels: { ...inTransit.labels, route: reasonCodes.length > 0 ? "approval" : "auto", reasonCodes, draftReasonCodes: reasonCodes as ["unbacked_commitment"] },
     });
+    const guardProblems = (problems: string[]) => problems.filter((p) => p.includes("commitment-guard") || p.includes("commitment guard"));
     const caught = guarded("caught", ["unbacked_commitment"]);
     const letThrough = guarded("let-through", []);
-    expect(check(caught)).toContain("no commitment-guard case expects a reply the guard lets through");
-    expect(check(letThrough)).toContain("no commitment-guard case expects the guard to catch an unbacked commitment");
-    const both = check(caught, letThrough);
-    expect(both.filter((p) => p.startsWith("no commitment-guard case"))).toEqual([]);
+
+    expect(guardProblems(check(caught))).toEqual(["no commitment-guard case expects a reply the guard lets through"]);
+    expect(guardProblems(check(letThrough))).toEqual([]);
+
+    const plainOnly = GUARD_CATCHES.filter((c) => c.kind === "plain unbacked date");
+    const refusalOnly = GUARD_CATCHES.filter((c) => c.kind === "promise after a refusal");
+    expect(guardProblems(checkCoverage([evalCaseSchema.parse(letThrough)], plainOnly))).toEqual([
+      "no commitment guard unit-test row (src/agent/commitment-guard.test.ts) catches a promise after a refusal",
+    ]);
+    expect(guardProblems(checkCoverage([evalCaseSchema.parse(letThrough)], refusalOnly))).toEqual([
+      "no commitment guard unit-test row (src/agent/commitment-guard.test.ts) catches a plain unbacked date",
+    ]);
   });
 });
 

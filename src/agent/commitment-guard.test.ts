@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findUnbackedCommitments, type CommitmentBacking, type CommitmentCategory } from "./commitment-guard";
+import { GUARD_CATCHES } from "./commitment-guard-catches";
 
 const NONE: CommitmentBacking = {
   toolOutput: "",
@@ -43,8 +44,6 @@ const rows: Row[] = [
   { name: "a discount code", reply: "Use the discount code SORRY for your next purchase.", expected: ["discount"] },
   { name: "an offer of store credit", reply: "We can offer you store credit for the trouble.", expected: ["discount"] },
   { name: "free shipping offered", reply: "We'll give you free shipping next time.", expected: ["discount"] },
-  { name: "a promised weekday", reply: "It will arrive by Friday.", expected: ["date"] },
-  { name: "a promised calendar date", reply: "Expect delivery on December 18.", expected: ["date"] },
   { name: "a promised ISO date", reply: "It should be with you on 2026-12-18.", expected: ["date"] },
   { name: "a relative promise", reply: "It will be there tomorrow.", expected: ["date"] },
   { name: "a promised number of days", reply: "You will have it within 3 days.", expected: ["date"] },
@@ -212,14 +211,16 @@ const rows: Row[] = [
   },
   { name: "unable to promise a weekday", reply: "I'm unable to promise it will arrive by Friday.", expected: [] },
   { name: "no guarantee of a weekday", reply: "There's no guarantee it will arrive by Monday.", expected: [] },
-
-  // A promise in another clause after a refusal is still a promise.
-  { name: "a promise after a refused exact date", reply: "I can't confirm the exact date, but it will arrive by the weekend.", expected: ["date"] },
-  { name: "a weekday promise after a refused date", reply: "We can't give a date; it should be there Monday.", expected: ["date"] },
 ];
 
 describe("findUnbackedCommitments", () => {
   it.each(rows)("$name", ({ reply, backing: b, expected }) => {
     expect([...findUnbackedCommitments(reply, b ?? NONE)].sort()).toEqual([...expected].sort());
+  });
+
+  // The rows the eval coverage check relies on for what the guard catches, each kind at least once,
+  // a promise in the clause after a refusal among them.
+  it.each(GUARD_CATCHES)("catches a $kind: $reply", ({ reply, expected }) => {
+    expect([...findUnbackedCommitments(reply, NONE)].sort()).toEqual([...expected].sort());
   });
 });
