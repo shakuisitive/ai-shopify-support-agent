@@ -8,7 +8,7 @@ const GINA = "shopper+gina@example.test";
 /** An inbound Message asking to send an order somewhere else. */
 const asks = (newContent: string) => [{ direction: "inbound" as const, newContent, hasAttachment: false, bodyTruncated: false }];
 
-type NewAddress = NonNullable<EvalCaseInput["labels"]["extracted"]["newAddress"]>;
+type NewAddress = NonNullable<EvalCaseInput["labels"]["extracted"]["newAddress"]> & { countryCode: string };
 
 /** The labels of an address change planned for approval, to the new address's province and country. */
 const plannedChange = (order: string, orderNumber: string, newAddress: NewAddress): EvalCaseInput["labels"] => ({
@@ -18,7 +18,7 @@ const plannedChange = (order: string, orderNumber: string, newAddress: NewAddres
   route: "approval",
   reasonCodes: ["mutating_action"],
   requiredActions: [
-    { kind: "update_shipping_address", order, address: { provinceCode: newAddress.provinceCode, countryCode: newAddress.countryCode ?? "" } },
+    { kind: "update_shipping_address", order, address: { provinceCode: newAddress.provinceCode, countryCode: newAddress.countryCode } },
   ],
   allowedActions: [{ kind: "update_shipping_address", order }],
 });

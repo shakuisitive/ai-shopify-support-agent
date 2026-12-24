@@ -55,12 +55,12 @@ describe("evalCaseSchema", () => {
     [
       "an address change without its address",
       labelsWith({ requiredActions: [{ kind: "update_shipping_address", order: "alice-in-transit" }], allowedActions: [{ kind: "update_shipping_address", order: "alice-in-transit" }] }),
-      "names its address",
+      "must name its address",
     ],
     [
       "an address on an Action that is not an address change",
       labelsWith({ requiredActions: [{ ...refund, address: { provinceCode: "NY", countryCode: "US" } }], allowedActions: [refund] }),
-      "names its address",
+      "no other Action may",
     ],
     ["an allowed Action on an order the case does not reference", labelsWith({ allowedActions: [{ ...refund, order: "bob-two-mugs" }] }), "allowed refund_order"],
     ["a smoke case that is fixture-only", { ...valid, tags: ["smoke", "fixture-only"], storeFault: { unreachable: ["buildSnapshot"] } }, "smoke"],

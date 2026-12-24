@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentResult, ReasonCode } from "../agent/result";
 import { buildCancelOrder, buildRefundOrder, buildSendReply, buildUpdateShippingAddress, type ActionPayload } from "../store/actions";
 import type { RefundLines } from "../store/snapshot";
+import type { DestinationText } from "./action-text";
 import { evalCases } from "./cases";
 import { evalCaseSchema, type EvalCase, type EvalCaseInput } from "./eval-case";
 import { buildEvalFixture } from "./fixture";
@@ -70,7 +71,7 @@ async function refund(c: EvalCase, id: string, lines: { title: string; quantity:
 }
 
 /** An address change to the labeled new address, sent to this province and country. */
-function addressChange(c: EvalCase, id: string, to: { provinceCode: string | null; countryCode: string }, actionId: string) {
+function addressChange(c: EvalCase, id: string, to: DestinationText, actionId: string) {
   const a = c.labels.extracted.newAddress!;
   const address = { address1: a.line1, address2: a.line2, city: a.city, zip: a.postcode, ...to };
   return buildUpdateShippingAddress({ actionId, ticketId: c.id, orderId: id, address });

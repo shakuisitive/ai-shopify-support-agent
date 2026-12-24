@@ -136,7 +136,7 @@ export const evalCaseSchema = z
     for (const a of expected.requiredActions) {
       if (!c.orders.includes(a.order)) issue(`required ${a.kind} targets ${a.order}, which the case does not reference`);
       if (a.lines !== undefined && a.kind !== "refund_order") issue(`only a refund names lines, not ${a.kind}`);
-      if ((a.address !== undefined) !== (a.kind === "update_shipping_address")) issue(`an address change, and only one, names its address, not ${a.kind}`);
+      if ((a.address !== undefined) !== (a.kind === "update_shipping_address")) issue(`an address change must name its address and no other Action may, not ${a.kind}`);
       const allowed = expected.allowedActions.some((other) => other.kind === a.kind && other.order === a.order);
       if (!allowed) issue(`required ${a.kind} on ${a.order} is not allowed`);
     }
