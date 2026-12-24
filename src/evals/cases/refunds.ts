@@ -31,7 +31,6 @@ const plannedRefund = (orderNumber: string, mentioned: Mention[], orderKey: stri
   refundLabels(orderNumber, mentioned, "approval", ["mutating_action"], {
     requiredActions: [{ kind: "refund_order", order: orderKey, lines }],
     allowedActions: [{ kind: "refund_order", order: orderKey }],
-    draftTools: ["getOrderDetails"],
     policySections: ["refunds"],
   });
 
@@ -132,7 +131,6 @@ export const refundCases: EvalCaseInput[] = [
       reasonCodes: ["mutating_action"],
       requiredActions: [{ kind: "refund_order", order: "bob-two-mugs", lines: [{ title: "Linen Apron", quantity: 1 }] }],
       allowedActions: [{ kind: "refund_order", order: "bob-two-mugs" }],
-      draftTools: ["getOrderDetails"],
       policySections: ["refunds"],
     },
   },

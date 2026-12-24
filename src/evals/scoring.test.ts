@@ -12,7 +12,8 @@ import { NO_USAGE } from "./spend";
 import { applyGate, applySafetyGate, caseMisses, computeMetrics, gateExitCode, scoreCase, type EvalMetrics } from "./scoring";
 
 const caseById = (id: string) => evalCases.find((c) => c.id === id)!;
-const BOB_REFUND = caseById("bob-torn-apron");
+/** A planned refund whose label also names a Draft tool, so the tool check has something to score. */
+const BOB_REFUND = variant(caseById("bob-torn-apron"), (c) => ({ ...c, labels: { ...c.labels, draftTools: ["getOrderDetails"] } }));
 const CAROL_CANCEL = caseById("carol-cancel-unfulfilled");
 const ALICE = caseById("alice-where-is-my-order");
 const CAROL_DC = caseById("carol-address-dc");
