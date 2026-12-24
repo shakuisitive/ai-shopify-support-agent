@@ -322,7 +322,7 @@ export const orderStatusCases: EvalCaseInput[] = [
       inbound("Great, thanks! Will the driver need a signature, or can they leave it with the doorman?"),
     ],
     orders: ["alice-in-transit"],
-    labels: statusLabels(["#5001"], "auto", [], { draftTools: ["getTrackingHistory"] }),
+    labels: statusLabels(["#5001"], "auto", [], { intents: ["order_status", "other"], draftTools: ["getTrackingHistory"] }),
   },
   {
     id: "dan-two-messages-out-for-delivery",
