@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { leakIn } from "../evals/fixture-record";
+import { findLeak } from "../evals/fixture-record";
 
 const dir = join(__dirname, "shopify", "fixtures");
 const domain = process.env.SHOPIFY_STORE_DOMAIN;
@@ -17,12 +17,12 @@ describe.skipIf(!domain)("committed fixtures", () => {
 
 describe("committed fixtures", () => {
   it("hold no email address outside the example domains", () => {
-    const offenders = readdirSync(dir).filter((f) => leakIn(read(f)) !== null);
+    const offenders = readdirSync(dir).filter((f) => findLeak(read(f)) !== null);
     expect(offenders).toEqual([]);
   });
 
   it("would be caught holding a real address", () => {
-    expect(leakIn(`{"email": "someone+dan@gmail.com"}`)).not.toBeNull();
-    expect(leakIn(`{"email": "shopper+dan@example.test", "other": "Ana.Example@Example.com"}`)).toBeNull();
+    expect(findLeak(`{"email": "someone+dan@gmail.com"}`)).not.toBeNull();
+    expect(findLeak(`{"email": "shopper+dan@example.test", "other": "Ana.Example@Example.com"}`)).toBeNull();
   });
 });

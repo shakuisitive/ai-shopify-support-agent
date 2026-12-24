@@ -118,4 +118,11 @@ describe("recordFixtures", () => {
     await expect(recordFixtures(d)).rejects.toThrow(`frank-partly-fulfilled: ${words} seed:frank-partly-fulfilled; run npm run seed first`);
     expect(d.reads).toEqual(["gid://shopify/Order/71"]);
   });
+
+  it("stops naming the key when the order reads back as not found", async () => {
+    const store = seeded();
+    store.responses["gid://shopify/Order/72"] = { status: 200, body: { data: { order: null } } } as never;
+
+    await expect(recordFixtures(deps(store))).rejects.toThrow("frank-partly-fulfilled: gid://shopify/Order/72 read back as no order");
+  });
 });

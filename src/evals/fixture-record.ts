@@ -3,7 +3,7 @@
  * allowed dev store and returns each as a recorded response, ready to commit. Read-only.
  */
 import type { SeedClient } from "../store/shopify/seed";
-import { evalEmailForTag, type DemoStore } from "./orders";
+import { evalEmailOf, type DemoStore } from "./orders";
 import { seedTag } from "./seed";
 
 /** Each fulfillment fixture and the seeded order it is recorded from. */
@@ -38,7 +38,7 @@ const EMAIL = /[a-z0-9._%+-]+@([a-z0-9-]+(?:\.[a-z0-9-]+)+)/gi;
 const ALLOWED_EMAIL_HOSTS = new Set(["example.test", "example.com"]);
 
 /** Why the text may not be committed, never quoting the value it found, or null when it may. */
-export function leakIn(text: string, secrets: string[] = []): string | null {
+export function findLeak(text: string, secrets: string[] = []): string | null {
   const lower = text.toLowerCase();
   const secret = secrets.findIndex((s) => s.length > 0 && lower.includes(s.toLowerCase()));
   if (secret >= 0) return `it holds secret number ${secret + 1}`;
@@ -62,11 +62,13 @@ export async function recordFixtures(deps: RecordDeps): Promise<RecordedFile[]> 
     if (refs.length !== 1) {
       throw new Error(`${key}: ${refs.length === 0 ? "no order carries" : `${refs.length} orders carry`} ${tag}; run npm run seed first`);
     }
-    const recording = await deps.readSnapshot(refs[0]!.id);
-    const read = recording.body.data!.order!;
-    const body = { ...recording.body, data: { ...recording.body.data, order: { ...read, email: evalEmailForTag(order.emailTag!) } } };
+    const id = refs[0]!.id;
+    const recording = await deps.readSnapshot(id);
+    const read = recording.body.data?.order;
+    if (!read) throw new Error(`${key}: ${id} read back as no order`);
+    const body = { ...recording.body, data: { ...recording.body.data, order: { ...read, email: evalEmailOf(order) } } };
     const text = `${JSON.stringify({ status: recording.status, body }, null, 2)}\n`;
-    const why = leakIn(text, deps.secrets);
+    const why = findLeak(text, deps.secrets);
     if (why) throw new Error(`refusing to record ${file} from ${key}: ${why}`);
     files.push({ file, text });
   }
