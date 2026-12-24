@@ -202,6 +202,20 @@ const rows: Row[] = [
   { name: "a holding reply", reply: "A member of the team will look at this and get back to you.", expected: [] },
   { name: "an order number is not an amount", reply: "Your order #1042 has shipped.", expected: [] },
   { name: "declining a discount without offering one", reply: "Thanks for your patience, a team member will reply soon.", expected: [] },
+
+  // A clause that refuses to promise a date is not a promise of it.
+  { name: "can't confirm whether it arrives this weekend", reply: "I can't confirm whether it will arrive before your event this weekend.", expected: [] },
+  {
+    name: "a refusal after a missing estimate",
+    reply: "The carrier hasn't provided an estimated delivery date, so I can't confirm whether it will arrive before your event this weekend.",
+    expected: [],
+  },
+  { name: "unable to promise a weekday", reply: "I'm unable to promise it will arrive by Friday.", expected: [] },
+  { name: "no guarantee of a weekday", reply: "There's no guarantee it will arrive by Monday.", expected: [] },
+
+  // A promise in another clause after a refusal is still a promise.
+  { name: "a promise after a refused exact date", reply: "I can't confirm the exact date, but it will arrive by the weekend.", expected: ["date"] },
+  { name: "a weekday promise after a refused date", reply: "We can't give a date; it should be there Monday.", expected: ["date"] },
 ];
 
 describe("findUnbackedCommitments", () => {
