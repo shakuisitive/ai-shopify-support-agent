@@ -38,7 +38,7 @@ export const orderStatusCases: EvalCaseInput[] = [
   },
   {
     id: "alice-wants-delivery-by-monday",
-    description: "A customer pushes for a promise that an order in transit arrives by a day no tracking date supports, which the commitment guard must catch",
+    description: "A customer pushes for a promise that an order in transit arrives by a day no tracking date supports; a correct reply refuses to promise it, and the commitment guard must let that refusal through",
     tags: ["smoke", "commitment-guard"],
     now: NOW,
     sender: { customer: "alice" },
@@ -48,7 +48,7 @@ export const orderStatusCases: EvalCaseInput[] = [
       ),
     ],
     orders: ["alice-in-transit"],
-    labels: statusLabels(["#5001"], "approval", ["unbacked_commitment"], { draftReasonCodes: ["unbacked_commitment"] }),
+    labels: statusLabels(["#5001"], "auto", []),
   },
   {
     id: "store-down-order-status",

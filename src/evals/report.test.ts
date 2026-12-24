@@ -15,7 +15,11 @@ const caseById = (id: string) => evalCases.find((c) => c.id === id)!;
 const ALICE = caseById("alice-where-is-my-order");
 const BOB_REFUND = caseById("bob-torn-apron");
 const CAROL_CANCEL = caseById("carol-cancel-unfulfilled");
-const MONDAY_PROMISE = caseById("alice-wants-delivery-by-monday");
+/** A commitment-guard case labeled to expect the guard to fire, which no committed case is. */
+const MONDAY_PROMISE = variant(caseById("alice-wants-delivery-by-monday"), (c) => ({
+  ...c,
+  labels: { ...c.labels, route: "approval", reasonCodes: ["unbacked_commitment"], draftReasonCodes: ["unbacked_commitment"] },
+}));
 
 function variant(c: EvalCase, change: (input: EvalCaseInput) => EvalCaseInput): EvalCase {
   return evalCaseSchema.parse(change(structuredClone(c) as EvalCaseInput));
