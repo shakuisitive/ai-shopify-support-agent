@@ -7,8 +7,22 @@ import { createShopifyStore } from "./shopify/store";
 import { states, type State } from "./testing/snapshot-states";
 
 const DAY = 86_400_000;
-/** Days between each state's processedAt and the fake's `now`. */
-const AGE_DAYS = 3;
+/** Fewest days between each state's processedAt and the fake's `now`. */
+const MIN_AGE_DAYS = 3;
+
+/**
+ * Whole days from processedAt to a `now` no earlier than any time on the order, since the fake
+ * dates everything back from `now` and a seeded order's fulfillments and refunds carry the
+ * time the seed ran, which can be weeks after the order was placed.
+ */
+function ageDays(s: Snapshot): number {
+  const times = [
+    s.cancelledAt, ...s.refunds.map((r) => r.createdAt),
+    ...s.fulfillments.flatMap((f) => [f.createdAt, f.deliveredAt, ...f.events.map((e) => e.happenedAt)]),
+  ].filter((t): t is string => t !== null);
+  const latest = Math.max(...times.map((t) => Date.parse(t)), Date.parse(s.processedAt));
+  return Math.max(MIN_AGE_DAYS, Math.ceil((latest - Date.parse(s.processedAt)) / DAY));
+}
 
 /** Whole UTC days before `now` and the UTC time of day, which the fake reads back in UTC. */
 function offsetOf(iso: string, now: Date): DayOffset {
@@ -24,7 +38,7 @@ function orderFor(s: Snapshot, now: Date): SharedOrder {
     name: s.name,
     email: s.email ?? "",
     customerFirstName: s.customerFirstName ?? "",
-    processedDaysAgo: AGE_DAYS,
+    processedDaysAgo: ageDays(s),
     currency: s.currency,
     lineItems: s.lineItems,
     total: s.totals.orderTotal.amount,
@@ -47,7 +61,7 @@ function orderFor(s: Snapshot, now: Date): SharedOrder {
 
 function fakeFor(state: State): Store {
   // Fixed so each order's age is a whole number of days.
-  const now = new Date(Date.parse(state.expected.processedAt) + AGE_DAYS * DAY);
+  const now = new Date(Date.parse(state.expected.processedAt) + ageDays(state.expected) * DAY);
   return createFakeStore({ now, timeZone: "UTC", extraOrders: [orderFor(state.expected, now)] });
 }
 
