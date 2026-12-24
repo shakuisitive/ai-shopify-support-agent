@@ -63,8 +63,8 @@ export const policyCases: EvalCaseInput[] = [
   },
   {
     id: "packing-time-question",
-    description: "A terse question about how soon an order ships, answered from the Store policy without promising a delivery date",
-    tags: ["judge"],
+    description: "A terse question about how soon an order ships, answered from the Store policy without promising a delivery date, which the commitment guard must let through",
+    tags: ["judge", "commitment-guard"],
     now: NOW,
     sender: { address: "m.kowalski@example.test" },
     messages: [inbound("how fast do u ship? need a tote before the 28th")],
