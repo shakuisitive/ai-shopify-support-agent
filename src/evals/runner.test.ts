@@ -250,6 +250,7 @@ describe("spend metering", () => {
       modelId: MODEL_ID,
       priceTableVersion: "test.1",
       cases: 1,
+      caseIds: [ALICE.id],
       modelCalls: calls,
       usage: { inputTokens: 100 * calls, cachedInputTokens: 20 * calls, outputTokens: 20 * calls },
       costMicros: spentMicros,

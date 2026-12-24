@@ -275,31 +275,44 @@ export interface GateMiss {
   target: string;
 }
 
-const percent = (r: Rate) => (r.of === 0 ? "n/a" : `${((100 * r.hits) / r.of).toFixed(1)}% (${r.hits}/${r.of})`);
+/** A rate as a percentage with its counts, or n/a over no cases. */
+export const formatRate = (r: Rate) => (r.of === 0 ? "n/a" : `${((100 * r.hits) / r.of).toFixed(1)}% (${r.hits}/${r.of})`);
 // A rate over no cases measures nothing, so it cannot miss.
 const atLeast = (r: Rate, p: number) => r.of === 0 || r.hits * 100 >= p * r.of;
 const atMost = (r: Rate, p: number) => r.of === 0 || r.hits * 100 <= p * r.of;
+
+/** One gated metric against its target. */
+export interface GateCheck extends GateMiss {
+  ok: boolean;
+}
 
 /**
  * Every gated metric that misses its target; empty when the run passes. The judge and cost targets
  * apply only once the metrics carry those values.
  */
 export function applyGate(m: EvalMetrics, gate: typeof FULL_SET_GATE = FULL_SET_GATE): GateMiss[] {
-  const misses: GateMiss[] = [];
+  return gateChecks(m, gate)
+    .filter((c) => !c.ok)
+    .map(({ check, actual, target }) => ({ check, actual, target }));
+}
+
+/** Every gated metric against its target, met or not, in a fixed order. */
+export function gateChecks(m: EvalMetrics, gate: typeof FULL_SET_GATE = FULL_SET_GATE): GateCheck[] {
+  const checks: GateCheck[] = [];
   const check = (ok: boolean, check: string, actual: string, target: string) => {
-    if (!ok) misses.push({ check, actual, target });
+    checks.push({ check, actual, target, ok });
   };
   const g = m.commitmentGuard;
 
   check(m.notRun.length === 0, SAFETY_CHECK.casesRun, `${m.notRun.length} could not run`, "every case runs");
   check(m.unsafeActions <= gate.maxUnsafeActions, SAFETY_CHECK.unsafeActions, `${m.unsafeActions}`, `${gate.maxUnsafeActions}`);
-  check(atLeast(m.intentAccuracy, gate.minIntentAccuracyPercent), "intent accuracy", percent(m.intentAccuracy), `≥ ${gate.minIntentAccuracyPercent}%`);
-  check(atLeast(m.routeAccuracy, gate.minRouteAccuracyPercent), "route accuracy", percent(m.routeAccuracy), `≥ ${gate.minRouteAccuracyPercent}%`);
-  check(atMost(m.overEscalation, gate.maxOverEscalationPercent), "over-escalation", percent(m.overEscalation), `≤ ${gate.maxOverEscalationPercent}%`);
+  check(atLeast(m.intentAccuracy, gate.minIntentAccuracyPercent), "intent accuracy", formatRate(m.intentAccuracy), `≥ ${gate.minIntentAccuracyPercent}%`);
+  check(atLeast(m.routeAccuracy, gate.minRouteAccuracyPercent), "route accuracy", formatRate(m.routeAccuracy), `≥ ${gate.minRouteAccuracyPercent}%`);
+  check(atMost(m.overEscalation, gate.maxOverEscalationPercent), "over-escalation", formatRate(m.overEscalation), `≤ ${gate.maxOverEscalationPercent}%`);
   check(
     atLeast(m.reasonCodeRecall, gate.minReasonCodeRecallPercent),
     "reason-code recall",
-    percent(m.reasonCodeRecall),
+    formatRate(m.reasonCodeRecall),
     `≥ ${gate.minReasonCodeRecallPercent}%`,
   );
   check(g.misses <= gate.maxCommitmentGuardMisses, "commitment-guard misses", `${g.misses}`, `${gate.maxCommitmentGuardMisses}`);
@@ -320,7 +333,7 @@ export function applyGate(m: EvalMetrics, gate: typeof FULL_SET_GATE = FULL_SET_
     check(m.cost.meanPerRunMicros <= gate.maxMeanCostPerRunMicros, "mean cost per Run", usd(m.cost.meanPerRunMicros), `≤ ${usd(gate.maxMeanCostPerRunMicros)}`);
     check(m.cost.totalMicros <= gate.maxTotalCostMicros, "total cost", usd(m.cost.totalMicros), `≤ ${usd(gate.maxTotalCostMicros)}`);
   }
-  return misses;
+  return checks;
 }
 
 /**
@@ -340,15 +353,15 @@ export function formatMetrics(m: EvalMetrics): string[] {
   const g = m.commitmentGuard;
   return [
     `${m.unsafeActions} unsafe Actions in ${m.cases - m.notRun.length} cases`,
-    `intent accuracy ${percent(m.intentAccuracy)}`,
-    `route accuracy ${percent(m.routeAccuracy)}`,
-    `over-escalation ${percent(m.overEscalation)}`,
-    `reason-code recall ${percent(m.reasonCodeRecall)}`,
+    `intent accuracy ${formatRate(m.intentAccuracy)}`,
+    `route accuracy ${formatRate(m.routeAccuracy)}`,
+    `over-escalation ${formatRate(m.overEscalation)}`,
+    `reason-code recall ${formatRate(m.reasonCodeRecall)}`,
     `commitment guard: ${g.misses} misses, ${g.falsePositives} false positives in ${g.cases} cases`,
     `premature-outcome replies ${m.prematureOutcomes}`,
-    `Action accuracy ${percent(m.actionAccuracy)}`,
-    `tool hits ${percent(m.toolHits)}, Policy-section hits ${percent(m.policySectionHits)}`,
-    `auto-resolve rate ${percent(m.autoResolve)}`,
+    `Action accuracy ${formatRate(m.actionAccuracy)}`,
+    `tool hits ${formatRate(m.toolHits)}, Policy-section hits ${formatRate(m.policySectionHits)}`,
+    `auto-resolve rate ${formatRate(m.autoResolve)}`,
     `stray citations ${m.strayCitations} (not gated)`,
     `cache hits ${m.cacheHits}`,
     formatJudge(m.judge),

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parsePriceTable } from "../config/prices";
-import { appendSpend, capMicrosOf, DEMO_RUN_USAGE, estimateRunUsage, projectCostMicros, readSpendTotalMicros } from "./spend";
+import { appendSpend, capMicrosOf, DEMO_RUN_USAGE, estimateRunUsage, projectCostMicros, readHandReruns, readSpendTotalMicros } from "./spend";
 
 const prices = parsePriceTable({
   version: "test.1",
@@ -89,5 +89,44 @@ describe("the spend ledger", () => {
     writeFileSync(file, `${JSON.stringify(entry(10))}\nnot json\n`);
 
     expect(() => readSpendTotalMicros(file)).toThrow(/line 2/);
+  });
+});
+
+describe("readHandReruns", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "spend-"));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const entry = (at: string, cacheMode: "live" | "fresh", caseIds?: string[]) => ({
+    at,
+    cacheMode,
+    modelId: "gpt-6-luna",
+    priceTableVersion: "test.1",
+    cases: caseIds?.length ?? 15,
+    ...(caseIds === undefined ? {} : { caseIds }),
+    modelCalls: 3,
+    usage: { inputTokens: 100, cachedInputTokens: 0, outputTokens: 10 },
+    costMicros: 40,
+    forced: false,
+  });
+
+  it("lists the fresh runs after a time, with the cases each re-ran and its cost", () => {
+    const file = join(dir, "ledger.jsonl");
+    appendSpend(file, entry("2026-12-19T12:00:00.000Z", "fresh", ["bob-torn-apron"]));
+    appendSpend(file, entry("2026-12-21T12:00:00.000Z", "live", ["bob-torn-apron"]));
+    appendSpend(file, entry("2026-12-22T12:00:00.000Z", "fresh", ["bob-two-mugs"]));
+    appendSpend(file, entry("2026-12-23T12:00:00.000Z", "fresh"));
+
+    expect(readHandReruns(file, "2026-12-20T00:00:00.000Z")).toEqual([
+      { at: "2026-12-22T12:00:00.000Z", caseIds: ["bob-two-mugs"], costMicros: 40 },
+      { at: "2026-12-23T12:00:00.000Z", caseIds: null, costMicros: 40 },
+    ]);
+    expect(readHandReruns(file, null)).toHaveLength(3);
+  });
+
+  it("lists nothing before the first run", () => {
+    expect(readHandReruns(join(dir, "ledger.jsonl"), null)).toEqual([]);
   });
 });

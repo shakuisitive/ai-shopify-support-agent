@@ -149,6 +149,7 @@ export async function runEvals(input: EvalRunInput): Promise<EvalReport> {
     modelId,
     priceTableVersion: prices.version,
     cases: cases.length,
+    caseIds: cases.map((r) => r.caseId),
     modelCalls: cases.reduce((n, r) => n + r.modelCalls, 0),
     usage,
     costMicros: spentMicros,

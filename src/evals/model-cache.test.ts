@@ -1,11 +1,11 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateText, Output, tool } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { CacheMissError, cachedModel } from "./model-cache";
+import { CacheMissError, cachedModel, pruneCache } from "./model-cache";
 
 const USAGE = {
   inputTokens: { total: 120, noCache: 100, cacheRead: 20, cacheWrite: undefined },
@@ -152,5 +152,30 @@ describe("cachedModel", () => {
         raw: { input_tokens: 120, output_tokens: 30, cached_tokens: 20 },
       },
     });
+  });
+});
+
+describe("pruneCache", () => {
+  const askAbout = (prompt: string, mode: "live" | "replay", onKey: (key: string) => void = () => {}) =>
+    generateText({ model: cachedModel({ model: mockModel(), dir, mode, onCall: ({ key }) => onKey(key) }), prompt });
+
+  it("removes the entries no call used and keeps the ones that were", async () => {
+    const used: string[] = [];
+    await askAbout("Where is #5001?", "live", (key) => used.push(key));
+    await askAbout("Where is #5002?", "live");
+
+    const removed = pruneCache(dir, used);
+
+    expect(removed).toHaveLength(1);
+    expect(entries()).toEqual([`${used[0]}.json`]);
+    await expect(askAbout("Where is #5001?", "replay")).resolves.toMatchObject({ text: "Your order shipped." });
+    await expect(askAbout("Where is #5002?", "replay")).rejects.toThrow(CacheMissError);
+  });
+
+  it("leaves files that are not entries alone", () => {
+    writeFileSync(join(dir, "README.md"), "notes");
+
+    expect(pruneCache(dir, [])).toEqual([]);
+    expect(entries()).toEqual(["README.md"]);
   });
 });

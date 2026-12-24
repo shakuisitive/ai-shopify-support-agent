@@ -100,6 +100,8 @@ const spendEntrySchema = z.strictObject({
   modelId: z.string().min(1),
   priceTableVersion: z.string().min(1),
   cases: count,
+  /** The eval cases the run covered. Absent from entries written before runs named them. */
+  caseIds: z.array(z.string().min(1)).optional(),
   /** Calls answered by the model, not the cache. */
   modelCalls: count,
   /** Usage of the calls answered by the model. */
@@ -111,25 +113,44 @@ const spendEntrySchema = z.strictObject({
 
 export type SpendEntry = z.infer<typeof spendEntrySchema>;
 
-/** Every run's cost so far, in micro-dollars; 0 before the first run. */
-export function readSpendTotalMicros(file: string): number {
+/** Every entry in the ledger, oldest first; none before the first run. A line it cannot read throws rather than undercount. */
+function readSpendEntries(file: string): SpendEntry[] {
   let text: string;
   try {
     text = readFileSync(file, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
-  let total = 0;
-  text.split("\n").forEach((line, i) => {
-    if (line.trim() === "") return;
+  return text.split("\n").flatMap((line, i) => {
+    if (line.trim() === "") return [];
     try {
-      total += spendEntrySchema.parse(JSON.parse(line)).costMicros;
+      return [spendEntrySchema.parse(JSON.parse(line))];
     } catch (error) {
       throw new Error(`${file} line ${i + 1} is not a spend entry: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
   });
-  return total;
+}
+
+/** Every run's cost so far, in micro-dollars; 0 before the first run. */
+export function readSpendTotalMicros(file: string): number {
+  return readSpendEntries(file).reduce((total, e) => total + e.costMicros, 0);
+}
+
+/** A run that asked the model again for answers the cache may already have held. */
+export interface HandRerun {
+  at: string;
+  /** Null for an entry written before runs named their cases. */
+  caseIds: string[] | null;
+  costMicros: number;
+}
+
+/** The fresh runs in the ledger after `since`, or all of them when it is null; oldest first. */
+export function readHandReruns(file: string, since: string | null): HandRerun[] {
+  const after = since === null ? -Infinity : Date.parse(since);
+  return readSpendEntries(file)
+    .filter((e) => e.cacheMode === "fresh" && Date.parse(e.at) > after)
+    .map((e) => ({ at: e.at, caseIds: e.caseIds ?? null, costMicros: e.costMicros }));
 }
 
 export function appendSpend(file: string, entry: SpendEntry): void {

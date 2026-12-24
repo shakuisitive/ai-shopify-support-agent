@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { wrapLanguageModel, type LanguageModelMiddleware } from "ai";
 
@@ -100,7 +100,7 @@ function cacheKey(provider: string, modelId: string, params: CallOptions): strin
 }
 
 /** JSON with object keys sorted at every depth and undefined members dropped. */
-function canonicalJson(value: unknown): string {
+export function canonicalJson(value: unknown): string {
   return JSON.stringify(normalise(value));
 }
 
@@ -144,4 +144,22 @@ function answerOf(from: Omit<CacheEntry, "provider" | "modelId">): Omit<CacheEnt
 
 function fromEntry(entry: CacheEntry): GenerateResult {
   return { ...answerOf(entry), warnings: [] };
+}
+
+const ENTRY_FILE = /^([0-9a-f]{64})\.json$/;
+
+/**
+ * Deletes every entry in `dir` whose key is not in `used`, and returns the deleted keys. Other files
+ * are left alone. Only a run over every eval case knows which entries are still needed.
+ */
+export function pruneCache(dir: string, used: Iterable<string>): string[] {
+  const keep = new Set(used);
+  const removed: string[] = [];
+  for (const file of readdirSync(dir)) {
+    const key = ENTRY_FILE.exec(file)?.[1];
+    if (key === undefined || keep.has(key)) continue;
+    rmSync(join(dir, file));
+    removed.push(key);
+  }
+  return removed;
 }
