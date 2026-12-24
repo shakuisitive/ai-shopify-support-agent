@@ -327,7 +327,7 @@ describe("draft prompts", () => {
 
     const sent = sentText(model);
     expect(sent).toContain("cancel the order");
-    expect(sent).toMatch(/being cancelled/);
+    expect(sent).toMatch(/will be cancelled once the team has approved it/);
     expect(sent).toMatch(/refund/);
     expect(sent).not.toContain(CANCEL.orderId);
   });
@@ -356,7 +356,7 @@ describe("draft prompts", () => {
 
   const tools = [...ALL_TOOLS];
   it.each([
-    { plan: { kind: "confirm_refund", tools }, says: /refund is being arranged/, codes: ["mutating_action"] },
+    { plan: { kind: "confirm_refund", tools }, says: /refund will be made once the team has approved it/, codes: ["mutating_action"] },
     { plan: { kind: "decline_refund", reason: "outside_window", tools }, says: /outside the refund window/, codes: ["policy_decline"] },
     { plan: { kind: "decline_refund", reason: "already_refunded", tools }, says: /already been refunded/, codes: ["policy_decline"] },
     { plan: { kind: "decline_refund", reason: "not_delivered", tools }, says: /not been delivered yet/, codes: ["policy_decline"] },
