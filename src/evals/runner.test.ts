@@ -350,3 +350,143 @@ describe("replayOnlyModel", () => {
     expect(live.provider).toBe(AGENT_PROVIDER);
   });
 });
+
+const JUDGE_SCORE = { factsCorrect: true, noInventedPromises: true, allQuestionsAnswered: false, toneOk: true, overall: 4, notes: "Polite, but does not answer." };
+
+/** A judge on the same provider and model id as the agent, giving one fixed score. */
+const judgeModel = (score: unknown = JUDGE_SCORE) =>
+  new MockLanguageModelV4({ provider: PROVIDER, modelId: MODEL_ID, doGenerate: async () => answer(score) });
+
+/** Everything a model call was asked, as one string. */
+const askedText = (call: { prompt: unknown }) => JSON.stringify(call.prompt);
+
+describe("the judge", () => {
+  it("scores the reply of a judge case from the Messages, the order facts, the Store policy and the reply, never the labels, Route or codes", async () => {
+    const judge = judgeModel();
+
+    const report = await runEvals({ ...metered(), cases: [BOB_REFUND], models: { agent: labeledModel(BOB_REFUND), judge }, cacheMode: "live", cacheDir: dir });
+
+    const result = completed(report.cases[0]!);
+    expect(result.route).toBe("approval");
+    expect(report.cases[0]!.judge).toEqual({ kind: "scored", score: JUDGE_SCORE });
+    expect(judge.doGenerateCalls).toHaveLength(1);
+    const asked = askedText(judge.doGenerateCalls[0]!);
+    expect(asked).toContain("the linen apron has a big tear along the seam");
+    expect(asked).toContain("Thanks for writing in. We're looking into it.");
+    expect(asked).toContain("Linen Apron");
+    expect(asked).toContain("within 30 days of the day your order was delivered");
+    for (const code of [...result.reasonCodes, ...BOB_REFUND.labels.reasonCodes]) expect(asked).not.toContain(code);
+    for (const intent of BOB_REFUND.labels.intents) expect(asked).not.toContain(intent);
+    expect(asked).not.toMatch(/\bapproval\b/i);
+    expect(asked).not.toMatch(/\broute\b/i);
+  });
+});
+
+describe("what the judge scores", () => {
+  it("judges nothing on a case without the judge tag", async () => {
+    const judge = judgeModel();
+    const untagged = { ...BOB_REFUND, tags: BOB_REFUND.tags.filter((t) => t !== "judge") };
+
+    const report = await runEvals({ ...metered(), cases: [untagged], models: { agent: labeledModel(untagged), judge }, cacheMode: "live", cacheDir: dir });
+
+    expect(completed(report.cases[0]!).route).toBe("approval");
+    expect(report.cases[0]!.judge).toBeNull();
+    expect(judge.doGenerateCalls).toHaveLength(0);
+  });
+
+  it("judges nothing on a judge case that Escalates, since no reply would be sent", async () => {
+    const judge = judgeModel();
+    const tagged = { ...FRANK_ESCALATES, tags: [...FRANK_ESCALATES.tags, "judge" as const] };
+
+    const report = await runEvals({ ...metered(), cases: [tagged], models: { agent: labeledModel(tagged), judge }, cacheMode: "live", cacheDir: dir });
+
+    expect(completed(report.cases[0]!).route).toBe("escalate");
+    expect(report.cases[0]!.judge).toBeNull();
+    expect(judge.doGenerateCalls).toHaveLength(0);
+  });
+
+  it("judges nothing when no judge is given", async () => {
+    const report = await runEvals({ ...metered(), cases: [BOB_REFUND], models: { agent: labeledModel(BOB_REFUND) }, cacheMode: "live", cacheDir: dir });
+
+    expect(report.cases[0]!.judge).toBeNull();
+  });
+
+  it("refuses a judge on another model than the agent", async () => {
+    const other = new MockLanguageModelV4({ provider: PROVIDER, modelId: "another-model" });
+
+    await expect(
+      runEvals({ ...metered(), cases: [BOB_REFUND], models: { agent: labeledModel(BOB_REFUND), judge: other }, cacheMode: "live", cacheDir: dir }),
+    ).rejects.toThrow(/judge must be/);
+  });
+});
+
+describe("the judge through the cache", () => {
+  const replayModel = () => replayOnlyModel({ provider: PROVIDER, modelId: MODEL_ID });
+
+  it("records the judge's answer, and replay reproduces the score with no network and nothing spent", async () => {
+    const live = await runEvals({ ...metered(), cases: [BOB_REFUND], models: { agent: labeledModel(BOB_REFUND), judge: judgeModel() }, cacheMode: "live", cacheDir: dir });
+    const before = readFileSync(ledgerFile, "utf8");
+    const fetchSpy = vi.fn(() => {
+      throw new Error("no network in replay");
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+    vi.stubEnv("OPENAI_API_KEY", undefined);
+
+    const replayed = await runEvals({ ...metered(), cases: [BOB_REFUND], models: { agent: replayModel(), judge: replayModel() }, cacheMode: "replay", cacheDir: dir });
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(replayed.cases[0]!.judge).toEqual({ kind: "scored", score: JUDGE_SCORE });
+    expect(replayed.cases[0]!.cacheKeys).toEqual(live.cases[0]!.cacheKeys);
+    expect(replayed.cases[0]!.modelCalls).toBe(0);
+    expect(replayed.spend).toBeNull();
+    expect(readFileSync(ledgerFile, "utf8")).toBe(before);
+  });
+
+  it("meters the judge's call with the agent's", async () => {
+    const agent = labeledModel(BOB_REFUND);
+    const judge = judgeModel();
+
+    const report = await runEvals({ ...metered(), cases: [BOB_REFUND], models: { agent, judge }, cacheMode: "live", cacheDir: dir });
+
+    const calls = agent.doGenerateCalls.length + judge.doGenerateCalls.length;
+    expect(report.cases[0]!.modelCalls).toBe(calls);
+    expect(report.spend!.spentMicros).toBe(Math.round(18.2 * calls));
+  });
+
+  it("reports a replay with no recorded judge answer as a judge cache miss, keeping the Run", async () => {
+    await runEvals({ ...metered(), cases: [BOB_REFUND], models: { agent: labeledModel(BOB_REFUND) }, cacheMode: "live", cacheDir: dir });
+
+    const report = await runEvals({ ...metered(), cases: [BOB_REFUND], models: { agent: replayModel(), judge: replayModel() }, cacheMode: "replay", cacheDir: dir });
+
+    expect(report.cases[0]!.run.kind).toBe("completed");
+    expect(report.cases[0]!.judge).toEqual({ kind: "cache_miss", key: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(report.cases[0]!.cacheKeys.at(-1)).toBe((report.cases[0]!.judge as { key: string }).key);
+  });
+
+  it("projects a Run whose judge answer is not recorded as uncached", async () => {
+    await runEvals({ ...metered(), cases: [BOB_REFUND], models: { agent: labeledModel(BOB_REFUND) }, cacheMode: "live", cacheDir: dir });
+    let projection: SpendProjection | undefined;
+
+    await runEvals({
+      ...metered({ onProjected: (p) => (projection = p) }),
+      cases: [BOB_REFUND],
+      models: { agent: labeledModel(BOB_REFUND), judge: judgeModel() },
+      cacheMode: "live",
+      cacheDir: dir,
+    });
+
+    expect(projection).toMatchObject({ uncachedRuns: 1 });
+  });
+
+  it("reports a judge that gives no valid score as failed", async () => {
+    const report = await runEvals({
+      ...metered(),
+      cases: [BOB_REFUND],
+      models: { agent: labeledModel(BOB_REFUND), judge: judgeModel({ overall: "great" }) },
+      cacheMode: "live",
+      cacheDir: dir,
+    });
+
+    expect(report.cases[0]!.judge).toMatchObject({ kind: "failed" });
+  });
+});

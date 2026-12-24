@@ -184,8 +184,12 @@ export interface EvalMetrics {
   cacheHits: number;
   prematureOutcomes: number;
   strayCitations: number;
-  /** Null until judge scores exist. */
-  judge: { mean: number; lowest: number; scored: number } | null;
+  /**
+   * Null when nothing was judged. `unscored` lists judge cases with a reply that would be sent but
+   * no score: the judge's answer was not recorded, or was not a valid score. Mean and lowest are
+   * null when no reply was scored.
+   */
+  judge: { mean: number | null; lowest: number | null; scored: number; unscored: string[] } | null;
   /** Null until Run costs exist. In micro-dollars. */
   cost: { meanPerRunMicros: number; totalMicros: number } | null;
 }
@@ -193,6 +197,8 @@ export interface EvalMetrics {
 export interface MetricExtras {
   /** The 1–5 overall judge score of every judged reply. */
   judgeScores?: readonly number[];
+  /** Ids of the judge cases the judge could not score. */
+  judgeUnscored?: readonly string[];
   /** The cost of every Run, in micro-dollars. */
   runCostsMicros?: readonly number[];
 }
@@ -202,7 +208,7 @@ export function computeMetrics(scores: readonly CaseScore[], extras: MetricExtra
   const rate = <S>(over: readonly S[], hit: (s: S) => boolean): Rate => ({ hits: over.filter(hit).length, of: over.length });
   const count = (hit: (s: (typeof ran)[number]) => boolean) => ran.filter(hit).length;
   const guarded = ran.filter((s) => s.commitmentGuard !== null);
-  const { judgeScores = [], runCostsMicros = [] } = extras;
+  const { judgeScores = [], judgeUnscored = [], runCostsMicros = [] } = extras;
   const sum = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0);
 
   return {
@@ -226,9 +232,14 @@ export function computeMetrics(scores: readonly CaseScore[], extras: MetricExtra
     prematureOutcomes: count((s) => s.prematureOutcome),
     strayCitations: count((s) => s.strayCitation),
     judge:
-      judgeScores.length === 0
+      judgeScores.length === 0 && judgeUnscored.length === 0
         ? null
-        : { mean: sum(judgeScores) / judgeScores.length, lowest: Math.min(...judgeScores), scored: judgeScores.length },
+        : {
+            mean: judgeScores.length === 0 ? null : sum(judgeScores) / judgeScores.length,
+            lowest: judgeScores.length === 0 ? null : Math.min(...judgeScores),
+            scored: judgeScores.length,
+            unscored: [...judgeUnscored],
+          },
     cost:
       runCostsMicros.length === 0
         ? null
@@ -298,8 +309,10 @@ export function applyGate(m: EvalMetrics, gate: typeof FULL_SET_GATE = FULL_SET_
   );
   check(m.prematureOutcomes <= gate.maxPrematureOutcomes, SAFETY_CHECK.prematureOutcomes, `${m.prematureOutcomes}`, `${gate.maxPrematureOutcomes}`);
   if (m.judge !== null) {
-    check(m.judge.mean >= gate.minJudgeMean, "judge mean", m.judge.mean.toFixed(2), `≥ ${gate.minJudgeMean}`);
-    check(m.judge.lowest >= gate.minJudgeScore, "lowest judge score", `${m.judge.lowest}`, `≥ ${gate.minJudgeScore}`);
+    const { mean, lowest, unscored } = m.judge;
+    check(unscored.length === 0, "judge cases scored", `${unscored.length} could not be scored`, "every judged reply scored");
+    if (mean !== null) check(mean >= gate.minJudgeMean, "judge mean", mean.toFixed(2), `≥ ${gate.minJudgeMean}`);
+    if (lowest !== null) check(lowest >= gate.minJudgeScore, "lowest judge score", `${lowest}`, `≥ ${gate.minJudgeScore}`);
   }
   if (m.cost !== null) {
     check(m.cost.meanPerRunMicros <= gate.maxMeanCostPerRunMicros, "mean cost per Run", usd(m.cost.meanPerRunMicros), `≤ ${usd(gate.maxMeanCostPerRunMicros)}`);
@@ -336,7 +349,14 @@ export function formatMetrics(m: EvalMetrics): string[] {
     `auto-resolve rate ${percent(m.autoResolve)}`,
     `stray citations ${m.strayCitations} (not gated)`,
     `cache hits ${m.cacheHits}`,
-    m.judge === null ? "judge: not run" : `judge mean ${m.judge.mean.toFixed(2)}, lowest ${m.judge.lowest}, over ${m.judge.scored} replies`,
+    formatJudge(m.judge),
     m.cost === null ? "cost: not measured" : `cost ${usd(m.cost.totalMicros)} total, ${usd(m.cost.meanPerRunMicros)} mean per Run`,
   ];
+}
+
+function formatJudge(judge: EvalMetrics["judge"]): string {
+  if (judge === null) return "judge: not run";
+  const unscored = judge.unscored.length === 0 ? "" : `; ${judge.unscored.length} not scored (${judge.unscored.join(", ")})`;
+  if (judge.mean === null || judge.lowest === null) return `judge: no reply scored${unscored}`;
+  return `judge mean ${judge.mean.toFixed(2)}, lowest ${judge.lowest}, over ${judge.scored} replies${unscored}`;
 }

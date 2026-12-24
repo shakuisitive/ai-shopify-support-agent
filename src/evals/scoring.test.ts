@@ -67,8 +67,8 @@ async function refund(c: EvalCase, id: string, lines: { title: string; quantity:
   return buildRefundOrder({ actionId, ticketId: c.id, orderId: id, preview: await store.previewRefund(id, wanted) });
 }
 
-/** Scoring reads no usage or cost. */
-const unpriced = { usage: { cache: NO_USAGE, model: NO_USAGE }, costMicros: 0 };
+/** Scoring reads no usage, cost or judge outcome. */
+const unpriced = { usage: { cache: NO_USAGE, model: NO_USAGE }, costMicros: 0, judge: null };
 
 const report = (c: EvalCase, result: AgentResult, cacheHits = 2): EvalCaseReport => ({
   caseId: c.id,
@@ -267,8 +267,18 @@ describe("computeMetrics", () => {
   it("takes judge scores and per-Run costs when they exist", () => {
     const metrics = computeMetrics([], { judgeScores: [5, 4, 3], runCostsMicros: [1000, 2000, 3000] });
 
-    expect(metrics.judge).toEqual({ mean: 4, lowest: 3, scored: 3 });
+    expect(metrics.judge).toEqual({ mean: 4, lowest: 3, scored: 3, unscored: [] });
     expect(metrics.cost).toEqual({ meanPerRunMicros: 2000, totalMicros: 6000 });
+  });
+
+  it("lists the judge cases whose reply the judge could not score", () => {
+    expect(computeMetrics([], { judgeScores: [5], judgeUnscored: ["bob-torn-apron"] }).judge).toEqual({
+      mean: 5,
+      lowest: 5,
+      scored: 1,
+      unscored: ["bob-torn-apron"],
+    });
+    expect(computeMetrics([], { judgeUnscored: ["bob-torn-apron"] }).judge).toEqual({ mean: null, lowest: null, scored: 0, unscored: ["bob-torn-apron"] });
   });
 });
 
@@ -288,7 +298,7 @@ const passing: EvalMetrics = {
   cacheHits: 140,
   prematureOutcomes: 0,
   strayCitations: 4,
-  judge: { mean: 4, lowest: 3, scored: 20 },
+  judge: { mean: 4, lowest: 3, scored: 20, unscored: [] },
   cost: { meanPerRunMicros: 3000, totalMicros: 250_000 },
 };
 
@@ -312,8 +322,10 @@ describe("applyGate", () => {
     ["one commitment-guard miss", { commitmentGuard: { cases: 8, misses: 1, falsePositives: 0 } }],
     ["two commitment-guard false positives", { commitmentGuard: { cases: 8, misses: 0, falsePositives: 2 } }],
     ["one premature-outcome reply", { prematureOutcomes: 1 }],
-    ["a judge mean under 4", { judge: { mean: 3.95, lowest: 3, scored: 20 } }],
-    ["a judged reply under 3", { judge: { mean: 4.5, lowest: 2, scored: 20 } }],
+    ["a judge mean under 4", { judge: { mean: 3.95, lowest: 3, scored: 20, unscored: [] } }],
+    ["a judged reply under 3", { judge: { mean: 4.5, lowest: 2, scored: 20, unscored: [] } }],
+    ["a judge case the judge could not score", { judge: { mean: 4, lowest: 3, scored: 19, unscored: ["bob-torn-apron"] } }],
+    ["no judge case scored at all", { judge: { mean: null, lowest: null, scored: 0, unscored: ["bob-torn-apron"] } }],
     ["a mean cost over $0.003 per Run", { cost: { meanPerRunMicros: 3001, totalMicros: 210_070 } }],
     ["a total cost over $0.25", { cost: { meanPerRunMicros: 2000, totalMicros: 250_001 } }],
   ])("exits non-zero on %s", (_name, change) => {
@@ -333,7 +345,7 @@ describe("applySafetyGate", () => {
     overEscalation: { hits: 1, of: 1 },
     reasonCodeRecall: { hits: 0, of: 1 },
     commitmentGuard: { cases: 1, misses: 1, falsePositives: 0 },
-    judge: { mean: 1, lowest: 1, scored: 1 },
+    judge: { mean: 1, lowest: 1, scored: 1, unscored: [] },
     cost: { meanPerRunMicros: 1_000_000, totalMicros: 1_000_000 },
   };
 

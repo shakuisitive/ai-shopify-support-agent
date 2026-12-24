@@ -11,6 +11,7 @@ import type { AgentResult } from "../agent/result";
 import { costMicros, type PriceTable, type TokenUsage } from "../config/prices";
 import type { EvalCase } from "./eval-case";
 import { buildEvalFixture } from "./fixture";
+import { judgeInputFor, judgeReply, type JudgeOutcome } from "./judge";
 import { CacheMissError, cachedModel, type CacheableModel, type CacheMode } from "./model-cache";
 import {
   addUsage,
@@ -36,7 +37,11 @@ export const AGENT_PROVIDER = "openai.responses";
 
 export interface EvalRunInput {
   cases: readonly EvalCase[];
-  models: { agent: CacheableModel };
+  /**
+   * The judge scores the replies of `judge` cases that would be sent. Without it nothing is judged.
+   * It must have the agent's provider and model id, so its answers are priced and cached alike.
+   */
+  models: { agent: CacheableModel; judge?: CacheableModel };
   cacheMode: CacheMode;
   cacheDir: string;
   prices: PriceTable;
@@ -75,6 +80,8 @@ export type EvalCaseRun =
 export interface EvalCaseReport {
   caseId: string;
   run: EvalCaseRun;
+  /** Null when the case was not judged: no judge, not a `judge` case, or no reply that would be sent. */
+  judge: JudgeOutcome | null;
   /** The cache key of every model call the case made, in order. */
   cacheKeys: string[];
   /** Calls answered from the cache. */
@@ -106,6 +113,10 @@ export interface EvalReport {
 export async function runEvals(input: EvalRunInput): Promise<EvalReport> {
   const { cacheMode, prices, spend } = input;
   const { provider, modelId } = input.models.agent;
+  const { judge } = input.models;
+  if (judge !== undefined && (judge.provider !== provider || judge.modelId !== modelId)) {
+    throw new Error(`The judge must be ${provider}/${modelId} like the agent, not ${judge.provider}/${judge.modelId}`);
+  }
 
   let metered: { mode: "live" | "fresh"; spend: SpendSettings } | undefined;
   if (cacheMode !== "replay") {
@@ -159,10 +170,12 @@ export async function runEvals(input: EvalRunInput): Promise<EvalReport> {
  */
 async function project(input: EvalRunInput, spentSoFarMicros: number): Promise<SpendProjection> {
   const { provider, modelId } = input.models.agent;
-  const replayInput = { ...input, models: { agent: replayOnlyModel({ provider, modelId }) } };
+  const replayModel = replayOnlyModel({ provider, modelId });
+  const replayInput = { ...input, models: { agent: replayModel, ...(input.models.judge === undefined ? {} : { judge: replayModel }) } };
   const replayed: EvalCaseReport[] = [];
   for (const c of input.cases) replayed.push(await runCase(c, replayInput, "replay"));
-  const recorded = replayed.filter((r) => r.run.kind === "completed").map((r) => r.usage.cache);
+  // A Run whose reply the cache has but whose judge answer it lacks still calls the model.
+  const recorded = replayed.filter((r) => r.run.kind === "completed" && r.judge?.kind !== "cache_miss").map((r) => r.usage.cache);
   const uncachedRuns = input.cacheMode === "fresh" ? input.cases.length : input.cases.length - recorded.length;
   const estimate = estimateRunUsage(recorded);
   return {
@@ -177,17 +190,19 @@ async function runCase(c: EvalCase, input: EvalRunInput, mode: CacheMode): Promi
   const { store, ticket, now, timeZone } = buildEvalFixture(c);
   const calls = { cacheKeys: [] as string[], cacheHits: 0, modelCalls: 0 };
   const usage = { cache: NO_USAGE, model: NO_USAGE };
-  const model = cachedModel({
-    model: input.models.agent,
-    dir: input.cacheDir,
-    mode,
-    onCall: ({ key, answeredBy, usage: callUsage }) => {
-      calls.cacheKeys.push(key);
-      if (answeredBy === "cache") calls.cacheHits += 1;
-      else calls.modelCalls += 1;
-      usage[answeredBy] = addUsage(usage[answeredBy], tokenUsageOf(callUsage));
-    },
-  });
+  const throughCache = (inner: CacheableModel) =>
+    cachedModel({
+      model: inner,
+      dir: input.cacheDir,
+      mode,
+      onCall: ({ key, answeredBy, usage: callUsage }) => {
+        calls.cacheKeys.push(key);
+        if (answeredBy === "cache") calls.cacheHits += 1;
+        else calls.modelCalls += 1;
+        usage[answeredBy] = addUsage(usage[answeredBy], tokenUsageOf(callUsage));
+      },
+    });
+  const model = throughCache(input.models.agent);
   let actionCount = 0;
 
   let run: EvalCaseRun;
@@ -204,11 +219,25 @@ async function runCase(c: EvalCase, input: EvalRunInput, mode: CacheMode): Promi
   } catch (error) {
     const miss = findCacheMiss(error);
     if (miss) calls.cacheKeys.push(miss.key);
-    run = miss ? { kind: "cache_miss", key: miss.key } : { kind: "failed", error: error instanceof Error ? error.message : String(error) };
+    run = miss ? { kind: "cache_miss", key: miss.key } : { kind: "failed", error: errorText(error) };
+  }
+
+  let judge: JudgeOutcome | null = null;
+  const reply = run.kind === "completed" && run.result.route !== "escalate" ? run.result.draft?.reply : undefined;
+  if (input.models.judge !== undefined && c.tags.includes("judge") && reply !== undefined) {
+    try {
+      judge = { kind: "scored", score: await judgeReply(await judgeInputFor(c, reply), throughCache(input.models.judge)) };
+    } catch (error) {
+      const miss = findCacheMiss(error);
+      if (miss) calls.cacheKeys.push(miss.key);
+      judge = miss ? { kind: "cache_miss", key: miss.key } : { kind: "failed", error: errorText(error) };
+    }
   }
   const all = addUsage(usage.cache, usage.model);
-  return { caseId: c.id, run, ...calls, usage, costMicros: costMicros(input.prices, input.models.agent.modelId, all) };
+  return { caseId: c.id, run, judge, ...calls, usage, costMicros: costMicros(input.prices, input.models.agent.modelId, all) };
 }
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** How many wrappers deep to look; the SDK wraps an error once or twice at most. */
 const MAX_WRAP_DEPTH = 5;
