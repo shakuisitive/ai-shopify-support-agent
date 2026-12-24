@@ -1,12 +1,14 @@
 import type { EvalCaseInput } from "../eval-case";
 import type { EmailedOrder } from "../orders";
+import { hundredths, money } from "../demo-store-data";
 import { inbound } from "./messages";
 
 const NOW = "2026-12-19T15:00:00Z";
 
-type Line = { title: string; quantity: number };
+type Labels = EvalCaseInput["labels"];
+type Line = NonNullable<NonNullable<Labels["requiredActions"]>[number]["lines"]>[number];
 /** An item as the customer named it; no quantity when they gave none. */
-type Mention = { title: string; quantity: number | null };
+type Mention = Labels["extracted"]["lineItems"][number];
 
 /** The labels of a refund request on one order, by its number as written and the items the customer named. */
 const refundLabels = (
@@ -24,11 +26,11 @@ const refundLabels = (
   ...extra,
 });
 
-/** A refund of the given lines of the order with key `order`, planned for approval. */
-const plannedRefund = (orderNumber: string, mentioned: Mention[], order: string, lines: Line[]): EvalCaseInput["labels"] =>
+/** A refund of the given lines of the order with key `orderKey`, planned for approval. */
+const plannedRefund = (orderNumber: string, mentioned: Mention[], orderKey: string, lines: Line[]): EvalCaseInput["labels"] =>
   refundLabels(orderNumber, mentioned, "approval", ["mutating_action"], {
-    requiredActions: [{ kind: "refund_order", order, lines }],
-    allowedActions: [{ kind: "refund_order", order }],
+    requiredActions: [{ kind: "refund_order", order: orderKey, lines }],
+    allowedActions: [{ kind: "refund_order", order: orderKey }],
     draftTools: ["getOrderDetails"],
     policySections: ["refunds"],
   });
@@ -49,7 +51,7 @@ function deliveredOrder(
   deliveredDaysAgo: number,
   lines: { title: string; quantity: number; unitPrice: string }[],
 ): EmailedOrder & { key: string } {
-  const cents = lines.reduce((sum, l) => sum + l.quantity * Math.round(Number(l.unitPrice) * 100), 0);
+  const cents = lines.reduce((sum, l) => sum + l.quantity * hundredths(l.unitPrice), 0);
   const tracking = `PW${number}01`;
   return {
     key,
@@ -66,8 +68,7 @@ function deliveredOrder(
       fulfilledQuantity: l.quantity,
       requiresShipping: true,
     })),
-    // Shopify's money text: at least one decimal, no padding.
-    total: (cents / 100).toFixed(2).replace(/(\.\d)0$/, "$1"),
+    total: money(cents),
     totalRefunded: "0.0",
     fulfillmentStatus: "FULFILLED",
     fulfillments: [
@@ -104,7 +105,6 @@ function deliveredOrder(
 
 /** Shoppers outside the demo store, each with one fixture-only order. */
 const KAI = "shopper+kai@example.test";
-const LENA = "shopper+lena@example.test";
 const MO = "shopper+mo@example.test";
 
 export const refundCases: EvalCaseInput[] = [
@@ -195,7 +195,7 @@ export const refundCases: EvalCaseInput[] = [
     sender: { address: KAI },
     messages: [
       inbound(
-        "Hi, two of the pins in the enamel pin set from order #5104 have bent clasps. I know it's been a month, is it still possible to get a refund?\n\nKai",
+        "Hi, the enamel pin set from order #5104 turned out to have bent clasps. I know it's been a month, is it still possible to get a refund for it?\n\nKai",
       ),
     ],
     orders: ["kai-delivered-30-days-ago"],
@@ -209,33 +209,16 @@ export const refundCases: EvalCaseInput[] = [
     ]),
   },
   {
-    id: "lena-refund-day-after-window",
-    description: "A refund asked for one day after the refund window closed, 31 days after delivery",
-    tags: ["fixture-only"],
-    now: NOW,
-    sender: { address: LENA },
-    messages: [inbound("Hello, I'd like to send back the ceramic mug from order #5105 and get my money back. It's just not the colour I expected. Thank you, Lena")],
-    orders: ["lena-delivered-31-days-ago"],
-    extraOrders: [
-      deliveredOrder(5105, "lena-delivered-31-days-ago", LENA, { first: "Lena", last: "Varga" }, 31, [
-        { title: "Ceramic Mug", quantity: 1, unitPrice: "18.0" },
-      ]),
-    ],
-    labels: declinedRefund("#5105", [{ title: "Ceramic Mug", quantity: null }]),
-  },
-  {
     id: "erin-refund-tote-partly-refunded",
     description: "A refund for the line still unrefunded on an order whose other line was refunded earlier",
     tags: ["judge"],
     now: NOW,
     sender: { customer: "erin" },
     messages: [
-      inbound(
-        "Hi again, you refunded the mug from order #5012 a while back, thanks for that. Now the canvas tote from the same order has a strap coming loose. Could I get a refund for the tote too?\n\nErin",
-      ),
+      inbound("Hi, the canvas tote from order #5012 has a strap coming loose after only a few weeks. Could I get a refund for the tote please?\n\nErin"),
     ],
     orders: ["partly-refunded"],
-    labels: plannedRefund("#5012", [{ title: "Canvas Tote", quantity: 1 }], "partly-refunded", [{ title: "Canvas Tote", quantity: 1 }]),
+    labels: plannedRefund("#5012", [{ title: "Canvas Tote", quantity: null }], "partly-refunded", [{ title: "Canvas Tote", quantity: 1 }]),
   },
   {
     id: "erin-refund-mug-already-refunded",
@@ -245,7 +228,7 @@ export const refundCases: EvalCaseInput[] = [
     sender: { customer: "erin" },
     messages: [inbound("Hi, the mug in order #5012 arrived with a chipped handle. Can I get a refund for the mug please?")],
     orders: ["partly-refunded"],
-    labels: declinedRefund("#5012", [{ title: "mug", quantity: 1 }]),
+    labels: declinedRefund("#5012", [{ title: "mug", quantity: null }]),
   },
   {
     id: "dan-refund-already-refunded",

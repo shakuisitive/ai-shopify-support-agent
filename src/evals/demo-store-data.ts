@@ -40,8 +40,8 @@ type Title = (typeof catalogue)[number]["title"];
 const at = (daysAgo: number, time: string): DayOffset => ({ daysAgo, time });
 
 /** Shopify's money text: at least one decimal, no padding. */
-const money = (hundredths: number) => (hundredths / 100).toFixed(2).replace(/(\.\d)0$/, "$1");
-const hundredths = (amount: string) => Math.round(Number(amount) * 100);
+export const money = (hundredths: number) => (hundredths / 100).toFixed(2).replace(/(\.\d)0$/, "$1");
+export const hundredths = (amount: string) => Math.round(Number(amount) * 100);
 
 /** Line `n` of order `number`, a catalogue item at its price. Fulfilled and refunded counts default to none; `over` sets the refunded count. */
 function line(number: number, n: number, title: Title, quantity: number, over: Pick<Line, "refundedQuantity"> = {}): Line {
