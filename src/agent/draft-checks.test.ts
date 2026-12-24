@@ -260,6 +260,10 @@ describe("claimsPolicyGap", () => {
     ["no mention, without naming the policy", "There is no mention of a time limit."],
     ["can't find, without naming the policy", "I can't find a time limit for that."],
     ["curly apostrophe", "The policy doesn’t say anything about that."],
+    ["the hand-off the Draft prompt asks for", "For your friend's question about shipping to Canada, a member of our team will confirm."],
+    ["a member of the team will confirm", "A member of the team will confirm whether we ship there."],
+    ["the team will confirm", "The team will confirm that for you."],
+    ["a team member will confirm", "A team member will confirm the details."],
   ])("flags %s", (_name, reply) => {
     expect(claimsPolicyGap(reply)).toBe(true);
   });
@@ -269,6 +273,8 @@ describe("claimsPolicyGap", () => {
     ["a rule that says what is not allowed", "You can cancel an order only before it has been fulfilled; it can no longer be cancelled once it has shipped."],
     ["a customer-side condition", "Return shipping is not covered unless the item arrived damaged."],
     ["a different negative", "I can't change the address after the order has shipped."],
+    ["a holding reply", "A member of the team will look at this and get back to you."],
+    ["a pending approval", "Your order will be cancelled once the team has approved it."],
   ])("does not flag %s", (_name, reply) => {
     expect(claimsPolicyGap(reply)).toBe(false);
   });
