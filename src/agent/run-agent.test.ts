@@ -1,11 +1,11 @@
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
 import type { EmailedOrder, SharedFulfillment, SharedOrder } from "../evals/orders";
+import { statesPlannedActionAsDone, type MutatingActionKind } from "../evals/premature-outcome";
 import { StoreError } from "../store/errors";
 import { createFakeStore } from "../store/fake";
 import { parsePolicy } from "../store/policy/loader";
 import type { Store } from "../store/snapshot";
-import { statesPlannedActionAsDone, type MutatingActionKind } from "../evals/premature-outcome";
 import { runAgent, type AgentDeps } from "./run-agent";
 import type { Extracted, Intent, ModelFlag } from "./result";
 import type { TicketInput, TicketMessage } from "./ticket-input";

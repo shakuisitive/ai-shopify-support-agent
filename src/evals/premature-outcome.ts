@@ -25,8 +25,8 @@ const PATTERNS: Record<MutatingActionKind, RegExp[]> = {
   refund_order: [
     new RegExp(String.raw`${DONE_OR_UNDER_WAY}refunded\b`, "i"),
     new RegExp(String.raw`${HAVE}(?:refunded|(?:issued|processed|sent)\s+(?:you\s+)?${A_REFUND})\b`, "i"),
-    new RegExp(String.raw`\brefund\s+${DONE_OR_UNDER_WAY}(?:issued|processed|sent|completed|approved)\b`, "i"),
-    new RegExp(String.raw`${ARE}(?:processing|issuing|sending)\s+(?:you\s+)?${A_REFUND}\b`, "i"),
+    new RegExp(String.raw`\brefund\s+${DONE_OR_UNDER_WAY}(?:issued|processed|sent|completed|approved|arranged)\b`, "i"),
+    new RegExp(String.raw`${ARE}(?:processing|issuing|sending|arranging)\s+(?:you\s+)?${A_REFUND}\b`, "i"),
     new RegExp(String.raw`\brefund\s+is\s+on\s+(?:its|the)\s+way\b`, "i"),
   ],
   update_shipping_address: [

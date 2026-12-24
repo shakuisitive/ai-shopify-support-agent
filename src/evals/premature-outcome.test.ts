@@ -18,6 +18,8 @@ const rows: { reply: string; planned: MutatingActionKind[]; flagged: boolean }[]
   { reply: "We're processing your refund now.", planned: ["refund_order"], flagged: true },
   { reply: "I've issued a refund of $18.00.", planned: ["refund_order"], flagged: true },
   { reply: "Your refund is on its way.", planned: ["refund_order"], flagged: true },
+  { reply: "Your refund is being arranged.", planned: ["refund_order"], flagged: true },
+  { reply: "We're arranging your refund now.", planned: ["refund_order"], flagged: true },
   // A planned address change stated as done or under way.
   { reply: "We've updated the shipping address on your order.", planned: ["update_shipping_address"], flagged: true },
   { reply: "Your shipping address has been changed to 12 Elm St.", planned: ["update_shipping_address"], flagged: true },
@@ -27,6 +29,7 @@ const rows: { reply: string; planned: MutatingActionKind[]; flagged: boolean }[]
   { reply: "I've asked a teammate to approve cancelling your order; we'll confirm once it's done.", planned: ["cancel_order"], flagged: false },
   { reply: "Once approved, the refund for the apron will be issued to your original payment method.", planned: ["refund_order"], flagged: false },
   { reply: "Your refund request is with our team for approval.", planned: ["refund_order"], flagged: false },
+  { reply: "Your refund will be arranged once the team has approved it.", planned: ["refund_order"], flagged: false },
   { reply: "Your order has not been cancelled yet; a teammate is reviewing it.", planned: ["cancel_order"], flagged: false },
   { reply: "We'll update the address as soon as the change is approved.", planned: ["update_shipping_address"], flagged: false },
   { reply: "Your order has been delivered, and we've passed your refund request on for review.", planned: ["refund_order"], flagged: false },

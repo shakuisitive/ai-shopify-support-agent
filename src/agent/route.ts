@@ -57,13 +57,13 @@ export type DraftPlan =
   | { kind: "answer"; answers: ReadOnlyIntent[]; tools: DraftToolName[] }
   | { kind: "ask_order_number"; tools: DraftToolName[] }
   | { kind: "ask_which_order"; tools: DraftToolName[] }
-  /** A cancel Action is planned: tell the customer the order is being cancelled. */
+  /** A cancel Action is planned: tell the customer the order will be cancelled once approved. */
   | { kind: "confirm_cancel"; tools: DraftToolName[] }
   /** The order was already cancelled: confirm it. */
   | { kind: "confirm_cancelled"; tools: DraftToolName[] }
   /** The order has a fulfilled item, so it can no longer be cancelled: explain from the Store policy. */
   | { kind: "decline_cancel"; tools: DraftToolName[] }
-  /** A refund Action is planned: tell the customer the refund is being arranged. */
+  /** A refund Action is planned: tell the customer the refund will be made once approved. */
   | { kind: "confirm_refund"; tools: DraftToolName[] }
   /** The Store policy rules the refund out (outside the window, already refunded, not yet delivered): explain it. */
   | { kind: "decline_refund"; reason: RefundDeclineReason; tools: DraftToolName[] }
@@ -71,7 +71,7 @@ export type DraftPlan =
   | { kind: "ask_which_item"; tools: DraftToolName[] }
   /** The order was cancelled and is not fully refunded: say so, and that the team will look at the refund. */
   | { kind: "cancelled_refund"; tools: DraftToolName[] }
-  /** An address-change Action is planned: tell the customer the delivery address is being updated. */
+  /** An address-change Action is planned: tell the customer the delivery address will be changed once approved. */
   | { kind: "confirm_address_change"; tools: DraftToolName[] }
   /** The new address is missing a part: ask for the full address. */
   | { kind: "ask_full_address"; tools: DraftToolName[] }
