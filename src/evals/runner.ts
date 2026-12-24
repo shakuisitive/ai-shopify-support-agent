@@ -3,7 +3,8 @@
  * through the model cache. It builds no provider and reads no env: the caller passes the model, so a
  * replay run with a stand-in model needs no key and makes no network call. Every run that can call
  * the model is metered: projected and checked against the spend cap before its first model call, and
- * appended to the spend ledger after.
+ * appended to the spend ledger after. Laminar, when a key is passed, gets the finished run; a replay
+ * never loads it.
  */
 import { parseArgs } from "node:util";
 import { runAgent } from "../agent/run-agent";
@@ -12,6 +13,7 @@ import { costMicros, type PriceTable, type TokenUsage } from "../config/prices";
 import type { EvalCase } from "./eval-case";
 import { buildEvalFixture } from "./fixture";
 import { judgeInputFor, judgeReply, type JudgeOutcome } from "./judge";
+import { sendToLaminar, type LaminarOutcome, type LaminarSettings } from "./laminar";
 import { CacheMissError, cachedModel, type CacheableModel, type CacheMode } from "./model-cache";
 import {
   addUsage,
@@ -47,6 +49,8 @@ export interface EvalRunInput {
   prices: PriceTable;
   /** Required unless replaying; a replay ignores it. */
   spend?: SpendSettings;
+  /** Traces and scores go to Laminar only when its key is set and the run is not a replay. */
+  laminar?: LaminarSettings;
 }
 
 export interface SpendSettings {
@@ -105,6 +109,8 @@ export interface EvalReport {
   recordedCostMicros: number;
   /** Null for a replay, which spends nothing and adds nothing to the ledger. */
   spend: SpendReport | null;
+  /** Whether the run went to Laminar. Nothing else in the report depends on it. */
+  laminar: LaminarOutcome;
 }
 
 /**
@@ -138,7 +144,8 @@ export async function runEvals(input: EvalRunInput): Promise<EvalReport> {
   for (const c of input.cases) cases.push(await runCase(c, input, cacheMode));
   const recordedCostMicros = costMicros(prices, modelId, cases.map((r) => addUsage(r.usage.cache, r.usage.model)).reduce(addUsage, NO_USAGE));
   const report = { cacheMode, provider, modelId, cases, recordedCostMicros };
-  if (metered === undefined || projection === undefined) return { ...report, spend: null };
+  const sendLaminar = () => sendToLaminar({ settings: input.laminar, cacheMode, modelId, cases: input.cases, reports: cases });
+  if (metered === undefined || projection === undefined) return { ...report, spend: null, laminar: await sendLaminar() };
 
   const usage = cases.map((r) => r.usage.model).reduce(addUsage, NO_USAGE);
   const spentMicros = costMicros(prices, modelId, usage);
@@ -164,6 +171,7 @@ export async function runEvals(input: EvalRunInput): Promise<EvalReport> {
       spentMicros,
       totalMicros: projection.spentSoFarMicros + spentMicros,
     },
+    laminar: await sendLaminar(),
   };
 }
 

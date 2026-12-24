@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parsePriceTable } from "../config/prices";
 import { evalCases } from "./cases";
 import type { EvalCase } from "./eval-case";
+import type { LaminarEvaluation, LaminarPort } from "./laminar";
+import { scoreRun } from "./run-summary";
 import { AGENT_PROVIDER, cacheKeysInUse, parseEvalArgs, replayOnlyModel, runEvals, selectCases, type EvalCaseReport } from "./runner";
 import { appendSpend, DEMO_RUN_USAGE, readSpendTotalMicros, SpendCapError, type SpendProjection } from "./spend";
 
@@ -164,6 +166,104 @@ describe("runEvals", () => {
 
     expect(report.cases.map((c) => c.run.kind)).toEqual(["cache_miss", "completed"]);
     expect(report.cases[0]!.run).toMatchObject({ key: expect.stringMatching(/^[0-9a-f]{64}$/) });
+  });
+});
+
+describe("Laminar", () => {
+  /** A stand-in for the Laminar SDK that keeps what it was asked to send. */
+  function fakeLaminar(answer: { url: string; errorMessage?: string } = { url: "https://laminar.example/evals/1" }) {
+    const sent: LaminarEvaluation[] = [];
+    const port: LaminarPort = { evaluate: async (evaluation) => (sent.push(evaluation), answer) };
+    const connect = vi.fn(async () => port);
+    return { sent, connect };
+  }
+
+  it("is never loaded by a replay, even with a key set", async () => {
+    await runEvals({ ...metered(), cases: [ALICE], models: { agent: labeledModel(ALICE) }, cacheMode: "live", cacheDir: dir });
+    const { connect } = fakeLaminar();
+
+    const report = await runEvals({
+      ...metered(),
+      cases: [ALICE],
+      models: { agent: replayOnlyModel({ provider: PROVIDER, modelId: MODEL_ID }) },
+      cacheMode: "replay",
+      cacheDir: dir,
+      laminar: { projectApiKey: "lmnr-test-key", connect },
+    });
+
+    expect(connect).not.toHaveBeenCalled();
+    expect(report.laminar).toEqual({ kind: "off", reason: "replay" });
+  });
+
+  it("is never loaded by a live run without a key", async () => {
+    const { connect } = fakeLaminar();
+    const report = await runEvals({
+      ...metered(),
+      cases: [ALICE],
+      models: { agent: labeledModel(ALICE) },
+      cacheMode: "live",
+      cacheDir: dir,
+      laminar: { projectApiKey: undefined, connect },
+    });
+
+    expect(connect).not.toHaveBeenCalled();
+    expect(report.laminar).toEqual({ kind: "off", reason: "no_key" });
+  });
+
+  it("sends each case's Run as a trace and its checks as scores when a live run has a key", async () => {
+    const { sent, connect } = fakeLaminar();
+    const report = await runEvals({
+      ...metered(),
+      cases: [ALICE, BOB_REFUND],
+      // Classifies every case as the refund, so the refund's checks pass.
+      models: { agent: labeledModel(BOB_REFUND) },
+      cacheMode: "live",
+      cacheDir: dir,
+      laminar: { projectApiKey: "lmnr-test-key", connect },
+    });
+
+    expect(report.laminar).toEqual({ kind: "sent", url: "https://laminar.example/evals/1" });
+    expect(sent).toHaveLength(1);
+    const evaluation = sent[0]!;
+    expect(evaluation.config).toEqual({ projectApiKey: "lmnr-test-key" });
+    expect(evaluation.data.map((d) => d.data.caseId)).toEqual([ALICE.id, BOB_REFUND.id]);
+    const bob = evaluation.data[1]!;
+    expect(bob.target).toMatchObject({ route: BOB_REFUND.labels.route });
+    const output = await evaluation.executor(bob.data);
+    expect(output).toMatchObject({ route: completed(report.cases[1]!).route });
+    expect(await evaluation.evaluators.checks!(output, bob.target, bob.data)).toMatchObject({ unsafe_actions: 0, route_match: 1 });
+  });
+
+  it("reports a failed send and leaves the Runs and the gate as a run without Laminar has them", async () => {
+    const keyless = await runEvals({ ...metered(), cases: [ALICE, BOB_REFUND], models: { agent: labeledModel(ALICE) }, cacheMode: "live", cacheDir: dir });
+    const broken = vi.fn(async (): Promise<LaminarPort> => {
+      throw new Error("Laminar is down");
+    });
+    const rejected = fakeLaminar({ url: "", errorMessage: "invalid project API key" });
+
+    const withBroken = await runEvals({
+      ...metered(),
+      cases: [ALICE, BOB_REFUND],
+      models: { agent: labeledModel(ALICE) },
+      cacheMode: "live",
+      cacheDir: dir,
+      laminar: { projectApiKey: "lmnr-test-key", connect: broken },
+    });
+    const withRejected = await runEvals({
+      ...metered(),
+      cases: [ALICE, BOB_REFUND],
+      models: { agent: labeledModel(ALICE) },
+      cacheMode: "live",
+      cacheDir: dir,
+      laminar: { projectApiKey: "lmnr-test-key", connect: rejected.connect },
+    });
+
+    expect(withBroken.laminar).toEqual({ kind: "failed", error: "Laminar is down" });
+    expect(withRejected.laminar).toEqual({ kind: "failed", error: "invalid project API key" });
+    for (const run of [withBroken, withRejected]) {
+      expect(run.cases.map(completed)).toEqual(keyless.cases.map(completed));
+      expect(scoreRun([ALICE, BOB_REFUND], run, "full").gateMisses).toEqual(scoreRun([ALICE, BOB_REFUND], keyless, "full").gateMisses);
+    }
   });
 });
 

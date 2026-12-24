@@ -5,15 +5,16 @@
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { INTENTS, OUTCOMES, REASON_CODES, ROUTES, type AgentResult, type Route } from "../agent/result";
+import { INTENTS, OUTCOMES, REASON_CODES, ROUTES, type AgentResult } from "../agent/result";
 import { formatAgreement } from "./calibration";
+import { formatSweep, type ConfidenceSweep } from "./confidence-sweep";
 import type { EvalCase } from "./eval-case";
 import { canonicalJson } from "./model-cache";
 import { slug } from "./orders";
 import { readTextIfExists } from "./read-text";
 import type { ScoredRun } from "./run-summary";
 import type { EvalReport } from "./runner";
-import { formatRate, gateChecks, type EvalMetrics, type GateMiss } from "./scoring";
+import { formatRate, gateChecks, guardExpected, type EvalMetrics, type GateMiss } from "./scoring";
 import { usd, type HandRerun } from "./spend";
 
 /** The committed results of the latest full backtest, relative to the repo root. */
@@ -24,6 +25,7 @@ export const EVAL_REPORT_FILE = "evals/REPORT.md";
 
 const route = z.enum(ROUTES);
 const micros = z.number().nonnegative();
+const decision = z.strictObject({ route, codes: z.array(z.enum(REASON_CODES)) });
 
 const caseResultSchema = z.strictObject({
   id: slug,
@@ -34,8 +36,17 @@ const caseResultSchema = z.strictObject({
   intents: z.array(z.enum(INTENTS)),
   codes: z.array(z.enum(REASON_CODES)),
   route: route.nullable(),
-  /** The Route had confidence not mattered, so the threshold can be swept without re-running anything. */
-  routeWithoutLowConfidence: route.nullable(),
+  /** The labeled Route, so the confidence sweep can tell when a Route is too lax. */
+  labeledRoute: route,
+  /** Proposed Actions the label does not allow; no confidence threshold changes them. 0 when the case did not run. */
+  disallowedActions: z.number().int().nonnegative(),
+  /** Only on `commitment-guard` cases: whether the label expects `unbacked_commitment`. */
+  guardExpected: z.boolean().nullable(),
+  /**
+   * The Route and codes on each side of the confidence threshold, the Draft checks included, so the
+   * threshold can be swept without re-running anything. Null when no threshold changes the Route.
+   */
+  thresholdSides: z.strictObject({ confident: decision, unsure: decision }).nullable(),
   /** What the Run cost had nothing been cached. */
   costMicros: micros,
   judgeCostMicros: micros,
@@ -61,19 +72,13 @@ export function labelHash(c: EvalCase): string {
   return createHash("sha256").update(canonicalJson(c.labels)).digest("hex");
 }
 
-/**
- * The Route with `low_confidence` taken out. Low confidence only lifts an Auto Run to Approval and
- * an Auto Run carries no Reason codes, so an Approval whose only code is `low_confidence` was Auto.
- *
- * The Draft checks (policy grounding, order grounding, the commitment guard) run only on an Auto
- * Run, so a Run lifted by low confidence was never checked by them. Its Route without
- * `low_confidence` is Auto as far as anything recorded shows; had it been Auto, those checks might
- * have made it Approval or Escalate.
- */
-export function routeWithoutLowConfidence(result: Pick<AgentResult, "route" | "reasonCodes">): Route {
-  const [only, ...rest] = result.reasonCodes;
-  return result.route === "approval" && only === "low_confidence" && rest.length === 0 ? "auto" : result.route;
-}
+const sidesOf = (sides: AgentResult["thresholdSides"]): CaseResult["thresholdSides"] =>
+  sides === null
+    ? null
+    : {
+        confident: { route: sides.confident.route, codes: sides.confident.reasonCodes },
+        unsure: { route: sides.unsure.route, codes: sides.unsure.reasonCodes },
+      };
 
 /** `scored` is the run scored against the same cases, in the same order. */
 export function buildResults({
@@ -84,7 +89,7 @@ export function buildResults({
 }: {
   cases: readonly EvalCase[];
   report: EvalReport;
-  scored: Pick<ScoredRun, "caseMisses">;
+  scored: Pick<ScoredRun, "scores" | "caseMisses">;
   ranAt: Date;
 }): ResultsFile {
   const misses = scored.caseMisses;
@@ -95,6 +100,7 @@ export function buildResults({
       const c = cases[i]!;
       if (c.id !== r.caseId) throw new Error(`the report's case ${i + 1} is ${r.caseId}, not ${c.id}`);
       const ran = r.run.kind === "completed" ? r.run.result : null;
+      const score = scored.scores[i];
       return {
         id: c.id,
         outcome: ran?.outcome ?? (r.run.kind as "cache_miss" | "failed"),
@@ -102,7 +108,10 @@ export function buildResults({
         intents: ran?.intents ?? [],
         codes: ran?.reasonCodes ?? [],
         route: ran?.route ?? null,
-        routeWithoutLowConfidence: ran === null ? null : routeWithoutLowConfidence(ran),
+        labeledRoute: c.labels.route,
+        disallowedActions: score?.ran === true ? score.disallowedActions : 0,
+        guardExpected: guardExpected(c),
+        thresholdSides: ran === null ? null : sidesOf(ran.thresholdSides),
         costMicros: r.costMicros,
         judgeCostMicros: r.judgeCostMicros,
         judgeScore: r.judge?.kind === "scored" ? r.judge.score.overall : null,
@@ -152,6 +161,8 @@ export interface ReportInput {
   scored: ScoredRun;
   /** The threshold the Runs were routed with. */
   confidenceThreshold: number;
+  /** The sweep over this run's results. */
+  sweep: ConfidenceSweep;
   labelChanges: LabelChanges | null;
   /** Fresh runs since the previous results. */
   handReruns: readonly HandRerun[];
@@ -202,7 +213,9 @@ export function renderReport(input: ReportInput): string {
     "",
     `Runs were routed with a confidence threshold of ${input.confidenceThreshold}.`,
     "",
-    "Curve: not swept yet.",
+    ...formatSweep(input.sweep),
+    "",
+    "The threshold is tuned on the same eval cases it is reported on, so these numbers flatter it: no held-out cases check the pick.",
     "",
   ].join("\n");
 }

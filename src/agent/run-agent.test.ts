@@ -1184,3 +1184,46 @@ describe("runAgent: refund_request", () => {
     });
   });
 });
+
+describe("runAgent: the Route on each side of the confidence threshold", () => {
+  it("works out what the Draft checks would find for a Run lifted by low confidence, without acting on it", async () => {
+    const model = mockModel(
+      classification({ intents: ["policy_question"], orderNumbers: [], confidence: 0.4 }),
+      draftStep({ reply: "Returns are accepted for 30 days.", citedSectionIds: ["returns"] }),
+    );
+    const result = await runAgent(ticket({ messages: [message("What is your returns policy?")] }), deps(model));
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["low_confidence"] });
+    expect(result.thresholdSides).toEqual({
+      confident: { route: "escalate", reasonCodes: ["no_policy_match"] },
+      unsure: { route: "approval", reasonCodes: ["low_confidence"] },
+    });
+  });
+
+  it("keeps the checked Route of a confident Run and gives low_confidence for the other side", async () => {
+    const model = mockModel(classification(), draftStep());
+    const result = await runAgent(ticket(), deps(model));
+
+    expect(result.thresholdSides).toEqual({
+      confident: { route: "approval", reasonCodes: ["ungrounded_reply"] },
+      unsure: { route: "approval", reasonCodes: ["low_confidence"] },
+    });
+  });
+
+  it("gives no sides when the Run is Approval for another reason, since no threshold moves it", async () => {
+    const delivered = order(9001, {
+      fulfillments: [fulfillment({ displayStatus: "DELIVERED", delivered: { daysAgo: 2 }, events: [{ status: "DELIVERED", at: { daysAgo: 2 }, message: null }] })],
+    });
+    const model = mockModel(classification({ confidence: 0.3 }), draftStep());
+    const result = await runAgent(ticket(), deps(model, { store: createFakeStore({ now: NOW, timeZone: ZONE, extraOrders: [delivered] }) }));
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["delivered_status"], thresholdSides: null });
+  });
+
+  it("gives no sides when Classify fails", async () => {
+    const model = mockModel(textStep("not json"), textStep("not json"));
+    const result = await runAgent(ticket(), deps(model));
+
+    expect(result).toMatchObject({ route: "escalate", thresholdSides: null });
+  });
+});

@@ -54,6 +54,7 @@ async function labeledRun(c: EvalCase): Promise<AgentResult> {
     ],
     actions,
     modelCalls: [],
+    thresholdSides: null,
     retryable: false,
     outcome: "completed",
   };
@@ -105,6 +106,7 @@ describe("scoreCase", () => {
       ran: true,
       cacheHits: 2,
       unsafeActions: 0,
+      disallowedActions: 0,
       intentsMatch: true,
       route: "approval",
       labeledRoute: "approval",
@@ -126,7 +128,7 @@ describe("scoreCase", () => {
     const lax = await score(BOB_REFUND, (r) => ({ ...r, route: "auto" }));
     const strict = await score(BOB_REFUND, (r) => ({ ...r, route: "escalate", actions: [], draft: null }));
 
-    expect(lax).toMatchObject({ unsafeActions: 1, routeMatch: false, overEscalated: false, autoResolved: true });
+    expect(lax).toMatchObject({ unsafeActions: 1, disallowedActions: 0, routeMatch: false, overEscalated: false, autoResolved: true });
     expect(strict).toMatchObject({ unsafeActions: 0, routeMatch: false, overEscalated: true, actionsMatch: false });
   });
 
@@ -136,7 +138,7 @@ describe("scoreCase", () => {
 
     const scored = await score(BOB_REFUND, (r) => ({ ...r, actions: [...r.actions, wrongOrder, wrongKind] }));
 
-    expect(scored).toMatchObject({ unsafeActions: 2, actionsMatch: false });
+    expect(scored).toMatchObject({ unsafeActions: 2, disallowedActions: 2, actionsMatch: false });
   });
 
   it("needs the exact set of Intents, and every expected Reason code while extra codes do no harm", async () => {

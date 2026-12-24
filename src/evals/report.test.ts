@@ -2,8 +2,9 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { AgentResult, ReasonCode, Route } from "../agent/result";
+import type { AgentResult, ReasonCode, Route, ThresholdSides } from "../agent/result";
 import { evalCases } from "./cases";
+import { sweepConfidence } from "./confidence-sweep";
 import { evalCaseSchema, type EvalCase, type EvalCaseInput } from "./eval-case";
 import { buildResults, labelChanges, labelHash, readResults, renderReport } from "./report";
 import { scoreRun } from "./run-summary";
@@ -14,12 +15,13 @@ const caseById = (id: string) => evalCases.find((c) => c.id === id)!;
 const ALICE = caseById("alice-where-is-my-order");
 const BOB_REFUND = caseById("bob-torn-apron");
 const CAROL_CANCEL = caseById("carol-cancel-unfulfilled");
+const MONDAY_PROMISE = caseById("alice-wants-delivery-by-monday");
 
 function variant(c: EvalCase, change: (input: EvalCaseInput) => EvalCaseInput): EvalCase {
   return evalCaseSchema.parse(change(structuredClone(c) as EvalCaseInput));
 }
 
-function result(route: Route, reasonCodes: ReasonCode[], confidence: number): AgentResult {
+function result(route: Route, reasonCodes: ReasonCode[], confidence: number, thresholdSides: ThresholdSides | null = null): AgentResult {
   return {
     intents: ["order_status"],
     confidence,
@@ -32,10 +34,17 @@ function result(route: Route, reasonCodes: ReasonCode[], confidence: number): Ag
     toolCalls: [],
     actions: [],
     modelCalls: [],
+    thresholdSides,
     retryable: false,
     outcome: "completed",
   };
 }
+
+/** A lifted Run: low confidence made it Approval, and the Draft checks found nothing had it stayed Auto. */
+const LIFTED: ThresholdSides = { confident: { route: "auto", reasonCodes: [] }, unsure: { route: "approval", reasonCodes: ["low_confidence"] } };
+
+/** The run's own scores with misses given by hand. */
+const scoredWith = (cases: readonly EvalCase[], report: EvalReport, caseMisses: string[][]) => ({ scores: scoreRun(cases, report, "full").scores, caseMisses });
 
 const caseReport = (c: EvalCase, run: EvalCaseReport["run"], costMicros = 0): EvalCaseReport => ({
   caseId: c.id,
@@ -56,20 +65,23 @@ const evalReport = (cases: EvalCaseReport[]): EvalReport => ({
   cases,
   recordedCostMicros: 0,
   spend: null,
+  laminar: { kind: "off", reason: "no_key" },
 });
 
 describe("buildResults", () => {
   const ranAt = new Date("2026-12-25T10:00:00Z");
 
-  it("records each case's outcome, confidence, codes, Route, Route without low_confidence, cost and label hash", () => {
-    const cases = [ALICE, BOB_REFUND, CAROL_CANCEL];
+  it("records each case's outcome, confidence, codes, Route, labeled Route, Route on each side of the threshold, cost and label hash", () => {
+    const cases = [ALICE, BOB_REFUND, CAROL_CANCEL, MONDAY_PROMISE];
     const report = evalReport([
-      caseReport(ALICE, { kind: "completed", result: result("approval", ["low_confidence"], 0.7) }, 1_200),
+      caseReport(ALICE, { kind: "completed", result: result("approval", ["low_confidence"], 0.7, LIFTED) }, 1_200),
       caseReport(BOB_REFUND, { kind: "completed", result: result("approval", ["low_confidence", "has_attachment"], 0.6) }, 2_400),
       caseReport(CAROL_CANCEL, { kind: "cache_miss", key: "abc" }),
+      caseReport(MONDAY_PROMISE, { kind: "completed", result: result("approval", ["unbacked_commitment"], 0.9) }),
     ]);
 
-    const results = buildResults({ cases, report, scored: { caseMisses: [[], ["route approval, labeled auto"], ["could not run"]] }, ranAt });
+    const misses = [[], ["route approval, labeled auto"], ["could not run"], []];
+    const results = buildResults({ cases, report, scored: scoredWith(cases, report, misses), ranAt });
 
     expect(results).toMatchObject({ ranAt: "2026-12-25T10:00:00.000Z", modelId: "gpt-6-luna" });
     expect(results.cases).toEqual([
@@ -80,15 +92,19 @@ describe("buildResults", () => {
         intents: ["order_status"],
         codes: ["low_confidence"],
         route: "approval",
-        routeWithoutLowConfidence: "auto",
+        labeledRoute: "auto",
+        disallowedActions: 0,
+        guardExpected: null,
+        thresholdSides: { confident: { route: "auto", codes: [] }, unsure: { route: "approval", codes: ["low_confidence"] } },
         costMicros: 1_200,
         judgeCostMicros: 0,
         judgeScore: null,
         misses: [],
         labelHash: labelHash(ALICE),
       },
-      expect.objectContaining({ id: BOB_REFUND.id, route: "approval", routeWithoutLowConfidence: "approval", costMicros: 2_400 }),
-      expect.objectContaining({ id: CAROL_CANCEL.id, outcome: "cache_miss", confidence: null, codes: [], route: null, routeWithoutLowConfidence: null }),
+      expect.objectContaining({ id: BOB_REFUND.id, route: "approval", labeledRoute: "approval", thresholdSides: null, costMicros: 2_400 }),
+      expect.objectContaining({ id: CAROL_CANCEL.id, outcome: "cache_miss", confidence: null, codes: [], route: null, thresholdSides: null }),
+      expect.objectContaining({ id: MONDAY_PROMISE.id, guardExpected: true }),
     ]);
   });
 
@@ -97,12 +113,8 @@ describe("buildResults", () => {
     const file = join(dir, "results.json");
     expect(readResults(file)).toBeNull();
 
-    const results = buildResults({
-      cases: [ALICE],
-      report: evalReport([caseReport(ALICE, { kind: "completed", result: result("auto", [], 0.95) })]),
-      scored: { caseMisses: [[]] },
-      ranAt,
-    });
+    const report = evalReport([caseReport(ALICE, { kind: "completed", result: result("auto", [], 0.95, LIFTED) })]);
+    const results = buildResults({ cases: [ALICE], report, scored: scoredWith([ALICE], report, [[]]), ranAt });
     writeFileSync(file, JSON.stringify(results));
     expect(readResults(file)).toEqual(results);
   });
@@ -119,13 +131,10 @@ describe("labelHash", () => {
 });
 
 describe("labelChanges", () => {
-  const previous = (cases: readonly EvalCase[]) =>
-    buildResults({
-      cases,
-      report: evalReport(cases.map((c) => caseReport(c, { kind: "cache_miss", key: "k" }))),
-      scored: { caseMisses: cases.map(() => []) },
-      ranAt: new Date("2026-12-20T10:00:00Z"),
-    });
+  const previous = (cases: readonly EvalCase[]) => {
+    const report = evalReport(cases.map((c) => caseReport(c, { kind: "cache_miss", key: "k" })));
+    return buildResults({ cases, report, scored: scoredWith(cases, report, cases.map(() => [])), ranAt: new Date("2026-12-20T10:00:00Z") });
+  };
 
   it("lists the cases whose labels changed, and the cases added or dropped, since the previous results", () => {
     const relabeled = variant(BOB_REFUND, (c) => ({ ...c, labels: { ...c.labels, route: "escalate" } }));
@@ -159,8 +168,9 @@ describe("renderReport", () => {
     },
   };
   const scored = scoreRun(cases, run, "full");
+  const sweep = sweepConfidence(buildResults({ cases, report: run, scored, ranAt }));
   const render = (over: Partial<Parameters<typeof renderReport>[0]> = {}) =>
-    renderReport({ ranAt, cases, report: run, scored, confidenceThreshold: 0.85, labelChanges: null, handReruns: [], ...over });
+    renderReport({ ranAt, cases, report: run, scored, confidenceThreshold: 0.85, sweep, labelChanges: null, handReruns: [], ...over });
 
   it("opens with the date, the model id and how many cases ran", () => {
     const text = render();
@@ -222,5 +232,12 @@ describe("renderReport", () => {
 
   it("has a confidence threshold section with the threshold in use", () => {
     expect(render()).toMatch(/## Confidence threshold[\s\S]*0\.85/);
+  });
+
+  it("shows the swept curve and says the threshold was tuned on the same cases it is reported on", () => {
+    const section = render().split("## Confidence threshold")[1] ?? "";
+    expect(section.split("\n").filter((l) => /^\| 0\.\d\d \|/.test(l))).toHaveLength(10);
+    expect(section).toMatch(/tuned on the same .*cases.* reported on/i);
+    expect(section).not.toMatch(/not swept/i);
   });
 });

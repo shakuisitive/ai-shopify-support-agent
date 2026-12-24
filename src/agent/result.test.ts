@@ -16,7 +16,7 @@ describe("closed lists", () => {
   it("has no read time or trace id on the result", () => {
     const result: AgentResult = {
       intents: [], confidence: null, extracted: null, flags: [], route: "escalate", reasonCodes: [],
-      snapshot: null, draft: null, toolCalls: [], actions: [], modelCalls: [], retryable: false, outcome: "completed",
+      snapshot: null, draft: null, toolCalls: [], actions: [], modelCalls: [], thresholdSides: null, retryable: false, outcome: "completed",
     };
     expect(Object.keys(result).filter((k) => /time|trace|readAt|At$/i.test(k))).toEqual([]);
     // @ts-expect-error no such key
