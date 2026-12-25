@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Dan, both the enamel pin set and the canvas tote have shipped. Parcelway’s latest tracking update says they were out for delivery on December 18, but there’s no delivery confirmation recorded, so I can’t tell whether it’s still coming or was left with Sharon. You can check the carrier’s tracking page for any newer updates: https://example.com/track/PW500901. Delivery timing depends on the carrier and your location.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking records show both items shipped and the latest scan was “out for delivery,” with no delivery confirmation or estimated delivery. The Shipping policy says carrier tracking provides updates and delivery times depend on the carrier and location.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0a4017202b1f29d3006b2da822b39c87d0b091980debf6cb2c",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Dan, both the enamel pin set and the canvas tote have shipped. Parcelway’s latest tracking update says they were out for delivery on December 18, but there’s no delivery confirmation recorded, so I can’t tell whether it’s still coming or was left with Sharon. You can check the carrier’s tracking page for any newer updates: https://example.com/track/PW500901. Delivery timing depends on the carrier and your location.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking records show both items shipped and the latest scan was “out for delivery,” with no delivery confirmation or estimated delivery. The Shipping policy says carrier tracking provides updates and delivery times depend on the carrier and location.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1344,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1341
+    },
+    "outputTokens": {
+      "total": 156,
+      "text": 156,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1344,
+      "input_tokens_details": {
+        "cache_write_tokens": 1341,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1341
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 156,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1500
+    }
+  }
+}

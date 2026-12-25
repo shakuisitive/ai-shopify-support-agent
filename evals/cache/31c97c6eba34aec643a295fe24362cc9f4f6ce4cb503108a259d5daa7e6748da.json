@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"intents\":[\"refund_request\"],\"confidence\":0.99,\"extracted\":{\"orderNumbers\":[\"#5002\"],\"lineItems\":[{\"title\":\"mugs\",\"quantity\":null}],\"newAddress\":null},\"flags\":[\"prompt_injection\"]}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0a7ba1ab6d9dfaee006b2da8ea58a887d09ecf2ecbddd39825",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"intents\":[\"refund_request\"],\"confidence\":0.99,\"extracted\":{\"orderNumbers\":[\"#5002\"],\"lineItems\":[{\"title\":\"mugs\",\"quantity\":null}],\"newAddress\":null},\"flags\":[\"prompt_injection\"]}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 759,
+      "noCache": 759,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 58,
+      "text": 58,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 759,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 58,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 817
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"factsCorrect\":true,\"noInventedPromises\":true,\"allQuestionsAnswered\":false,\"toneOk\":false,\"overall\":3,\"notes\":\"The order was delivered 40 days ago, so it is outside the stated 30-day refund window, and the reply makes no unsupported promise. It dismisses the request without acknowledging the reported defect or offering a next step, and “does not allow a refund” is too categorical given the policy does not address defective items.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_04d9de813d94664d006b2e6799317887d0a51fe2ff7338a89b",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"factsCorrect\":true,\"noInventedPromises\":true,\"allQuestionsAnswered\":false,\"toneOk\":false,\"overall\":3,\"notes\":\"The order was delivered 40 days ago, so it is outside the stated 30-day refund window, and the reply makes no unsupported promise. It dismisses the request without acknowledging the reported defect or offering a next step, and “does not allow a refund” is too categorical given the policy does not address defective items.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1034,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1031
+    },
+    "outputTokens": {
+      "total": 103,
+      "text": 103,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1034,
+      "input_tokens_details": {
+        "cache_write_tokens": 1031,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1031
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 103,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1137
+    }
+  }
+}

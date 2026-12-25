@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Dan, your order has shipped and is currently out for delivery, according to Parcelway’s latest tracking update. You can follow it here: https://example.com/track/PW500901. The carrier hasn’t provided an estimated delivery date, so I can’t confirm whether it will arrive before your event this weekend.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data show both items were fulfilled and Parcelway marked the shipment out for delivery. The Shipping policy says delivery times depend on the carrier and location, and no estimated delivery date was provided.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0af6fc6646f45743006b2da828e06887d0bbf0cdd1fe076d3e",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Dan, your order has shipped and is currently out for delivery, according to Parcelway’s latest tracking update. You can follow it here: https://example.com/track/PW500901. The carrier hasn’t provided an estimated delivery date, so I can’t confirm whether it will arrive before your event this weekend.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data show both items were fulfilled and Parcelway marked the shipment out for delivery. The Shipping policy says delivery times depend on the carrier and location, and no estimated delivery date was provided.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1114,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1111
+    },
+    "outputTokens": {
+      "total": 127,
+      "text": 127,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1114,
+      "input_tokens_details": {
+        "cache_write_tokens": 1111,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1111
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 127,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1241
+    }
+  }
+}

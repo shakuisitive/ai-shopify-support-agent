@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Alice, your tote bag has shipped and is currently in transit. The latest carrier update says it departed a regional hub. You can follow its progress here: https://example.com/track/PW500101. The carrier provides tracking updates, and delivery time depends on the carrier and your location.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The order data shows the tote bag was fulfilled, and tracking shows it is in transit with a latest regional-hub departure event. The shipping policy says carrier tracking provides updates and delivery times depend on the carrier and location.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_07d8209db06db2de006b2da80e493087d0828a1a9c56fb0be0",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Alice, your tote bag has shipped and is currently in transit. The latest carrier update says it departed a regional hub. You can follow its progress here: https://example.com/track/PW500101. The carrier provides tracking updates, and delivery time depends on the carrier and your location.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The order data shows the tote bag was fulfilled, and tracking shows it is in transit with a latest regional-hub departure event. The shipping policy says carrier tracking provides updates and delivery times depend on the carrier and location.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1076,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1073
+    },
+    "outputTokens": {
+      "total": 126,
+      "text": 126,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1076,
+      "input_tokens_details": {
+        "cache_write_tokens": 1073,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1073
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 126,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1202
+    }
+  }
+}

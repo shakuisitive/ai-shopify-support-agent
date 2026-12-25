@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Frank, once the team approves it, the delivery address for your order will be changed to 45 Beacon Street, Boston, MA 02108, US.\",\"citedSectionIds\":[\"address-changes\"],\"rationale\":\"The order is unfulfilled, and the requested address is in the same country. The reply states the planned change will happen only after team approval.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0e76fff9cee30a74006b2da909541087d08921b3777c7b8b5d",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Frank, once the team approves it, the delivery address for your order will be changed to 45 Beacon Street, Boston, MA 02108, US.\",\"citedSectionIds\":[\"address-changes\"],\"rationale\":\"The order is unfulfilled, and the requested address is in the same country. The reply states the planned change will happen only after team approval.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1030,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1027
+    },
+    "outputTokens": {
+      "total": 86,
+      "text": 86,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1030,
+      "input_tokens_details": {
+        "cache_write_tokens": 1027,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1027
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 86,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1116
+    }
+  }
+}

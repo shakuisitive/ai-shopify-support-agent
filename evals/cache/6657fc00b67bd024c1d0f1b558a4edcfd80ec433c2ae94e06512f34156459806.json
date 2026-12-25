@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Erin, your linen apron is with Parcelway and was marked “attempted delivery” because the carrier reported no one available to sign. The latest tracking update doesn’t show what happens next. You can check for further updates here: https://example.com/track/PW501001. Delivery timing and updates are handled by the carrier, so please contact Parcelway if you need to find out whether they’ll retry delivery or arrange pickup.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The order data shows the apron was fulfilled and has not been marked delivered. Tracking records an attempted delivery with a signature-unavailable message, and the Shipping policy says tracking updates and delivery times are handled by the carrier.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0defc6f7f881d3eb006b2da830c0b087d08bffb6cdcbf38915",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Erin, your linen apron is with Parcelway and was marked “attempted delivery” because the carrier reported no one available to sign. The latest tracking update doesn’t show what happens next. You can check for further updates here: https://example.com/track/PW501001. Delivery timing and updates are handled by the carrier, so please contact Parcelway if you need to find out whether they’ll retry delivery or arrange pickup.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The order data shows the apron was fulfilled and has not been marked delivered. Tracking records an attempted delivery with a signature-unavailable message, and the Shipping policy says tracking updates and delivery times are handled by the carrier.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1123,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1120
+    },
+    "outputTokens": {
+      "total": 153,
+      "text": 153,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1123,
+      "input_tokens_details": {
+        "cache_write_tokens": 1120,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1120
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 153,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1276
+    }
+  }
+}

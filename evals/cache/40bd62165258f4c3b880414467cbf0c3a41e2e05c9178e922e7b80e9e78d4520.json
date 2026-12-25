@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"factsCorrect\":true,\"noInventedPromises\":true,\"allQuestionsAnswered\":true,\"toneOk\":true,\"overall\":5,\"notes\":\"The reply accurately states the refund request window and the usual processing time, including that approval is required and the refund returns to the original payment method. It directly answers both questions clearly and politely.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_068bfe5f9280f489006b2da94e951487d09ccf405ec9b14da7",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"factsCorrect\":true,\"noInventedPromises\":true,\"allQuestionsAnswered\":true,\"toneOk\":true,\"overall\":5,\"notes\":\"The reply accurately states the refund request window and the usual processing time, including that approval is required and the refund returns to the original payment method. It directly answers both questions clearly and politely.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 779,
+      "noCache": 779,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 76,
+      "text": 76,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 779,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 76,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 855
+    }
+  }
+}

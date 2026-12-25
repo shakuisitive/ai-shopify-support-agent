@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"factsCorrect\":true,\"noInventedPromises\":true,\"allQuestionsAnswered\":true,\"toneOk\":true,\"overall\":5,\"notes\":\"The reply accurately reflects the shipment status and latest tracking update, and correctly says no estimated delivery date is available. It answers Alice’s timing question with the available information and the tracking link.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_04297d7490b29fa3006b2e678d094c87d0a24d0c0d242a1ed5",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"factsCorrect\":true,\"noInventedPromises\":true,\"allQuestionsAnswered\":true,\"toneOk\":true,\"overall\":5,\"notes\":\"The reply accurately reflects the shipment status and latest tracking update, and correctly says no estimated delivery date is available. It answers Alice’s timing question with the available information and the tracking link.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1022,
+      "noCache": 1022,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 75,
+      "text": 75,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1022,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 75,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1097
+    }
+  }
+}

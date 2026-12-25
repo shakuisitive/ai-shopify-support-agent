@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"You can cancel your order before it has been fulfilled. Once it has shipped, it can no longer be cancelled, but you can request a refund after it’s delivered. Refund requests must be made within 30 days of delivery; approved refunds go back to the original payment method.\",\"citedSectionIds\":[\"cancellation\",\"refunds\"],\"rationale\":\"The cancellation policy allows cancellation only before fulfillment and directs customers to request a refund after delivery if the order has shipped. The Refunds policy provides the request window and refund method.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_01af57fe39917bc0006b2da954175087d0bfab4392e151c29e",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"You can cancel your order before it has been fulfilled. Once it has shipped, it can no longer be cancelled, but you can request a refund after it’s delivered. Refund requests must be made within 30 days of delivery; approved refunds go back to the original payment method.\",\"citedSectionIds\":[\"cancellation\",\"refunds\"],\"rationale\":\"The cancellation policy allows cancellation only before fulfillment and directs customers to request a refund after delivery if the order has shipped. The Refunds policy provides the request window and refund method.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 963,
+      "noCache": 963,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 117,
+      "text": 117,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 963,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 117,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1080
+    }
+  }
+}

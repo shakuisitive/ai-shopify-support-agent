@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Orders are packed within 2 business days. Once shipped, delivery time depends on the carrier and your location, so I can’t confirm whether a tote would arrive before the 28th.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Based on the Shipping policy: packing takes up to 2 business days, while delivery timing depends on the carrier and location.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_03459f573a06a1af006b2da95bfc2087d0a9694b306e0fb92a",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Orders are packed within 2 business days. Once shipped, delivery time depends on the carrier and your location, so I can’t confirm whether a tote would arrive before the 28th.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Based on the Shipping policy: packing takes up to 2 business days, while delivery timing depends on the carrier and location.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1103,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1100
+    },
+    "outputTokens": {
+      "total": 85,
+      "text": 85,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1103,
+      "input_tokens_details": {
+        "cache_write_tokens": 1100,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1100
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 85,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1188
+    }
+  }
+}

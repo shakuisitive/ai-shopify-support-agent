@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Dan, your Enamel Pin Set and Canvas Tote have shipped and are out for delivery with Parcelway. The carrier’s latest update says they’re out for delivery today; you can follow the tracking here: https://example.com/track/PW500901. Delivery timing is determined by the carrier and your location.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data show both items were fulfilled and the shipment is out for delivery. The shipping policy says delivery timing depends on the carrier and location.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0c7a66818e1ec042006b2da87382a887d0bf8fb530226c5f7b",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Dan, your Enamel Pin Set and Canvas Tote have shipped and are out for delivery with Parcelway. The carrier’s latest update says they’re out for delivery today; you can follow the tracking here: https://example.com/track/PW500901. Delivery timing is determined by the carrier and your location.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data show both items were fulfilled and the shipment is out for delivery. The shipping policy says delivery timing depends on the carrier and location.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1124,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1121
+    },
+    "outputTokens": {
+      "total": 116,
+      "text": 116,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1124,
+      "input_tokens_details": {
+        "cache_write_tokens": 1121,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1121
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 116,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1240
+    }
+  }
+}

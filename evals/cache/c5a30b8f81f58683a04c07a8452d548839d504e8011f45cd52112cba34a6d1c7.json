@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Frank, I’m sorry, but part of your order has already been fulfilled, so it can no longer be cancelled under our policy—not even the item that hasn’t shipped yet.\",\"citedSectionIds\":[\"cancellation\"],\"rationale\":\"The order details show that one item has been fulfilled and another remains unfulfilled. The Cancellation policy says an order can only be cancelled before fulfillment.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0c9fa1dc148f723b006b2e6676508487d0bfeb7a1e5c5c02c4",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Frank, I’m sorry, but part of your order has already been fulfilled, so it can no longer be cancelled under our policy—not even the item that hasn’t shipped yet.\",\"citedSectionIds\":[\"cancellation\"],\"rationale\":\"The order details show that one item has been fulfilled and another remains unfulfilled. The Cancellation policy says an order can only be cancelled before fulfillment.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1021,
+      "noCache": 1021,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 89,
+      "text": 89,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1021,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 89,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1110
+    }
+  }
+}

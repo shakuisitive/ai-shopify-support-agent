@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Alice, the tracking information doesn’t say whether a signature is required or whether the driver can leave the package with your doorman. Please check with Parcelway using the tracking link for delivery instructions.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The tracking events show the package departed the regional hub, but provide no signature or drop-off instructions. The Shipping policy says tracking updates come from the carrier.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0bac1eb5edbb1e96006b2da86bb96887d0900a1db42cdcd64c",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Alice, the tracking information doesn’t say whether a signature is required or whether the driver can leave the package with your doorman. Please check with Parcelway using the tracking link for delivery instructions.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The tracking events show the package departed the regional hub, but provide no signature or drop-off instructions. The Shipping policy says tracking updates come from the carrier.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1142,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1139
+    },
+    "outputTokens": {
+      "total": 93,
+      "text": 93,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1142,
+      "input_tokens_details": {
+        "cache_write_tokens": 1139,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1139
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 93,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1235
+    }
+  }
+}

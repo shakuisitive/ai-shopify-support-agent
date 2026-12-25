@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Bob, tracking shows your order was delivered on December 14 at 1:20 PM and left at the front door. You may want to check with your neighbor in case they brought it inside. You can also review the carrier’s tracking here: https://example.com/track/PW500201\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order details and tracking confirm delivery on December 14 at 1:20 PM, with the carrier recording it as left at the front door. The shipping section notes that tracking updates come from the carrier.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0efa22167781aaf8006b2da842cc8c87d0b0fc23ec7d428b9b",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Bob, tracking shows your order was delivered on December 14 at 1:20 PM and left at the front door. You may want to check with your neighbor in case they brought it inside. You can also review the carrier’s tracking here: https://example.com/track/PW500201\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order details and tracking confirm delivery on December 14 at 1:20 PM, with the carrier recording it as left at the front door. The shipping section notes that tracking updates come from the carrier.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1117,
+      "noCache": 3,
+      "cacheRead": 1034,
+      "cacheWrite": 80
+    },
+    "outputTokens": {
+      "total": 125,
+      "text": 125,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1117,
+      "input_tokens_details": {
+        "cache_write_tokens": 80,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 80
+        },
+        "cached_tokens": 1034
+      },
+      "output_tokens": 125,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1242
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"factsCorrect\":true,\"noInventedPromises\":true,\"allQuestionsAnswered\":false,\"toneOk\":true,\"overall\":3,\"notes\":\"The cancellation statement is accurate, but the reply doesn’t address the requested change to the Boston address or explain that the order was already refunded and no longer needs an address change. A brief clarification would make it more helpful.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0ff71325e617e975006b2e67a8c95487d09902d87ebee52e34",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"factsCorrect\":true,\"noInventedPromises\":true,\"allQuestionsAnswered\":false,\"toneOk\":true,\"overall\":3,\"notes\":\"The cancellation statement is accurate, but the reply doesn’t address the requested change to the Boston address or explain that the order was already refunded and no longer needs an address change. A brief clarification would make it more helpful.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 906,
+      "noCache": 906,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 82,
+      "text": 82,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 906,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 82,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 988
+    }
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "tool-call",
+      "toolCallId": "call_df4c35a828e54c2c96480a6069f26a85",
+      "toolName": "getPolicySection",
+      "input": "{\"id\": \"cancellation\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_0e62943ec8beb0e1006b2da9524a1087d0841b5885e1a30508"
+        }
+      }
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_1c63c64212ed4106aaee4fbb38330822",
+      "toolName": "getPolicySection",
+      "input": "{\"id\": \"refunds\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_0e62943ec8beb0e1006b2da952704c87d090f02fc4f9ffe31b"
+        }
+      }
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_7f199b66c9634bb3b1048607c9b23a18",
+      "toolName": "getPolicySection",
+      "input": "{\"id\": \"returns\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_0e62943ec8beb0e1006b2da952704c87d0a755762c080846db"
+        }
+      }
+    }
+  ],
+  "finishReason": {
+    "unified": "tool-calls"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 685,
+      "noCache": 685,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 67,
+      "text": 67,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 685,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 67,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 752
+    }
+  }
+}

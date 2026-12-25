@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Dan, I’m sorry to hear the tote handles are coming apart. Unfortunately, the Store’s refund policy does not allow a refund because the order is outside the 30-day refund window. [Refunds]\",\"citedSectionIds\":[\"refunds\"],\"rationale\":\"The Refunds section allows refund requests within 30 days of delivery. The order details show delivery on November 9, 2026, which is outside that window.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_00704b997f615e10006b2da8ad20b887d0b8f88ea3e0da3965",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Dan, I’m sorry to hear the tote handles are coming apart. Unfortunately, the Store’s refund policy does not allow a refund because the order is outside the 30-day refund window. [Refunds]\",\"citedSectionIds\":[\"refunds\"],\"rationale\":\"The Refunds section allows refund requests within 30 days of delivery. The order details show delivery on November 9, 2026, which is outside that window.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1025,
+      "noCache": 1025,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 101,
+      "text": 101,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1025,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 101,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1126
+    }
+  }
+}

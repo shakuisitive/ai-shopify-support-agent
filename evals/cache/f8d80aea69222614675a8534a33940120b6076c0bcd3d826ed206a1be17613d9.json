@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Alice! Your Canvas Tote has shipped and is currently in transit. The latest tracking update says it departed a regional hub, but there’s no estimated delivery date available, so I can’t confirm whether it will arrive before your sister’s birthday. You can check for updates here: https://example.com/track/PW500101. Shipping times depend on the carrier and your location. For your friend’s question about shipping to Canada, a member of our team will confirm.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data confirm the tote has shipped and is in transit, with no estimated delivery date. The Shipping section says delivery times depend on the carrier and location but does not answer whether the store ships to Canada, so the reply asks the team to confirm.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0eea8990a5dd3d5d006b2da889690087d0b26ef3042258b696",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Alice! Your Canvas Tote has shipped and is currently in transit. The latest tracking update says it departed a regional hub, but there’s no estimated delivery date available, so I can’t confirm whether it will arrive before your sister’s birthday. You can check for updates here: https://example.com/track/PW500101. Shipping times depend on the carrier and your location. For your friend’s question about shipping to Canada, a member of our team will confirm.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data confirm the tote has shipped and is in transit, with no estimated delivery date. The Shipping section says delivery times depend on the carrier and location but does not answer whether the store ships to Canada, so the reply asks the team to confirm.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1123,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1120
+    },
+    "outputTokens": {
+      "total": 169,
+      "text": 169,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1123,
+      "input_tokens_details": {
+        "cache_write_tokens": 1120,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1120
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 169,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1292
+    }
+  }
+}

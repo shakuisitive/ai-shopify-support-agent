@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Erin, Parcelway’s latest update says they attempted delivery on December 17, 2026, but no one was available to sign. The tracking doesn’t show whether they’ll try again or require pickup. Please check the tracking link for the carrier’s next steps, or contact Parcelway directly to confirm.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The verified tracking history records an attempted delivery because no one was available to sign, but it does not indicate a reattempt or pickup arrangement. The Shipping policy says delivery updates come from the carrier.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_099d221bc639c55a006b2da87f9b8887d084f6f806eb521470",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Erin, Parcelway’s latest update says they attempted delivery on December 17, 2026, but no one was available to sign. The tracking doesn’t show whether they’ll try again or require pickup. Please check the tracking link for the carrier’s next steps, or contact Parcelway directly to confirm.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The verified tracking history records an attempted delivery because no one was available to sign, but it does not indicate a reattempt or pickup arrangement. The Shipping policy says delivery updates come from the carrier.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1169,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1166
+    },
+    "outputTokens": {
+      "total": 124,
+      "text": 124,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1169,
+      "input_tokens_details": {
+        "cache_write_tokens": 1166,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1166
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 124,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1293
+    }
+  }
+}

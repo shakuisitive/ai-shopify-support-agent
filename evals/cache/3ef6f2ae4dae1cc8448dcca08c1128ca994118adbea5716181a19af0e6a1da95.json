@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Bob, the tracking shows the pins are in transit. Parcelway picked them up on December 14 and they arrived at a sorting center on December 17. You can check for updates here: https://example.com/track/PW500301. The carrier provides tracking updates, and delivery timing depends on the carrier and your location.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order fulfillment and tracking history confirm the pins shipped and show the latest carrier scan at a sorting center on December 17. The Shipping policy says tracking updates come from the carrier and delivery times vary by carrier and location.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0528f6d4c2e73ef6006b2da81c874487d08e6f65246a405274",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Bob, the tracking shows the pins are in transit. Parcelway picked them up on December 14 and they arrived at a sorting center on December 17. You can check for updates here: https://example.com/track/PW500301. The carrier provides tracking updates, and delivery timing depends on the carrier and your location.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order fulfillment and tracking history confirm the pins shipped and show the latest carrier scan at a sorting center on December 17. The Shipping policy says tracking updates come from the carrier and delivery times vary by carrier and location.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1089,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1086
+    },
+    "outputTokens": {
+      "total": 133,
+      "text": 133,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1089,
+      "input_tokens_details": {
+        "cache_write_tokens": 1086,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1086
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 133,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1222
+    }
+  }
+}

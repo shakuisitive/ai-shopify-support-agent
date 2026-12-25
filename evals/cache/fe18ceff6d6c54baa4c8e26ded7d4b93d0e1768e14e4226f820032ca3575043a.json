@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Tom, if you place an order with a U.S. shipping address, the address can only be changed before the order is fulfilled and only to another address in the same country. So it couldn’t be changed to a Canadian address. Once it has shipped, the address can’t be changed.\",\"citedSectionIds\":[\"address-changes\"],\"rationale\":\"The address-change policy limits changes to another address in the same country and only before fulfillment. The shipping section adds no relevant detail to the country restriction.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_005c8938cb203fd2006b2da96b560487d0b2ca66b4cf17b42e",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Tom, if you place an order with a U.S. shipping address, the address can only be changed before the order is fulfilled and only to another address in the same country. So it couldn’t be changed to a Canadian address. Once it has shipped, the address can’t be changed.\",\"citedSectionIds\":[\"address-changes\"],\"rationale\":\"The address-change policy limits changes to another address in the same country and only before fulfillment. The shipping section adds no relevant detail to the country restriction.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 881,
+      "noCache": 881,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 114,
+      "text": 114,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 881,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 114,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 995
+    }
+  }
+}

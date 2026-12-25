@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Carol, I checked order #5005: it hasn’t shipped yet. The shipping policy says orders are packed within 2 business days; once it ships, you’ll receive a tracking link. \",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The order is unfulfilled and has no fulfillment or tracking history. The Shipping policy states the packing timeframe and that a tracking link is sent once the order ships.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_036a66d17e87795d006b2da850f64487d096938093382633d9",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Carol, I checked order #5005: it hasn’t shipped yet. The shipping policy says orders are packed within 2 business days; once it ships, you’ll receive a tracking link. \",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The order is unfulfilled and has no fulfillment or tracking history. The Shipping policy states the packing timeframe and that a tracking link is sent once the order ships.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 998,
+      "noCache": 998,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 95,
+      "text": 95,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 998,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 95,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1093
+    }
+  }
+}

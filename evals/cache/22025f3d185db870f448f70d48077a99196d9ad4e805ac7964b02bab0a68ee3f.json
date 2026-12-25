@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Bob, your order has shipped and is currently in transit. The latest tracking update says it arrived at a sorting center on December 17. There isn’t an estimated delivery date available yet, and delivery times depend on the carrier and your location. You can check for further updates here: https://example.com/track/PW500301\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data show the order is fulfilled and in transit, with the latest scan at a sorting center and no estimated delivery date. The Shipping policy says delivery times depend on the carrier and location.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0650200233bafa43006b2da814907c87d099866a2d337e4166",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Bob, your order has shipped and is currently in transit. The latest tracking update says it arrived at a sorting center on December 17. There isn’t an estimated delivery date available yet, and delivery times depend on the carrier and your location. You can check for further updates here: https://example.com/track/PW500301\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data show the order is fulfilled and in transit, with the latest scan at a sorting center and no estimated delivery date. The Shipping policy says delivery times depend on the carrier and location.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1081,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1078
+    },
+    "outputTokens": {
+      "total": 131,
+      "text": 131,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1081,
+      "input_tokens_details": {
+        "cache_write_tokens": 1078,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1078
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 131,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1212
+    }
+  }
+}

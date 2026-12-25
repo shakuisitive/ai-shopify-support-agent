@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Alice,\\n\\nYour Canvas Tote has shipped and is currently in transit with Parcelway. The latest tracking update says it departed a regional hub. There isn’t an estimated delivery date available yet, but you can check for carrier updates here: https://example.com/track/PW500101.\\n\\nBest,\\nCustomer Support\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data show the tote has shipped and is in transit, with the latest event showing departure from a regional hub and no estimated delivery date. The shipping policy notes that delivery timing depends on the carrier and location.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_061590c799ebba94006b2da800cd0487d0a234c2f66fd209f6",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Alice,\\n\\nYour Canvas Tote has shipped and is currently in transit with Parcelway. The latest tracking update says it departed a regional hub. There isn’t an estimated delivery date available yet, but you can check for carrier updates here: https://example.com/track/PW500101.\\n\\nBest,\\nCustomer Support\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data show the tote has shipped and is in transit, with the latest event showing departure from a regional hub and no estimated delivery date. The shipping policy notes that delivery timing depends on the carrier and location.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1078,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1075
+    },
+    "outputTokens": {
+      "total": 134,
+      "text": 134,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1078,
+      "input_tokens_details": {
+        "cache_write_tokens": 1075,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1075
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 134,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1212
+    }
+  }
+}
