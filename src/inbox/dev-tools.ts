@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import type { Db } from "../db/db";
 import type { Env } from "../config/env";
 import { tickets } from "../db/schema";
+import { looksLikeEmail } from "../operators/operators";
 import { normaliseAddress } from "./adapter";
 import { connectLocalInbox, localInboxAdapter, queueLocalInboundEmail } from "./local-adapter";
 import { latestThreadingHeaders } from "./queries";
@@ -61,7 +62,7 @@ export async function simulateEmail(input: {
   if (refusal) return { ok: false, error: refusal };
 
   const fromAddress = normaliseAddress(email.fromAddress);
-  if (!/^[^\s@<>]+@[^\s@<>.]+(\.[^\s@<>.]+)+$/.test(fromAddress)) return { ok: false, error: "invalid_from" };
+  if (!looksLikeEmail(fromAddress)) return { ok: false, error: "invalid_from" };
   const subject = email.subject.trim();
   if (subject === "") return { ok: false, error: "empty_subject" };
   if (email.body.trim() === "") return { ok: false, error: "empty_body" };
@@ -86,5 +87,7 @@ export async function simulateEmail(input: {
   await syncInbox({ db, adapter, now });
 
   const [ticket] = await db.select({ id: tickets.id }).from(tickets).where(eq(tickets.gmailThreadId, threadId));
-  return ticket ? { ok: true, ticketId: ticket.id } : { ok: false, error: "unknown_ticket" };
+  // The sync just ingested this thread's message, so its Ticket exists.
+  if (!ticket) throw new Error("the simulated email did not reach a Ticket");
+  return { ok: true, ticketId: ticket.id };
 }

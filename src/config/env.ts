@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { INBOX_ADAPTERS } from "../db/schema";
 
 /** Store timezone used when `STORE_TIMEZONE` is unset. The fake store defaults to the same. */
 export const DEFAULT_STORE_TIMEZONE = "America/New_York";
@@ -77,7 +78,7 @@ const envSchema = z
     TRUST_PROXY: trueOrFalse,
     NODE_ENV: z.string().optional(),
     /** Where mail comes from: the real Gmail Inbox, or a table of fake mail for development and tests. */
-    INBOX_ADAPTER: z.enum(["gmail", "local"]).default("gmail"),
+    INBOX_ADAPTER: z.enum(INBOX_ADAPTERS).default("gmail"),
     /** The Simulate form, fixtures and Ticket data reset. Never in production. */
     DEV_TOOLS: trueOrFalse,
     LOCAL_INBOX_ADDRESS: z.string().trim().toLowerCase().pipe(z.email()).default(DEFAULT_LOCAL_INBOX_ADDRESS),

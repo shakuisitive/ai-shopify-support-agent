@@ -1,6 +1,6 @@
 /**
  * One email as an Inbox adapter hands it to ingestion, whatever it came from (Gmail, the local
- * mailbox). Addresses are already parsed out of the headers.
+ * test inbox). Addresses are already parsed out of the headers.
  */
 export interface ParsedMessage {
   gmailMessageId: string;
@@ -17,15 +17,15 @@ export interface ParsedMessage {
   attachmentCount: number;
 }
 
-/** One message added to the mailbox since a history point. */
-export interface MailboxChange {
+/** One message added to the Inbox since a history point. */
+export interface InboxChange {
   messageId: string;
   threadId: string;
   labels: string[];
 }
 
 export type ChangesSince =
-  | { kind: "changes"; changes: MailboxChange[]; historyPoint: string }
+  | { kind: "changes"; changes: InboxChange[]; historyPoint: string }
   /** The history point is too old to read changes after; the caller resyncs. */
   | { kind: "history_expired" };
 
@@ -34,11 +34,11 @@ export type SendResult =
   /** `clear`: refused before sending. `unclear`: may or may not have gone out. */
   | { ok: false; kind: "clear" | "unclear" | "disconnected" };
 
-/** Everything the module needs from a mailbox. `INBOX_ADAPTER` picks Gmail or the local one. */
+/** Everything the module needs from the Inbox. `INBOX_ADAPTER` picks Gmail or the local one. */
 export interface InboxAdapter {
   listChangesSince(historyPoint: string): Promise<ChangesSince>;
   /** Inbox messages newer than `since`, for the resync after `history_expired`. */
-  listRecentInbox(since: Date): Promise<MailboxChange[]>;
+  listRecentInbox(since: Date): Promise<InboxChange[]>;
   getMessage(messageId: string): Promise<ParsedMessage | { gone: true }>;
   currentHistoryPoint(): Promise<string>;
   profileAddress(): Promise<string>;

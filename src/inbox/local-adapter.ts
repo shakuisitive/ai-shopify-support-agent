@@ -1,7 +1,7 @@
 import { randomUUIDv7 } from "node:crypto";
 import { asc, eq, gt, max } from "drizzle-orm";
 import type { Db } from "../db/db";
-import { inbox, localInboxMessages } from "../db/schema";
+import { inbox, localInboxMessages, type InboxAdapterKind } from "../db/schema";
 import { normaliseAddress, type InboxReader } from "./adapter";
 
 /**
@@ -67,14 +67,14 @@ export function localInboxAdapter(input: { db: Db; address: string }): InboxRead
 }
 
 /**
- * Records the local adapter as the Inbox, starting from the mailbox's current point, unless an
- * Inbox is already recorded. Returns the adapter of the recorded Inbox.
+ * Records the local adapter as the Inbox, starting from the local mailbox's current point, unless
+ * an Inbox is already recorded. Returns which adapter the recorded Inbox uses.
  */
 export async function connectLocalInbox(input: {
   db: Db;
   adapter: InboxReader;
   now: Date;
-}): Promise<"gmail" | "local"> {
+}): Promise<InboxAdapterKind> {
   await input.db
     .insert(inbox)
     .values({

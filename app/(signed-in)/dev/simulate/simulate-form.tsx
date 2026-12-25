@@ -8,7 +8,7 @@ import { simulateEmailAction, type SimulateFormState } from "./actions";
 
 const initialState: SimulateFormState = { error: null };
 
-const MESSAGES: Record<SimulateEmailError, string> = {
+const ERROR_TEXT: Record<SimulateEmailError, string> = {
   dev_tools_off: "Dev tools are off.",
   production: "Dev tools never run in production.",
   not_local_adapter: "The Simulate form needs INBOX_ADAPTER=local.",
@@ -29,7 +29,7 @@ export function SimulateForm({ tickets }: { tickets: { id: string; label: string
     <>
       {state.error ? (
         <div role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-          {MESSAGES[state.error]}
+          {ERROR_TEXT[state.error]}
         </div>
       ) : null}
       <form action={action} className="mt-5 space-y-4">

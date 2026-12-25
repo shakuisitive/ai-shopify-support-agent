@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { loadEnv } from "../../../../src/config/env";
 import { appDb } from "../../../../src/db/app-db";
-import { simulateEmail, type SimulateEmailError } from "../../../../src/inbox/dev-tools";
+import { devToolsRefusal, simulateEmail, type SimulateEmailError } from "../../../../src/inbox/dev-tools";
 import { requireOperator } from "../../../../src/operators/require-operator";
 
 export type SimulateFormState = { error: SimulateEmailError | null };
@@ -11,11 +11,13 @@ export type SimulateFormState = { error: SimulateEmailError | null };
 /** Queues a fake customer email in the local mailbox, runs one sync, and opens the Ticket it landed on. */
 export async function simulateEmailAction(_previous: SimulateFormState, form: FormData): Promise<SimulateFormState> {
   await requireOperator({ onSignedOut: "unauthorized" });
+  const settings = loadEnv();
+  const refusal = devToolsRefusal(settings, { needsLocalAdapter: true });
+  if (refusal) return { error: refusal };
   const replyTo = String(form.get("replyToTicketId") ?? "");
-  // simulateEmail checks the dev tools guard again before it touches anything.
   const result = await simulateEmail({
     db: appDb(),
-    settings: loadEnv(),
+    settings,
     now: new Date(),
     email: {
       fromAddress: String(form.get("fromAddress") ?? ""),

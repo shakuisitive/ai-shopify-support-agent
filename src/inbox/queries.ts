@@ -11,17 +11,19 @@ export interface TicketRow {
   lastMessageAt: Date;
 }
 
+const ticketRowColumns = {
+  id: tickets.id,
+  customerName: tickets.customerName,
+  customerEmail: tickets.customerEmail,
+  subject: tickets.subject,
+  status: tickets.status,
+  lastMessageAt: tickets.lastMessageAt,
+};
+
 /** Every Ticket, whatever its status, latest Message first. */
 export async function listTickets(input: { db: Db }): Promise<TicketRow[]> {
   return input.db
-    .select({
-      id: tickets.id,
-      customerName: tickets.customerName,
-      customerEmail: tickets.customerEmail,
-      subject: tickets.subject,
-      status: tickets.status,
-      lastMessageAt: tickets.lastMessageAt,
-    })
+    .select(ticketRowColumns)
     .from(tickets)
     .orderBy(desc(tickets.lastMessageAt), desc(tickets.id));
 }
@@ -47,12 +49,7 @@ export async function getTicketThread(input: { db: Db; ticketId: string }): Prom
   if (!UUID.test(input.ticketId)) return null;
   const [ticket] = await input.db
     .select({
-      id: tickets.id,
-      customerName: tickets.customerName,
-      customerEmail: tickets.customerEmail,
-      subject: tickets.subject,
-      status: tickets.status,
-      lastMessageAt: tickets.lastMessageAt,
+      ...ticketRowColumns,
       createdAt: tickets.createdAt,
       waitingSince: tickets.waitingSince,
     })

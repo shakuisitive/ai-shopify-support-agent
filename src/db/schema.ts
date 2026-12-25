@@ -73,6 +73,12 @@ export const TICKET_STATUSES = [
 ] as const;
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
 
+export const INBOX_ADAPTERS = ["gmail", "local"] as const;
+export type InboxAdapterKind = (typeof INBOX_ADAPTERS)[number];
+
+/** Who made a Ticket's last status change: an Operator, ingestion, or a system actor later modules name. */
+export type StatusActor = "operator" | "ingestion" | "routing_rules" | "executor" | "sweep" | "reconcile";
+
 export const MESSAGE_DIRECTIONS = ["inbound", "outbound"] as const;
 export type MessageDirection = (typeof MESSAGE_DIRECTIONS)[number];
 
@@ -88,7 +94,7 @@ export const inbox = pgTable(
     id: boolean("id").primaryKey().default(true),
     /** Parsed and lowercased. */
     address: text("address").notNull(),
-    adapter: text("adapter").$type<"gmail" | "local">().notNull(),
+    adapter: text("adapter").$type<InboxAdapterKind>().notNull(),
     state: text("state").$type<"connected" | "disconnected">().notNull(),
     /** Null for the local adapter, which needs no token. */
     refreshTokenEncrypted: bytea("refresh_token_encrypted"),
@@ -101,7 +107,7 @@ export const inbox = pgTable(
   },
   (t) => [
     check("inbox_single_row", sql`${t.id}`),
-    check("inbox_adapter", sql`${t.adapter} in ('gmail', 'local')`),
+    check("inbox_adapter", sql`${t.adapter} in (${quotedList(INBOX_ADAPTERS)})`),
     check("inbox_state", sql`${t.state} in ('connected', 'disconnected')`),
   ],
 );
@@ -124,7 +130,7 @@ export const tickets = pgTable(
     statusReasonCode: text("status_reason_code"),
     statusChangedAt: timestamp("status_changed_at", { withTimezone: true }).notNull(),
     /** `operator`, `ingestion`, or the system actor that made the last change. */
-    statusChangedBy: text("status_changed_by").notNull(),
+    statusChangedBy: text("status_changed_by").$type<StatusActor>().notNull(),
     /** Null for system changes. */
     statusChangedByOperatorId: uuid("status_changed_by_operator_id").references(() => operators.id),
     lastMessageAt: timestamp("last_message_at", { withTimezone: true }).notNull(),
