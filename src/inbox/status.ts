@@ -1,0 +1,137 @@
+import { and, eq } from "drizzle-orm";
+import type { ReasonCode } from "../agent/result";
+import type { Db } from "../db/db";
+import { tickets, type StatusActor, type TicketStatus } from "../db/schema";
+import { looksLikeTicketId } from "./queries";
+
+/** Reason codes that belong to the Ticket rather than to a Run. */
+export const TICKET_REASON_CODES = ["rejected", "action_failed", "order_changed", "reopened"] as const;
+export type TicketReasonCode = (typeof TICKET_REASON_CODES)[number];
+
+/** Why a Ticket is in `needs_operator`: a Run-level code or a Ticket-level one. */
+export type StatusReasonCode = ReasonCode | TicketReasonCode;
+
+/** Who is changing the status: an Operator, named by id, or a part of the system. */
+export type StatusChangeActor =
+  | { by: "operator"; operatorId: string }
+  | { by: Exclude<StatusActor, "operator"> };
+
+/**
+ * Where each status may go next. Any status may also go to `processing`, which is how a new
+ * customer Message brings a Ticket back, `closed` included.
+ */
+const ALLOWED_NEXT: Record<TicketStatus, readonly TicketStatus[]> = {
+  processing: ["awaiting_approval", "needs_operator", "executing", "answered", "closed"],
+  awaiting_approval: ["executing", "needs_operator", "answered", "closed"],
+  executing: ["answered", "needs_operator"],
+  needs_operator: ["executing", "answered", "closed"],
+  answered: ["closed", "needs_operator"],
+  closed: ["needs_operator"],
+};
+
+export function isAllowedTransition(from: TicketStatus, to: TicketStatus): boolean {
+  if (from === to) return false;
+  return to === "processing" || ALLOWED_NEXT[from].includes(to);
+}
+
+export type TransitionResult =
+  | { changed: true }
+  | {
+      changed: false;
+      /**
+       * `stale`: the Ticket isn't in `from` any more (or doesn't exist), so nothing was written.
+       * `not_allowed`: the move isn't in the table. `reason_code_required`: `needs_operator` with no code.
+       */
+      why: "stale" | "not_allowed" | "reason_code_required";
+    };
+
+/**
+ * The only writer of a Ticket's status. `from` is the status the caller expects the Ticket to be
+ * in; the update only applies while it still is, so of two racing changes the first wins and the
+ * second writes nothing. `needs_operator` must carry a Reason code, and every other status clears it.
+ */
+export async function transitionTicketStatus(input: {
+  db: Db;
+  ticketId: string;
+  from: TicketStatus;
+  to: TicketStatus;
+  reasonCode?: StatusReasonCode;
+  actor: StatusChangeActor;
+  now: Date;
+}): Promise<TransitionResult> {
+  const { from, to } = input;
+  if (!isAllowedTransition(from, to)) return { changed: false, why: "not_allowed" };
+  if (to === "needs_operator" && !input.reasonCode) return { changed: false, why: "reason_code_required" };
+  if (!looksLikeTicketId(input.ticketId)) return { changed: false, why: "stale" };
+
+  const updated = await input.db
+    .update(tickets)
+    .set({
+      status: to,
+      statusReasonCode: to === "needs_operator" ? input.reasonCode : null,
+      statusChangedAt: input.now,
+      statusChangedBy: input.actor.by,
+      statusChangedByOperatorId: input.actor.by === "operator" ? input.actor.operatorId : null,
+    })
+    .where(and(eq(tickets.id, input.ticketId), eq(tickets.status, from)))
+    .returning({ id: tickets.id });
+  return updated.length > 0 ? { changed: true } : { changed: false, why: "stale" };
+}
+
+export type CloseTicketResult =
+  | { changed: true }
+  /**
+   * `executing`: a reply or order change is going out, so Close waits. `stale`: someone else
+   * changed the Ticket between reading and writing, and the other change stands.
+   */
+  | { changed: false; why: "executing" | "already_closed" | "stale" | "unknown_ticket" };
+
+/** An Operator closes a Ticket. Allowed from every status except `executing`. */
+export async function closeTicket(input: {
+  db: Db;
+  ticketId: string;
+  operatorId: string;
+  now: Date;
+}): Promise<CloseTicketResult> {
+  const current = await currentStatus(input.db, input.ticketId);
+  if (!current) return { changed: false, why: "unknown_ticket" };
+  if (current === "executing") return { changed: false, why: "executing" };
+  if (current === "closed") return { changed: false, why: "already_closed" };
+  const result = await transitionTicketStatus({
+    db: input.db,
+    ticketId: input.ticketId,
+    from: current,
+    to: "closed",
+    actor: { by: "operator", operatorId: input.operatorId },
+    now: input.now,
+  });
+  return result.changed ? result : { changed: false, why: "stale" };
+}
+
+export type ReopenTicketResult = { changed: true } | { changed: false; why: "not_closed" | "unknown_ticket" };
+
+/** An Operator reopens a closed Ticket, which puts it in Needs you with the `reopened` code. */
+export async function reopenTicket(input: {
+  db: Db;
+  ticketId: string;
+  operatorId: string;
+  now: Date;
+}): Promise<ReopenTicketResult> {
+  const result = await transitionTicketStatus({
+    db: input.db,
+    ticketId: input.ticketId,
+    from: "closed",
+    to: "needs_operator",
+    reasonCode: "reopened",
+    actor: { by: "operator", operatorId: input.operatorId },
+    now: input.now,
+  });
+  if (result.changed) return result;
+  return { changed: false, why: (await currentStatus(input.db, input.ticketId)) ? "not_closed" : "unknown_ticket" };
+}
+
+async function currentStatus(db: Db, ticketId: string): Promise<TicketStatus | null> {
+  if (!looksLikeTicketId(ticketId)) return null;
+  const [row] = await db.select({ status: tickets.status }).from(tickets).where(eq(tickets.id, ticketId));
+  return row?.status ?? null;
+}

@@ -1,7 +1,8 @@
-import { and, eq, ne, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Db } from "../db/db";
 import { messages, tickets } from "../db/schema";
 import { normaliseAddress, type ParsedMessage } from "./adapter";
+import { transitionTicketStatus } from "./status";
 
 export type IngestResult =
   | { kind: "ingested"; ticketId: string; messageId: string; newTicket: boolean }
@@ -37,10 +38,12 @@ export async function ingestMessage(input: {
         .where(eq(messages.gmailMessageId, message.gmailMessageId));
       if (stored) return { kind: "duplicate" } as const;
 
+      // Locked, so no other status change lands between reading the status and moving it on.
       let [ticket] = await tx
-        .select({ id: tickets.id })
+        .select({ id: tickets.id, status: tickets.status })
         .from(tickets)
-        .where(eq(tickets.gmailThreadId, message.gmailThreadId));
+        .where(eq(tickets.gmailThreadId, message.gmailThreadId))
+        .for("update");
       const newTicket = !ticket;
       if (!ticket) {
         if (direction === "outbound") return { kind: "skipped", reason: "outbound_unknown_thread" } as const;
@@ -57,7 +60,7 @@ export async function ingestMessage(input: {
             statusChangedBy: "ingestion",
             lastMessageAt: message.internalDate,
           })
-          .returning({ id: tickets.id });
+          .returning({ id: tickets.id, status: tickets.status });
       }
       const ticketId = ticket!.id;
 
@@ -97,18 +100,17 @@ export async function ingestMessage(input: {
         })
         .where(eq(tickets.id, ticketId));
 
-      if (direction === "inbound") {
-        // A direct set until status changes go through the transition function.
-        await tx
-          .update(tickets)
-          .set({
-            status: "processing",
-            statusReasonCode: null,
-            statusChangedAt: now,
-            statusChangedBy: "ingestion",
-            statusChangedByOperatorId: null,
-          })
-          .where(and(eq(tickets.id, ticketId), ne(tickets.status, "processing")));
+      if (direction === "inbound" && ticket!.status !== "processing") {
+        const moved = await transitionTicketStatus({
+          db: tx,
+          ticketId,
+          from: ticket!.status,
+          to: "processing",
+          actor: { by: "ingestion" },
+          now,
+        });
+        // The row is locked, so this only fails if the transition table stops allowing it.
+        if (!moved.changed) throw new Error(`could not move a Ticket from ${ticket!.status} to processing`);
       }
 
       return { kind: "ingested", ticketId, messageId: inserted.id, newTicket } as const;

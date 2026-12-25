@@ -1,6 +1,6 @@
 import { asc, desc, eq } from "drizzle-orm";
 import type { Db } from "../db/db";
-import { messages, tickets, type MessageDirection, type TicketStatus } from "../db/schema";
+import { messages, operators, tickets, type MessageDirection, type StatusActor, type TicketStatus } from "../db/schema";
 
 export interface TicketRow {
   id: string;
@@ -29,7 +29,16 @@ export async function listTickets(input: { db: Db }): Promise<TicketRow[]> {
 }
 
 export interface TicketThread {
-  ticket: TicketRow & { createdAt: Date; waitingSince: Date | null };
+  ticket: TicketRow & {
+    createdAt: Date;
+    waitingSince: Date | null;
+    statusReasonCode: string | null;
+    statusChangedAt: Date;
+    statusChangedBy: StatusActor;
+    statusChangedByOperatorId: string | null;
+    /** The Operator who made the last status change, or null for a system change. */
+    statusChangedByOperatorName: string | null;
+  };
   /** Oldest first. */
   messages: {
     id: string;
@@ -44,6 +53,9 @@ export interface TicketThread {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Whether a string can be a Ticket id, so a malformed id never reaches a uuid column. */
+export const looksLikeTicketId = (id: string): boolean => UUID.test(id);
+
 /** A Ticket and its Messages, or null for an unknown or malformed id. */
 export async function getTicketThread(input: { db: Db; ticketId: string }): Promise<TicketThread | null> {
   if (!UUID.test(input.ticketId)) return null;
@@ -52,8 +64,14 @@ export async function getTicketThread(input: { db: Db; ticketId: string }): Prom
       ...ticketRowColumns,
       createdAt: tickets.createdAt,
       waitingSince: tickets.waitingSince,
+      statusReasonCode: tickets.statusReasonCode,
+      statusChangedAt: tickets.statusChangedAt,
+      statusChangedBy: tickets.statusChangedBy,
+      statusChangedByOperatorId: tickets.statusChangedByOperatorId,
+      statusChangedByOperatorName: operators.name,
     })
     .from(tickets)
+    .leftJoin(operators, eq(operators.id, tickets.statusChangedByOperatorId))
     .where(eq(tickets.id, input.ticketId));
   if (!ticket) return null;
   const rows = await input.db
