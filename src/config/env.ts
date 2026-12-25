@@ -63,11 +63,26 @@ export const DEFAULT_LOCAL_INBOX_ADDRESS = "support@demo-store.test";
 const trueOrFalse = z.enum(["true", "false"]).default("false").transform((v) => v === "true");
 
 /** Dev tools fake and wipe Ticket data, so production refuses them at load. */
-function noDevToolsInProduction(settings: { DEV_TOOLS: boolean; NODE_ENV?: string }, ctx: z.RefinementCtx): void {
+export function noDevToolsInProduction(
+  settings: { DEV_TOOLS: boolean; NODE_ENV?: string },
+  ctx: z.RefinementCtx,
+): void {
   if (settings.DEV_TOOLS && settings.NODE_ENV === "production") {
     ctx.addIssue({ code: "custom", path: ["DEV_TOOLS"], message: "must not be true in production" });
   }
 }
+
+/** The Inbox and dev tool settings, shared by the app and the dev tool commands. */
+export const devToolsSettings = {
+  NODE_ENV: z.string().optional(),
+  /** Where mail comes from: the real Gmail Inbox, or a table of fake mail for development and tests. */
+  INBOX_ADAPTER: z.enum(INBOX_ADAPTERS).default("gmail"),
+  /** The Simulate form, fixtures and Ticket data reset. Never in production. */
+  DEV_TOOLS: trueOrFalse,
+  LOCAL_INBOX_ADDRESS: z.string().trim().toLowerCase().pipe(z.email()).default(DEFAULT_LOCAL_INBOX_ADDRESS),
+  /** The cap on a Message's new content, the words left once quoted history is removed. */
+  INBOX_BODY_MAX_CHARS: z.coerce.number().int().positive().default(8000),
+};
 
 const envSchema = z
   .object({
@@ -76,14 +91,7 @@ const envSchema = z
     ...signInSessionSettings,
     /** Only behind a reverse proxy that appends X-Forwarded-For; otherwise a client could pick its own IP. */
     TRUST_PROXY: trueOrFalse,
-    NODE_ENV: z.string().optional(),
-    /** Where mail comes from: the real Gmail Inbox, or a table of fake mail for development and tests. */
-    INBOX_ADAPTER: z.enum(INBOX_ADAPTERS).default("gmail"),
-    /** The Simulate form, fixtures and Ticket data reset. Never in production. */
-    DEV_TOOLS: trueOrFalse,
-    LOCAL_INBOX_ADDRESS: z.string().trim().toLowerCase().pipe(z.email()).default(DEFAULT_LOCAL_INBOX_ADDRESS),
-    /** The cap on a Message's new content, the words left once quoted history is removed. */
-    INBOX_BODY_MAX_CHARS: z.coerce.number().int().positive().default(8000),
+    ...devToolsSettings,
   })
   .superRefine((settings, ctx) => {
     idleWithinAbsolute(settings, ctx);

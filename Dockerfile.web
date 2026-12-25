@@ -21,7 +21,11 @@ COPY --from=build /app/src/server/forwarded-for.mjs /app/src/server/forwarded-fo
 COPY --from=build /app/dist/cli ./cli
 COPY --from=build /app/drizzle ./drizzle
 # `docker compose exec web npm run operator -- <cmd>` runs the bundled CLI, not the tsx entry.
-RUN npm pkg set scripts.operator="node cli/operator.mjs"
+# The dev tool commands are bundled the same way. They refuse with this image's NODE_ENV, so a dev
+# take passes `-e NODE_ENV=development -e DEV_TOOLS=true` to `docker compose exec` for that command.
+RUN npm pkg set scripts.operator="node cli/operator.mjs" \
+  scripts.tickets:reset="node cli/tickets-reset.mjs" \
+  scripts.tickets:fixtures="node cli/tickets-fixtures.mjs"
 USER node
 EXPOSE 3000
 # Applies the committed migrations, then starts the server. A failed migration stops the start.
