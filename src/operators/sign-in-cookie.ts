@@ -1,4 +1,5 @@
-// No imports on purpose: the Proxy reads the cookie name, and it must never pull in the database.
+// No imports on purpose: the Proxy reads the cookie name, the sign-in path and the requested-path
+// header from here, and it must never pull in the database.
 
 /** The cookie that carries the raw sign-in session token. Only its SHA-256 is stored. */
 export const SIGN_IN_COOKIE = "sign_in_session";

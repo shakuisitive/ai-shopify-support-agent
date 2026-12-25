@@ -26,11 +26,11 @@ export const currentOperator = cache(async (): Promise<SignedInLookup | null> =>
  * acts on a signed-out request and an API caller gets a status rather than a sign-in page.
  */
 export async function requireOperator(
-  options: { onSignedOut: "redirect" | "unauthorized" } = { onSignedOut: "redirect" },
+  options?: { onSignedOut: "unauthorized" },
 ): Promise<SignedInLookup> {
   const found = await currentOperator();
   if (found) return found;
-  if (options.onSignedOut === "unauthorized") unauthorized();
+  if (options?.onSignedOut === "unauthorized") unauthorized();
   // The Proxy sets this on every request it passes, replacing anything the browser sent, and
   // signInPathFor drops it unless it's a path on this site.
   redirect(signInPathFor((await headers()).get(REQUESTED_PATH_HEADER) ?? ""));

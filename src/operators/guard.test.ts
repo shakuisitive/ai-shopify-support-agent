@@ -3,16 +3,21 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import nextConfig from "../../next.config";
-import { findGuardGaps } from "./guard-scan";
+import { findGuardGaps, findServerActionsOutside } from "./guard-scan";
 
 const root = resolve(__dirname, "../..");
 
-// The only entry points a signed-out stranger may reach.
+// The only entry points a signed-out stranger may reach. The health check returns only whether
+// the database answers, so a load balancer can call it without signing in.
 const PUBLIC_FILES = ["sign-in/page.tsx", "sign-in/actions.ts", "api/health/route.ts"];
 
 describe("every page, route handler and server action in the app is guarded", () => {
   it("finds no gaps", () => {
     expect(findGuardGaps({ appDir: join(root, "app"), publicFiles: PUBLIC_FILES })).toEqual([]);
+  });
+
+  it("defines no server actions outside the app directory, where the scan can't see them", () => {
+    expect(findServerActionsOutside(join(root, "src"))).toEqual([]);
   });
 
   it("keeps the framework's own origin check on server actions", () => {
@@ -32,6 +37,7 @@ describe("the scanner itself", () => {
 
   const guardedPage = `import { requireOperator } from "x";\nexport default async function P() {\n  await requireOperator();\n  return null;\n}\n`;
   const refusing = `await requireOperator({ onSignedOut: "unauthorized" });`;
+  const refusingText = `requireOperator({ onSignedOut: "unauthorized" })`;
 
   it("passes a guarded page, a guarded GET handler and a guarded action file", () => {
     const dir = fixture({
@@ -54,14 +60,14 @@ describe("the scanner itself", () => {
     expect(findGuardGaps({ appDir: dir, publicFiles: [] })).toHaveLength(1);
   });
 
-  it("names a route handler or action file that redirects instead of refusing with a 401", () => {
+  it("names a route handler or server action that redirects instead of refusing with a 401", () => {
     const dir = fixture({
       "api/things/route.ts": `export async function GET() {\n  await requireOperator();\n}\n`,
       "actions.ts": `"use server";\nexport async function act() {\n  await requireOperator();\n}\n`,
     });
     expect(findGuardGaps({ appDir: dir, publicFiles: [] })).toEqual([
-      `actions.ts: server action file does not call requireOperator({ onSignedOut: "unauthorized" })`,
-      `api/things/route.ts: route handler does not call requireOperator({ onSignedOut: "unauthorized" })`,
+      `actions.ts: server action act does not call ${refusingText}`,
+      `api/things/route.ts: GET does not call ${refusingText}`,
     ]);
   });
 
@@ -70,19 +76,13 @@ describe("the scanner itself", () => {
       "api/things/route.ts": `export async function ${method}(request: Request) {\n  ${refusing}\n}\n`,
     });
     expect(findGuardGaps({ appDir: dir, publicFiles: [] })).toEqual([
-      "api/things/route.ts: data-changing route handler does not call isSameOrigin()",
+      `api/things/route.ts: ${method} does not call isSameOrigin()`,
     ]);
   });
 
-  it("finds a data-changing handler exported as a const or by name", () => {
-    const dir = fixture({
-      "a/route.ts": `export const POST = async () => {\n  ${refusing}\n};\n`,
-      "b/route.ts": `async function remove() {\n  ${refusing}\n}\nexport { remove as DELETE };\n`,
-    });
-    expect(findGuardGaps({ appDir: dir, publicFiles: [] })).toEqual([
-      "a/route.ts: data-changing route handler does not call isSameOrigin()",
-      "b/route.ts: data-changing route handler does not call isSameOrigin()",
-    ]);
+  it("finds a data-changing handler exported as a const", () => {
+    const dir = fixture({ "a/route.ts": `export const POST = async () => {\n  ${refusing}\n};\n` });
+    expect(findGuardGaps({ appDir: dir, publicFiles: [] })).toEqual(["a/route.ts: POST does not call isSameOrigin()"]);
   });
 
   it("passes a data-changing handler that checks the Origin", () => {
@@ -90,6 +90,37 @@ describe("the scanner itself", () => {
       "api/things/route.ts": `export async function POST(request: Request) {\n  if (!isSameOrigin({ origin: request.headers.get("origin"), host: request.headers.get("host") })) return new Response(null, { status: 403 });\n  ${refusing}\n}\n`,
     });
     expect(findGuardGaps({ appDir: dir, publicFiles: [] })).toEqual([]);
+  });
+
+  it("checks each handler and each action on its own, not just the file", () => {
+    const dir = fixture({
+      "route.ts": `export async function GET() {\n  ${refusing}\n  isSameOrigin({ origin: null, host: null });\n}\n\nexport async function POST() {\n  return new Response(null);\n}\n`,
+      "actions.ts": `"use server";\nexport async function signOut() {\n  ${refusing}\n}\n\nexport const deleteThing = async () => {};\n`,
+    });
+    expect(findGuardGaps({ appDir: dir, publicFiles: [] })).toEqual([
+      `actions.ts: server action deleteThing does not call ${refusingText}`,
+      `route.ts: POST does not call ${refusingText}`,
+      "route.ts: POST does not call isSameOrigin()",
+    ]);
+  });
+
+  it("ignores a route file's config exports and an action file's types", () => {
+    const dir = fixture({
+      "route.ts": `export const dynamic = "force-dynamic";\nexport async function GET() {\n  ${refusing}\n}\n`,
+      "actions.ts": `"use server";\nexport type State = { ok: boolean };\nexport async function act() {\n  ${refusing}\n}\n`,
+    });
+    expect(findGuardGaps({ appDir: dir, publicFiles: [] })).toEqual([]);
+  });
+
+  it.each([
+    ["a re-export by name", `async function remove() {}\nexport { remove as DELETE };\n`],
+    ["a star re-export", `export * from "./handlers";\n`],
+    ["a destructured export", `export const { GET, POST } = handlers;\n`],
+  ])("names %s, which it can't check", (_case, body) => {
+    const dir = fixture({ "route.ts": body, "actions.ts": `"use server";\n${body}` });
+    const unreadable =
+      "uses an export form the guard test can't check; export each handler or action as a named function or const";
+    expect(findGuardGaps({ appDir: dir, publicFiles: [] })).toEqual([`actions.ts: ${unreadable}`, `route.ts: ${unreadable}`]);
   });
 
   it("names an inline server action in a component file, even a guarded one", () => {
@@ -114,5 +145,15 @@ describe("the scanner itself", () => {
       "page.test.ts": `it("x", () => {});\n`,
     });
     expect(findGuardGaps({ appDir: dir, publicFiles: [] })).toEqual([]);
+  });
+
+  it("names a server action file outside the app directory", () => {
+    const dir = fixture({
+      "lib/save.ts": `"use server";\nexport async function save() {}\n`,
+      "lib/helper.ts": `// not "use server"\nexport const x = 1;\n`,
+    });
+    expect(findServerActionsOutside(dir)).toEqual([
+      `lib/save.ts: "use server" outside the app directory; move server actions into a "use server" file under app/`,
+    ]);
   });
 });
