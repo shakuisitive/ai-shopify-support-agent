@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { asc, sql } from "drizzle-orm";
+import type { PGlite } from "@electric-sql/pglite";
+import { asc } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import * as schema from "../db/schema";
 import { messages } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
 import type { TicketInput } from "../agent/ticket-input";
@@ -16,8 +19,8 @@ const minutesLater = (n: number) => new Date(start.getTime() + n * 60_000);
 const RUN_1 = "01900000-0000-7000-8000-000000000001";
 const RUN_2 = "01900000-0000-7000-8000-000000000002";
 
-/** Ingests one email into `thread` and returns its Ticket and Message ids. */
-async function email(input: {
+/** Ingests one Gmail message into `thread` and returns its Ticket and Message ids. */
+async function ingest(input: {
   id: string;
   thread: string;
   at: Date;
@@ -49,7 +52,7 @@ async function email(input: {
   return { ticketId: result.ticketId, messageId: result.messageId };
 }
 
-/** Every Message's processed mark, oldest first. The Run id has no read path until Run ledger exists. */
+/** Every Message's processed mark, oldest first. Nothing reads the Run id back yet, so it is read from the table. */
 async function processedMarks() {
   return db()
     .select({ processedAt: messages.processedAt, processedByRunId: messages.processedByRunId })
@@ -58,17 +61,21 @@ async function processedMarks() {
 }
 
 describe("ticketsWithUnprocessedMessages", () => {
-  it("can be answered from the partial index on unprocessed customer Messages", async () => {
-    await email({ id: "msg-1", thread: "thread-a", at: start });
+  it("is answered from the partial index on unprocessed customer Messages", async () => {
+    await ingest({ id: "msg-1", thread: "thread-a", at: start });
+    const client = (db() as unknown as { $client: PGlite }).$client;
+    const queries: { sql: string; params: unknown[] }[] = [];
+    const logging = drizzle({ client, schema, logger: { logQuery: (sql, params) => queries.push({ sql, params }) } });
+    await ticketsWithUnprocessedMessages({ db: logging });
+    expect(queries).toHaveLength(1);
+
     // A handful of rows always favours a table scan, so the planner is told to avoid one.
-    await db().execute(sql`set enable_seqscan = off`);
+    await client.exec("set enable_seqscan = off");
     try {
-      const plan = await db().execute(
-        sql`explain select ticket_id from messages where direction = 'inbound' and processed_at is null`,
-      );
-      expect(JSON.stringify(plan)).toContain("messages_unprocessed_inbound_idx");
+      const plan = await client.query(`explain ${queries[0]!.sql}`, queries[0]!.params);
+      expect(JSON.stringify(plan.rows)).toContain("messages_unprocessed_inbound_idx");
     } finally {
-      await db().execute(sql`set enable_seqscan = on`);
+      await client.exec("set enable_seqscan = on");
     }
   });
 
@@ -77,17 +84,17 @@ describe("ticketsWithUnprocessedMessages", () => {
   });
 
   it("lists each Ticket with an unprocessed customer Message once, oldest waiting first", async () => {
-    const later = await email({ id: "msg-1", thread: "thread-a", at: minutesLater(5) });
-    await email({ id: "msg-2", thread: "thread-a", at: minutesLater(6) });
-    const earlier = await email({ id: "msg-3", thread: "thread-b", at: minutesLater(1), from: "dan@demo-store.test" });
+    const later = await ingest({ id: "msg-1", thread: "thread-a", at: minutesLater(5) });
+    await ingest({ id: "msg-2", thread: "thread-a", at: minutesLater(6) });
+    const earlier = await ingest({ id: "msg-3", thread: "thread-b", at: minutesLater(1), from: "dan@demo-store.test" });
 
     expect(await ticketsWithUnprocessedMessages({ db: db() })).toEqual([earlier.ticketId, later.ticketId]);
   });
 
   it("never counts the store's own outbound Messages", async () => {
-    const first = await email({ id: "msg-1", thread: "thread-a", at: start });
+    const first = await ingest({ id: "msg-1", thread: "thread-a", at: start });
     await markMessagesProcessed({ db: db(), messageIds: [first.messageId], runId: RUN_1, now: minutesLater(1) });
-    await email({ id: "msg-2", thread: "thread-a", at: minutesLater(2), outbound: true });
+    await ingest({ id: "msg-2", thread: "thread-a", at: minutesLater(2), outbound: true });
 
     expect(await ticketsWithUnprocessedMessages({ db: db() })).toEqual([]);
   });
@@ -95,8 +102,8 @@ describe("ticketsWithUnprocessedMessages", () => {
 
 describe("markMessagesProcessed", () => {
   it("takes a Ticket off the unprocessed list once all its customer Messages are marked", async () => {
-    const first = await email({ id: "msg-1", thread: "thread-a", at: start });
-    const second = await email({ id: "msg-2", thread: "thread-a", at: minutesLater(1) });
+    const first = await ingest({ id: "msg-1", thread: "thread-a", at: start });
+    const second = await ingest({ id: "msg-2", thread: "thread-a", at: minutesLater(1) });
 
     expect(
       await markMessagesProcessed({ db: db(), messageIds: [first.messageId], runId: RUN_1, now: minutesLater(2) }),
@@ -110,14 +117,14 @@ describe("markMessagesProcessed", () => {
   });
 
   it("records when and by which Run each Message was handled", async () => {
-    const { messageId } = await email({ id: "msg-1", thread: "thread-a", at: start });
+    const { messageId } = await ingest({ id: "msg-1", thread: "thread-a", at: start });
     await markMessagesProcessed({ db: db(), messageIds: [messageId], runId: RUN_1, now: minutesLater(2) });
 
     expect(await processedMarks()).toEqual([{ processedAt: minutesLater(2), processedByRunId: RUN_1 }]);
   });
 
   it("changes nothing the second time, keeping the first Run's mark", async () => {
-    const { messageId } = await email({ id: "msg-1", thread: "thread-a", at: start });
+    const { messageId } = await ingest({ id: "msg-1", thread: "thread-a", at: start });
     await markMessagesProcessed({ db: db(), messageIds: [messageId], runId: RUN_1, now: minutesLater(2) });
 
     expect(
@@ -127,8 +134,8 @@ describe("markMessagesProcessed", () => {
   });
 
   it("leaves outbound Messages unmarked and counts only the customer Messages it changed", async () => {
-    const inbound = await email({ id: "msg-1", thread: "thread-a", at: start });
-    const outbound = await email({ id: "msg-2", thread: "thread-a", at: minutesLater(1), outbound: true });
+    const inbound = await ingest({ id: "msg-1", thread: "thread-a", at: start });
+    const outbound = await ingest({ id: "msg-2", thread: "thread-a", at: minutesLater(1), outbound: true });
 
     expect(
       await markMessagesProcessed({
@@ -146,7 +153,7 @@ describe("markMessagesProcessed", () => {
   });
 
   it("marks nothing for an empty list", async () => {
-    await email({ id: "msg-1", thread: "thread-a", at: start });
+    await ingest({ id: "msg-1", thread: "thread-a", at: start });
     expect(await markMessagesProcessed({ db: db(), messageIds: [], runId: RUN_1, now: minutesLater(2) })).toBe(0);
     expect(await ticketsWithUnprocessedMessages({ db: db() })).toHaveLength(1);
   });
@@ -159,10 +166,10 @@ describe("loadTicketInput", () => {
   });
 
   it("gives Agent core the sender and every Message oldest first, in its own shape", async () => {
-    const { ticketId } = await email({ id: "msg-1", thread: "thread-a", at: start, text: "Where is my order?" });
-    await email({ id: "msg-3", thread: "thread-a", at: minutesLater(20), text: "Photo attached.", attachmentCount: 2 });
+    const { ticketId } = await ingest({ id: "msg-1", thread: "thread-a", at: start, text: "Where is my order?" });
+    await ingest({ id: "msg-3", thread: "thread-a", at: minutesLater(20), text: "Photo attached.", attachmentCount: 2 });
     // Stored after the follow-up but sent before it, so the order comes from the send time.
-    await email({ id: "msg-2", thread: "thread-a", at: minutesLater(10), outbound: true, text: "Checking now." });
+    await ingest({ id: "msg-2", thread: "thread-a", at: minutesLater(10), outbound: true, text: "Checking now." });
 
     const input: TicketInput | null = await loadTicketInput({ db: db(), ticketId });
     expect(input).toEqual({
@@ -178,37 +185,37 @@ describe("loadTicketInput", () => {
   });
 
   it("flags a Message whose new content was cut at the body cap", async () => {
-    const { ticketId } = await email({ id: "msg-1", thread: "thread-a", at: start, text: "x".repeat(9000) });
+    const { ticketId } = await ingest({ id: "msg-1", thread: "thread-a", at: start, text: "x".repeat(9000) });
     const input = await loadTicketInput({ db: db(), ticketId });
     expect(input?.messages.map((m) => [m.newContent.length, m.bodyTruncated])).toEqual([[8000, true]]);
   });
 
   it("keeps processed Messages and Messages of any age, leaving the window and the cap to Agent core", async () => {
-    const old = await email({ id: "msg-1", thread: "thread-a", at: new Date("2026-01-01T08:00:00Z") });
+    const old = await ingest({ id: "msg-1", thread: "thread-a", at: new Date("2026-01-01T08:00:00Z") });
     await markMessagesProcessed({ db: db(), messageIds: [old.messageId], runId: RUN_1, now: start });
-    await email({ id: "msg-2", thread: "thread-a", at: start });
+    await ingest({ id: "msg-2", thread: "thread-a", at: start });
 
     const input = await loadTicketInput({ db: db(), ticketId: old.ticketId });
     expect(input?.messages).toHaveLength(2);
   });
 
   it("lists the same sender's other Tickets that aren't closed, with when each opened", async () => {
-    const { ticketId } = await email({ id: "msg-1", thread: "thread-a", at: minutesLater(30) });
-    await email({ id: "msg-2", thread: "thread-b", at: minutesLater(10) });
-    const closed = await email({ id: "msg-3", thread: "thread-c", at: minutesLater(5) });
+    const { ticketId } = await ingest({ id: "msg-1", thread: "thread-a", at: minutesLater(30) });
+    await ingest({ id: "msg-2", thread: "thread-b", at: minutesLater(10) });
+    const closed = await ingest({ id: "msg-3", thread: "thread-c", at: minutesLater(5) });
     await moveFromProcessing(closed.ticketId, "closed");
-    const answered = await email({ id: "msg-4", thread: "thread-d", at: minutesLater(1) });
+    const answered = await ingest({ id: "msg-4", thread: "thread-d", at: minutesLater(1) });
     await moveFromProcessing(answered.ticketId, "answered");
-    await email({ id: "msg-5", thread: "thread-e", at: minutesLater(2), from: "dan@demo-store.test" });
+    await ingest({ id: "msg-5", thread: "thread-e", at: minutesLater(2), from: "dan@demo-store.test" });
 
     const input = await loadTicketInput({ db: db(), ticketId });
     expect(input?.otherOpenTickets).toEqual([{ createdAt: minutesLater(1) }, { createdAt: minutesLater(10) }]);
   });
 
   it("treats a +tag address as a different sender", async () => {
-    const { ticketId } = await email({ id: "msg-1", thread: "thread-a", at: start, from: "alice+x@demo-store.test" });
-    await email({ id: "msg-2", thread: "thread-b", at: minutesLater(1), from: "alice@demo-store.test" });
-    await email({ id: "msg-3", thread: "thread-c", at: minutesLater(2), from: "alice+x@demo-store.test" });
+    const { ticketId } = await ingest({ id: "msg-1", thread: "thread-a", at: start, from: "alice+x@demo-store.test" });
+    await ingest({ id: "msg-2", thread: "thread-b", at: minutesLater(1), from: "alice@demo-store.test" });
+    await ingest({ id: "msg-3", thread: "thread-c", at: minutesLater(2), from: "alice+x@demo-store.test" });
 
     const input = await loadTicketInput({ db: db(), ticketId });
     expect(input?.senderEmail).toBe("alice+x@demo-store.test");
