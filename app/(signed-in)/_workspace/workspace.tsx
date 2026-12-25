@@ -4,8 +4,10 @@ import type { ReactNode } from "react";
 import { loadEnv } from "../../../src/config/env";
 import { appDb } from "../../../src/db/app-db";
 import { devToolsRefusal } from "../../../src/inbox/dev-tools";
+import { inboxStatus } from "../../../src/inbox/inbox-status";
 import { listTickets, QUEUES, queueCounts, type Queue } from "../../../src/inbox/queries";
 import { signOutAction } from "../actions";
+import { InboxStatusLink } from "./inbox-status-link";
 import { QUEUE_LABEL, queueHref } from "./queues";
 import { TicketList } from "./ticket-list";
 
@@ -35,11 +37,13 @@ export async function Workspace({
   children: ReactNode;
 }) {
   const db = appDb();
-  const [counts, tickets] = await Promise.all([
+  const env = loadEnv();
+  const [counts, tickets, status] = await Promise.all([
     queueCounts({ db }),
     queue === null ? Promise.resolve([]) : listTickets({ db, queue }),
+    inboxStatus({ db, settings: env }),
   ]);
-  const simulateAvailable = devToolsRefusal(loadEnv(), { needsLocalAdapter: true }) === null;
+  const simulateAvailable = devToolsRefusal(env, { needsLocalAdapter: true }) === null;
 
   return (
     <div className="flex h-screen overflow-hidden bg-white text-slate-900">
@@ -75,7 +79,7 @@ export async function Workspace({
           </Link>
         ) : null}
         <div className="mt-auto space-y-3 border-t border-white/10 p-4 text-xs">
-          <div data-slot="inbox-status" />
+          <InboxStatusLink status={status} />
           <div className="flex items-center justify-between gap-2">
             <span className="truncate text-white" title={operatorName}>
               {operatorName}

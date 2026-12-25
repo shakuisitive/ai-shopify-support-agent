@@ -84,6 +84,34 @@ export const devToolsSettings = {
   INBOX_BODY_MAX_CHARS: z.coerce.number().int().positive().default(8000),
 };
 
+/** Exactly 32 bytes in base64 is 43 characters and one `=` of padding. */
+const BASE64_32_BYTES = /^[A-Za-z0-9+/]{43}=$/;
+
+/** The Google OAuth client and the key the refresh token is stored under. Required only for the Gmail adapter. */
+export const gmailSettings = {
+  GMAIL_CLIENT_ID: nonEmpty.optional(),
+  GMAIL_CLIENT_SECRET: nonEmpty.optional(),
+  /** Where Google sends the Operator back after consent; must match the OAuth client's setting exactly. */
+  GMAIL_REDIRECT_URI: nonEmpty.refine((v) => URL.canParse(v), "must be a URL").optional(),
+  /** AES-256-GCM key for the stored refresh token: 32 random bytes, base64. */
+  INBOX_TOKEN_KEY: z
+    .string()
+    .regex(BASE64_32_BYTES, "must be 32 bytes, base64")
+    .transform((v) => Buffer.from(v, "base64"))
+    .optional(),
+};
+
+/** With the Gmail adapter, every Gmail setting must be set. Names each missing one. */
+function gmailSettingsForGmailAdapter(
+  settings: { INBOX_ADAPTER: string } & { [K in keyof typeof gmailSettings]?: unknown },
+  ctx: z.RefinementCtx,
+): void {
+  if (settings.INBOX_ADAPTER !== "gmail") return;
+  for (const name of Object.keys(gmailSettings) as (keyof typeof gmailSettings)[]) {
+    if (settings[name] === undefined) ctx.addIssue({ code: "custom", path: [name], message: "required for the Gmail adapter" });
+  }
+}
+
 const envSchema = z
   .object({
     DATABASE_URL: databaseUrlSetting,
@@ -92,10 +120,12 @@ const envSchema = z
     /** Only behind a reverse proxy that appends X-Forwarded-For; otherwise a client could pick its own IP. */
     TRUST_PROXY: trueOrFalse,
     ...devToolsSettings,
+    ...gmailSettings,
   })
   .superRefine((settings, ctx) => {
     idleWithinAbsolute(settings, ctx);
     noDevToolsInProduction(settings, ctx);
+    gmailSettingsForGmailAdapter(settings, ctx);
   });
 
 export type Env = z.infer<typeof envSchema>;

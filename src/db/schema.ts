@@ -211,3 +211,20 @@ export const localInboxMessages = pgTable(
   },
   (t) => [index("local_inbox_messages_gmail_thread_id_idx").on(t.gmailThreadId)],
 );
+
+/**
+ * One row per Connect Gmail click. Only the SHA-256 of the random `state` sent to Google is kept,
+ * bound to the sign-in session that clicked, so the callback can check it is single use, recent
+ * and returning to the same browser.
+ */
+export const gmailOauthStates = pgTable(
+  "gmail_oauth_states",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    stateHash: bytea("state_hash").notNull().unique(),
+    signInSessionId: uuid("sign_in_session_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+  },
+  (t) => [index("gmail_oauth_states_created_at_idx").on(t.createdAt)],
+);

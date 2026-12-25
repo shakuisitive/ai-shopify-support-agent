@@ -20,7 +20,7 @@ Numbers: [evals/REPORT.md](evals/REPORT.md). What the backtest caught and what i
 Prerequisites: Node 26 (see `.nvmrc`), Docker with Compose.
 
 ```sh
-cp .env.example .env   # fill in the Shopify values
+cp .env.example .env   # fill in the Shopify and Gmail values, or set INBOX_ADAPTER=local
 docker compose up --build
 ```
 

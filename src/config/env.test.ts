@@ -6,7 +6,18 @@ const valid = {
   SHOPIFY_STORE_DOMAIN: "example-store.myshopify.com",
   SHOPIFY_CLIENT_ID: "client-id-value",
   SHOPIFY_CLIENT_SECRET: "client-secret-value",
+  GMAIL_CLIENT_ID: "fake-gmail-client-id.apps.example.test",
+  GMAIL_CLIENT_SECRET: "fake-gmail-client-secret",
+  GMAIL_REDIRECT_URI: "http://localhost:3000/oauth/gmail/callback",
+  // 32 bytes of 0x01, base64.
+  INBOX_TOKEN_KEY: "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
 };
+
+const GMAIL_SETTINGS = ["GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_REDIRECT_URI", "INBOX_TOKEN_KEY"] as const;
+
+function without(names: readonly string[]): Record<string, string> {
+  return Object.fromEntries(Object.entries(valid).filter(([k]) => !names.includes(k)));
+}
 
 function errorFor(env: Record<string, string | undefined>): EnvError {
   try {
@@ -197,5 +208,47 @@ describe("loadEnv Inbox and dev tools settings", () => {
     expect(err.variables).toEqual(["DEV_TOOLS"]);
     expect(err.message).not.toContain("true");
     expect(loadEnv({ ...valid, DEV_TOOLS: "false", NODE_ENV: "production" }).DEV_TOOLS).toBe(false);
+  });
+});
+
+describe("loadEnv Gmail connection settings", () => {
+  it("keeps the client values, the redirect URI and the 32-byte token key for the Gmail adapter", () => {
+    const env = loadEnv(valid);
+    expect(env.GMAIL_CLIENT_ID).toBe(valid.GMAIL_CLIENT_ID);
+    expect(env.GMAIL_CLIENT_SECRET).toBe(valid.GMAIL_CLIENT_SECRET);
+    expect(env.GMAIL_REDIRECT_URI).toBe(valid.GMAIL_REDIRECT_URI);
+    expect(env.INBOX_TOKEN_KEY).toEqual(Buffer.alloc(32, 1));
+  });
+
+  it("requires each of them with the Gmail adapter, named and never valued", () => {
+    for (const name of GMAIL_SETTINGS) {
+      expect(errorFor(without([name])).variables).toEqual([name]);
+    }
+    const err = errorFor({ ...without(GMAIL_SETTINGS), INBOX_ADAPTER: "gmail" });
+    expect([...err.variables].sort()).toEqual([...GMAIL_SETTINGS].sort());
+  });
+
+  it("needs none of them with the local adapter", () => {
+    const env = loadEnv({ ...without(GMAIL_SETTINGS), INBOX_ADAPTER: "local" });
+    expect(env.INBOX_ADAPTER).toBe("local");
+    expect(env.GMAIL_CLIENT_ID).toBeUndefined();
+    expect(env.INBOX_TOKEN_KEY).toBeUndefined();
+  });
+
+  it.each([
+    ["GMAIL_REDIRECT_URI", "secret-looking-not-a-url"],
+    ["INBOX_TOKEN_KEY", Buffer.alloc(31, 7).toString("base64")],
+    ["INBOX_TOKEN_KEY", Buffer.alloc(33, 7).toString("base64")],
+    ["INBOX_TOKEN_KEY", "secret-looking-key-that-is-not-base64!!!!!!="],
+  ])("names %s, never its value, when it is %j", (name, value) => {
+    const err = errorFor({ ...valid, [name]: value });
+    expect(err.variables).toEqual([name]);
+    expect(err.message).not.toContain(value);
+  });
+
+  it("never puts the client secret or the key in an error about another setting", () => {
+    const err = errorFor({ ...valid, GMAIL_REDIRECT_URI: "nope" });
+    expect(err.message).not.toContain(valid.GMAIL_CLIENT_SECRET);
+    expect(err.message).not.toContain(valid.INBOX_TOKEN_KEY);
   });
 });
