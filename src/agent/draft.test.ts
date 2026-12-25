@@ -306,7 +306,7 @@ describe("draft prompts", () => {
     ["hand off", input({ route: "escalate", plan: { kind: "hand_off", tools: [...ALL_TOOLS] }, reasonCodes: ["chargeback_threat"] })],
     ["a planned cancel", input({ route: "approval", plan: { kind: "confirm_cancel", tools: [...ALL_TOOLS] }, actions: [CANCEL] })],
     ["an already cancelled order", input({ route: "auto", plan: { kind: "confirm_cancelled", tools: [...ALL_TOOLS] } })],
-    ["a cancel declined after fulfillment", input({ route: "approval", plan: { kind: "decline_cancel", tools: [...ALL_TOOLS] }, reasonCodes: ["policy_decline"] })],
+    ["a cancel declined after fulfillment", input({ route: "approval", plan: { kind: "decline_cancel", partly: false, tools: [...ALL_TOOLS] }, reasonCodes: ["policy_decline"] })],
     ["a long Ticket", longTicket],
   ];
 
@@ -345,13 +345,34 @@ describe("draft prompts", () => {
 
   it("tells the model what to say about a cancel declined after fulfillment and about one already cancelled", async () => {
     const declined = mockModel(textStep(validDraft));
-    await draft(input({ route: "approval", plan: { kind: "decline_cancel", tools: [...ALL_TOOLS] }, reasonCodes: ["policy_decline"] }), deps(declined));
+    await draft(input({ route: "approval", plan: { kind: "decline_cancel", partly: false, tools: [...ALL_TOOLS] }, reasonCodes: ["policy_decline"] }), deps(declined));
     expect(sentText(declined)).toMatch(/can no longer be cancelled/);
     expect(sentText(declined)).toMatch(/cancellation/i);
 
     const already = mockModel(textStep(validDraft));
     await draft(input({ route: "auto", plan: { kind: "confirm_cancelled", tools: [...ALL_TOOLS] } }), deps(already));
     expect(sentText(already)).toMatch(/already (been )?cancelled/);
+  });
+
+  it("keeps the wording for a cancel declined on a fully fulfilled order", async () => {
+    const model = mockModel(textStep(validDraft));
+    await draft(input({ route: "approval", plan: { kind: "decline_cancel", partly: false, tools: [...ALL_TOOLS] }, reasonCodes: ["policy_decline"] }), deps(model));
+
+    expect(sentText(model)).toContain(
+      "Task: Tell the customer kindly that their order has already been fulfilled, so it can no longer be cancelled under the Store policy. Read the cancellation section and cite it. Offer nothing else.",
+    );
+  });
+
+  it("tells the model that only part of a partly fulfilled order has shipped, and that the rest cannot be cancelled either", async () => {
+    const model = mockModel(textStep(validDraft));
+    await draft(input({ route: "approval", plan: { kind: "decline_cancel", partly: true, tools: [...ALL_TOOLS] }, reasonCodes: ["policy_decline"] }), deps(model));
+
+    const sent = sentText(model);
+    expect(sent).toMatch(/part of their order has already been fulfilled/);
+    expect(sent).toMatch(/not even the items that have not shipped yet/);
+    expect(sent).not.toMatch(/kindly that their order has already been fulfilled/);
+    expect(sent).toMatch(/cancellation section/);
+    expect(sent).toMatch(/Offer nothing else/);
   });
 
   const tools = [...ALL_TOOLS];

@@ -605,6 +605,19 @@ describe("route: cancel_order", () => {
     });
   });
 
+  it("marks a cancel declined on a partly fulfilled order as partly, and one on a fully fulfilled order as not", () => {
+    const partly = snapshot({
+      fulfillmentStatus: "PARTIALLY_FULFILLED",
+      lineItems: [
+        { id: "gid://shopify/LineItem/1", title: "Canvas Tote", quantity: 1, fulfilledQuantity: 1, refundedQuantity: 0, unfulfilledQuantity: 0 },
+        { id: "gid://shopify/LineItem/2", title: "Enamel Pin Set", quantity: 1, fulfilledQuantity: 0, refundedQuantity: 0, unfulfilledQuantity: 1 },
+      ],
+    });
+
+    expect(cancelRoute(partly).draft).toEqual({ kind: "decline_cancel", partly: true, tools: expect.any(Array) });
+    expect(cancelRoute(snapshot()).draft).toEqual({ kind: "decline_cancel", partly: false, tools: expect.any(Array) });
+  });
+
   it("confirms an already cancelled order as Auto, with no Action", () => {
     expect(cancelRoute(snapshot({ cancelledAt: daysAgo(2), cancelReason: "CUSTOMER" }))).toMatchObject({
       route: "auto",

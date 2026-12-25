@@ -61,8 +61,11 @@ export type DraftPlan =
   | { kind: "confirm_cancel"; tools: DraftToolName[] }
   /** The order was already cancelled: confirm it. */
   | { kind: "confirm_cancelled"; tools: DraftToolName[] }
-  /** The order has a fulfilled item, so it can no longer be cancelled: explain from the Store policy. */
-  | { kind: "decline_cancel"; tools: DraftToolName[] }
+  /**
+   * The order has a fulfilled item, so it can no longer be cancelled: explain from the Store policy.
+   * `partly` when some units are still to ship, which can no more be cancelled than the rest.
+   */
+  | { kind: "decline_cancel"; partly: boolean; tools: DraftToolName[] }
   /** A refund Action is planned: tell the customer the refund will be made once approved. */
   | { kind: "confirm_refund"; tools: DraftToolName[] }
   /** The Store policy rules the refund out (outside the window, already refunded, not yet delivered): explain it. */
@@ -449,7 +452,7 @@ export function route(input: RouteInput): RouteResult {
         } else if (cancel.kind === "decline") {
           level = "approval";
           codes.push("policy_decline");
-          draft = { kind: "decline_cancel", tools: ALL_TOOLS };
+          draft = { kind: "decline_cancel", partly: isPartlyFulfilled(verify.snapshot), tools: ALL_TOOLS };
         } else {
           draft = { kind: "confirm_cancelled", tools: ALL_TOOLS };
         }

@@ -113,6 +113,9 @@ function planWords(plan: DraftPlan, actions: readonly PlannedAction[]): string {
     case "confirm_cancelled":
       return "Tell the customer their order has already been cancelled. Promise nothing else, and say nothing about a refund, an amount or a date.";
     case "decline_cancel":
+      if (plan.partly) {
+        return "Tell the customer kindly that part of their order has already been fulfilled, so the order can no longer be cancelled under the Store policy, not even the items that have not shipped yet. Read the cancellation section and cite it. Offer nothing else.";
+      }
       return "Tell the customer kindly that their order has already been fulfilled, so it can no longer be cancelled under the Store policy. Read the cancellation section and cite it. Offer nothing else.";
     case "confirm_refund":
       if (actions.some((a) => a.kind === "refund_order" && a.preview !== undefined)) {
