@@ -14,8 +14,11 @@ function isTimeZone(value: string): boolean {
 
 const nonEmpty = z.string().min(1);
 
+/** The one `DATABASE_URL` rule, shared by every loader that reads it. */
+export const databaseUrlSetting = nonEmpty.refine((v) => URL.canParse(v), "must be a URL");
+
 const envSchema = z.object({
-  DATABASE_URL: nonEmpty.refine((v) => URL.canParse(v), "must be a URL"),
+  DATABASE_URL: databaseUrlSetting,
   SHOPIFY_STORE_DOMAIN: nonEmpty.regex(
     /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i,
     "must be a *.myshopify.com host",

@@ -8,6 +8,8 @@ import type { Db } from "../db";
 import * as schema from "../schema";
 
 const migrationsFolder = fileURLToPath(new URL("../../../drizzle", import.meta.url));
+// Starting Postgres in-process takes a few seconds, and much longer when every test file starts at once.
+const STARTUP_TIMEOUT_MS = 60_000;
 
 /**
  * Gives the calling test file its own in-process Postgres with the committed migrations applied,
@@ -22,7 +24,7 @@ export function useTestDb(): () => Db {
     const handle = drizzle({ client, schema });
     await migrate(handle, { migrationsFolder });
     db = handle;
-  });
+  }, STARTUP_TIMEOUT_MS);
 
   beforeEach(async () => {
     const rows = await client!.query<{ tablename: string }>(

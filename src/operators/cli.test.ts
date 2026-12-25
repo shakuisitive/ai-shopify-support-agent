@@ -129,6 +129,28 @@ describe("operator create", () => {
   });
 });
 
+describe("operator failures", () => {
+  it("does not blame the database for a failure that happened elsewhere", async () => {
+    let err = "";
+    const code = await runOperatorCli({
+      args: ["create", "sam@store.example", "Sam Rivera", "--password-stdin"],
+      db: db(),
+      now,
+      // argon2 refuses a memory cost this low, so hashing fails before the database is touched.
+      hashing: { memoryCost: 1, timeCost: 1, parallelism: 1 },
+      readPassword: async () => password,
+      readStdin: async () => `${password}\n`,
+      out: { write: () => undefined },
+      err: { write: (chunk: string) => (err += chunk) },
+    });
+
+    expect(code).not.toBe(0);
+    expect(err.trimEnd().split("\n")).toHaveLength(1);
+    expect(err).not.toMatch(/database/i);
+    expect(err).not.toContain(password);
+  });
+});
+
 describe("operator usage", () => {
   it.each([[[]], [["delete", "sam@store.example"]], [["create", "sam@store.example"]]])(
     "fails with usage for %j",

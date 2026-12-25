@@ -1,5 +1,6 @@
+import { DrizzleQueryError } from "drizzle-orm";
 import type { Db } from "../db/db";
-import { createOperator, normaliseEmail } from "./operators";
+import { createOperator, normaliseEmail, type CreateOperatorError } from "./operators";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, type PasswordHashing } from "./password";
 
 type Output = { write(chunk: string): unknown };
@@ -32,8 +33,7 @@ export async function runOperatorCli(deps: OperatorCliDeps): Promise<number> {
     if (command === "create") return await create(deps, rest);
     throw new CliFailure(USAGE);
   } catch (error) {
-    const reason = error instanceof CliFailure ? error.message : "failed: the database could not be reached or refused the change";
-    deps.err.write(`${reason}\n`);
+    deps.err.write(`${failureReason(error)}\n`);
     return 1;
   }
 }
@@ -49,33 +49,47 @@ async function create(deps: OperatorCliDeps, rest: readonly string[]): Promise<n
   }
   const [email, name] = positional as [string, string];
 
-  const password = fromStdin ? firstLine(await read(deps.readStdin)) : await promptTwice(deps.readPassword);
+  const password = fromStdin ? firstLine(await readOrFail(deps.readStdin)) : await promptTwice(deps.readPassword);
 
   const result = await createOperator({ db: deps.db, now: deps.now, email, name, password, hashing: deps.hashing });
-  if (!result.ok) {
-    if (result.error === "duplicate_email") {
-      throw new CliFailure(`an Operator with the email ${normaliseEmail(email)} already exists`);
-    }
-    throw new CliFailure(`the password must be ${PASSWORD_MIN_LENGTH} to ${PASSWORD_MAX_LENGTH} characters long`);
-  }
+  if (!result.ok) throw new CliFailure(createErrorMessage(result.error, email));
   deps.out.write(`Created Operator ${result.operator.email}\n`);
   return 0;
 }
 
+function createErrorMessage(error: CreateOperatorError, email: string): string {
+  switch (error) {
+    case "duplicate_email":
+      return `an Operator with the email ${normaliseEmail(email)} already exists`;
+    case "password_length":
+      return `the password must be ${PASSWORD_MIN_LENGTH} to ${PASSWORD_MAX_LENGTH} characters long`;
+  }
+}
+
+/**
+ * One line, never a password. Database and library messages are not printed: a failed query's
+ * message carries its parameters, which include the password hash.
+ */
+function failureReason(error: unknown): string {
+  if (error instanceof CliFailure) return error.message;
+  if (error instanceof DrizzleQueryError) return "failed: the database could not be reached or refused the change";
+  return `failed unexpectedly (${error instanceof Error ? error.name : "unknown error"}); nothing was saved`;
+}
+
 async function promptTwice(readPassword: OperatorCliDeps["readPassword"]): Promise<string> {
-  const first = await read(() => readPassword("Password: "));
-  const second = await read(() => readPassword("Repeat password: "));
+  const first = await readOrFail(() => readPassword("Password: "));
+  const second = await readOrFail(() => readPassword("Repeat password: "));
   if (first !== second) throw new CliFailure("the two passwords don't match; nothing was saved");
   return first;
 }
 
-/** The first line, without its line ending. Spaces are part of the password. */
+/** The first line, without its line ending (LF or CRLF, for files saved on Windows). Spaces are part of the password. */
 function firstLine(text: string): string {
   const end = text.search(/\r?\n/);
   return end === -1 ? text : text.slice(0, end);
 }
 
-async function read(reader: () => Promise<string>): Promise<string> {
+async function readOrFail(reader: () => Promise<string>): Promise<string> {
   try {
     return await reader();
   } catch (error) {

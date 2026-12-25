@@ -21,9 +21,9 @@ function readHiddenLine(prompt: string): Promise<string> {
       settle();
     };
     const onData = (chunk: string) => {
-      // Arrow keys and other escape sequences are not part of a password.
-      if (chunk.startsWith("\u001b")) return;
-      for (const ch of chunk) {
+      // Arrow keys, bracketed-paste markers and other escape sequences are not part of a password.
+      // eslint-disable-next-line no-control-regex -- matching the terminal escape character is the point
+      for (const ch of chunk.replace(/\u001b\[[0-9;]*[A-Za-z~]/g, "")) {
         if (ch === "\r" || ch === "\n") return finish(() => resolve(value));
         if (ch === "\u0003" || ch === "\u0004") return finish(() => reject(new Error("cancelled")));
         if (ch === "\u007f" || ch === "\b") value = [...value].slice(0, -1).join("");

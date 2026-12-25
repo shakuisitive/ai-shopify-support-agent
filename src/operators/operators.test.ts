@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { operators } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
 import { createOperator } from "./operators";
+import { verifyPassword } from "./password";
 import { TEST_PASSWORD_HASHING } from "./testing";
 
 const db = useTestDb();
@@ -29,8 +30,8 @@ describe("createOperator", () => {
     });
     const rows = await db().select().from(operators);
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.passwordHash).toMatch(/^\$argon2id\$/);
     expect(rows[0]!.passwordHash).not.toContain(password);
+    expect(await verifyPassword(rows[0]!.passwordHash, password)).toBe(true);
   });
 
   it("stores the email trimmed and lowercased", async () => {
