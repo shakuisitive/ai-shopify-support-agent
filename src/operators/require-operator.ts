@@ -17,7 +17,7 @@ export const currentOperator = cache(async (): Promise<SignedInLookup | null> =>
   return findSignedInOperator({ db: appDb(), token, now: new Date(), lifetimes: appSignInSessionLifetimes() });
 });
 
-/** The one check of who is signed in. Sends a page to sign-in when no one is. */
+/** The one guard every page calls. Sends the page to sign-in when no one is signed in. */
 export async function requireOperator(): Promise<SignedInLookup> {
   const found = await currentOperator();
   if (!found) redirect(SIGN_IN_PATH);
