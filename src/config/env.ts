@@ -41,21 +41,25 @@ export function idleWithinAbsolute(
   }
 }
 
+/** The Shopify store settings, shared by the app and seed loaders so each is checked one way. */
+export const shopifySettings = {
+  SHOPIFY_STORE_DOMAIN: nonEmpty.regex(
+    /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i,
+    "must be a *.myshopify.com host",
+  ),
+  SHOPIFY_CLIENT_ID: nonEmpty,
+  SHOPIFY_CLIENT_SECRET: nonEmpty,
+  SHOPIFY_API_VERSION: z
+    .string()
+    .regex(/^\d{4}-\d{2}$/)
+    .default("2026-10"),
+  STORE_TIMEZONE: nonEmpty.refine(isTimeZone, "must be an IANA time zone").default(DEFAULT_STORE_TIMEZONE),
+};
+
 const envSchema = z
   .object({
     DATABASE_URL: databaseUrlSetting,
-    SHOPIFY_STORE_DOMAIN: nonEmpty.regex(
-      /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i,
-      "must be a *.myshopify.com host",
-    ),
-    SHOPIFY_CLIENT_ID: nonEmpty,
-    SHOPIFY_CLIENT_SECRET: nonEmpty,
-    SHOPIFY_API_VERSION: z
-      .string()
-      .regex(/^\d{4}-\d{2}$/)
-      .default("2026-10"),
-    STORE_TIMEZONE: nonEmpty.refine(isTimeZone, "must be an IANA time zone").default(DEFAULT_STORE_TIMEZONE),
-    SEED_ALLOWED_STORE: nonEmpty.optional(),
+    ...shopifySettings,
     ...signInSessionSettings,
     /** Only behind a reverse proxy that appends X-Forwarded-For; otherwise a client could pick its own IP. */
     TRUST_PROXY: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),

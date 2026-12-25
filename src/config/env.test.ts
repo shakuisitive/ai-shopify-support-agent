@@ -22,7 +22,6 @@ describe("loadEnv", () => {
     const env = loadEnv(valid);
     expect(env.SHOPIFY_API_VERSION).toBe("2026-10");
     expect(env.STORE_TIMEZONE).toBe("America/New_York");
-    expect(env.SEED_ALLOWED_STORE).toBeUndefined();
   });
 
   it("keeps explicit values", () => {
@@ -30,11 +29,19 @@ describe("loadEnv", () => {
       ...valid,
       SHOPIFY_API_VERSION: "2027-01",
       STORE_TIMEZONE: "Europe/Paris",
-      SEED_ALLOWED_STORE: "example-store.myshopify.com",
     });
     expect(env.SHOPIFY_API_VERSION).toBe("2027-01");
     expect(env.STORE_TIMEZONE).toBe("Europe/Paris");
-    expect(env.SEED_ALLOWED_STORE).toBe("example-store.myshopify.com");
+  });
+
+  it("ignores seed-only settings", () => {
+    const env = loadEnv({
+      ...valid,
+      SEED_ALLOWED_STORE: "example-store.myshopify.com",
+      SEED_CUSTOMER_EMAIL_BASE: "demo.shopper",
+    });
+    expect(env).not.toHaveProperty("SEED_ALLOWED_STORE");
+    expect(env).not.toHaveProperty("SEED_CUSTOMER_EMAIL_BASE");
   });
 
   it("names a missing variable", () => {

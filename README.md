@@ -24,8 +24,27 @@ cp .env.example .env   # fill in the Shopify values
 docker compose up --build
 ```
 
-Web is on http://localhost:3000 (`/api/health`), worker health on port 3001 inside the compose network.
+The web container applies the committed migrations before it starts. Web is on http://localhost:3000 (`/api/health`), worker health on port 3001 inside the compose network.
 
-Checks: `npm run typecheck`, `npm run lint`, `npm test`, `npm run eval:replay`. Migrations: `npm run db:migrate`.
+Create your first Operator. There is no default account; the CLI asks for the password twice, without echo:
+
+```sh
+docker compose exec web npm run operator -- create <email> <name>
+```
+
+For a dev Operator, set `DEV_OPERATOR_PASSWORD` in your gitignored `.env` and pipe it in:
+
+```sh
+. ./.env && printf '%s\n' "$DEV_OPERATOR_PASSWORD" | docker compose exec -T web npm run operator -- create <email> <name> --password-stdin
+```
+
+`npm run operator -- list`, `reset-password`, `deactivate` and `reactivate` work the same way. Outside Docker, drop the `docker compose exec web` part.
+
+Checks: `npm run typecheck`, `npm run lint`, `npm test`, `npm run eval:replay`. Migrations outside Docker: `npm run db:migrate`.
 
 Live evals need `OPENAI_API_KEY` in `.env`: `npm run eval:full` runs every case and rewrites the report, `npm run eval -- --case <id>` runs one.
+
+## Deploying
+
+- Behind a reverse proxy that appends `X-Forwarded-For`, set `TRUST_PROXY=true` so sign-in limits count against the real client IP. Leave it unset anywhere else.
+- Passwords are reset from the CLI (`docker compose exec web npm run operator -- reset-password <email>`). There is no reset email.
