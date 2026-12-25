@@ -1,4 +1,6 @@
-import { boolean, customType, index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { randomUUIDv7 } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { bigserial, boolean, check, customType, index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer | Uint8Array }>({
   dataType: () => "bytea",
@@ -58,4 +60,148 @@ export const operatorSignInFailures = pgTable(
     index("operator_sign_in_failures_email_ip_at_idx").on(t.email, t.ip, t.at),
     index("operator_sign_in_failures_ip_at_idx").on(t.ip, t.at),
   ],
+);
+
+/** The six Ticket statuses. Every change goes through the Inbox and tickets module. */
+export const TICKET_STATUSES = [
+  "processing",
+  "awaiting_approval",
+  "needs_operator",
+  "executing",
+  "answered",
+  "closed",
+] as const;
+export type TicketStatus = (typeof TICKET_STATUSES)[number];
+
+export const MESSAGE_DIRECTIONS = ["inbound", "outbound"] as const;
+export type MessageDirection = (typeof MESSAGE_DIRECTIONS)[number];
+
+const quotedList = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));
+
+/**
+ * The one store Inbox, as a single row. Records where mail comes from, whether it is connected,
+ * and the history point the next sync reads changes after.
+ */
+export const inbox = pgTable(
+  "inbox",
+  {
+    id: boolean("id").primaryKey().default(true),
+    /** Parsed and lowercased. */
+    address: text("address").notNull(),
+    adapter: text("adapter").$type<"gmail" | "local">().notNull(),
+    state: text("state").$type<"connected" | "disconnected">().notNull(),
+    /** Null for the local adapter, which needs no token. */
+    refreshTokenEncrypted: bytea("refresh_token_encrypted"),
+    historyPoint: text("history_point").notNull(),
+    connectedAt: timestamp("connected_at", { withTimezone: true }).notNull(),
+    connectedByOperatorId: uuid("connected_by_operator_id").references(() => operators.id),
+    disconnectedAt: timestamp("disconnected_at", { withTimezone: true }),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+    lastIngestedInternalDate: timestamp("last_ingested_internal_date", { withTimezone: true }),
+  },
+  (t) => [
+    check("inbox_single_row", sql`${t.id}`),
+    check("inbox_adapter", sql`${t.adapter} in ('gmail', 'local')`),
+    check("inbox_state", sql`${t.state} in ('connected', 'disconnected')`),
+  ],
+);
+
+/** One customer conversation: one Gmail thread. */
+export const tickets = pgTable(
+  "tickets",
+  {
+    id: uuid("id").primaryKey().$defaultFn(() => randomUUIDv7()),
+    gmailThreadId: text("gmail_thread_id").notNull().unique(),
+    /** From the first Message. */
+    subject: text("subject").notNull(),
+    /** Parsed from `From:`, trimmed and lowercased, `+tags` kept. */
+    customerEmail: text("customer_email").notNull(),
+    customerName: text("customer_name"),
+    /** The first Message's `internalDate`. */
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+    status: text("status").$type<TicketStatus>().notNull(),
+    /** Required for `needs_operator`, null otherwise. */
+    statusReasonCode: text("status_reason_code"),
+    statusChangedAt: timestamp("status_changed_at", { withTimezone: true }).notNull(),
+    /** `operator`, `ingestion`, or the system actor that made the last change. */
+    statusChangedBy: text("status_changed_by").notNull(),
+    /** Null for system changes. */
+    statusChangedByOperatorId: uuid("status_changed_by_operator_id").references(() => operators.id),
+    lastMessageAt: timestamp("last_message_at", { withTimezone: true }).notNull(),
+    /** The oldest inbound Message not followed by an outbound one; null when no customer is waiting. */
+    waitingSince: timestamp("waiting_since", { withTimezone: true }),
+  },
+  (t) => [
+    check("tickets_status", sql`${t.status} in (${quotedList(TICKET_STATUSES)})`),
+    check(
+      "tickets_reason_code_only_for_needs_operator",
+      sql`(${t.status} = 'needs_operator') = (${t.statusReasonCode} is not null)`,
+    ),
+  ],
+);
+
+/** One email in a Ticket: one Gmail message id. */
+export const messages = pgTable(
+  "messages",
+  {
+    id: uuid("id").primaryKey().$defaultFn(() => randomUUIDv7()),
+    ticketId: uuid("ticket_id")
+      .notNull()
+      .references(() => tickets.id),
+    gmailMessageId: text("gmail_message_id").notNull().unique(),
+    direction: text("direction").$type<MessageDirection>().notNull(),
+    fromAddress: text("from_address").notNull(),
+    fromName: text("from_name"),
+    /** Gmail's `internalDate`, the time of record, never the poller's clock. */
+    internalDate: timestamp("internal_date", { withTimezone: true }).notNull(),
+    rfcMessageId: text("rfc_message_id"),
+    references: text("references"),
+    subject: text("subject").notNull(),
+    fullText: text("full_text").notNull(),
+    /** The text with quoted history removed, capped. */
+    newContent: text("new_content").notNull(),
+    bodyTruncated: boolean("body_truncated").notNull().default(false),
+    attachmentCount: integer("attachment_count").notNull().default(0),
+    /** Set for our own sends. */
+    actionId: uuid("action_id"),
+    /** Inbound only. Null means no Run has handled the Message yet. */
+    processedAt: timestamp("processed_at", { withTimezone: true }),
+    processedByRunId: uuid("processed_by_run_id"),
+  },
+  (t) => [
+    check("messages_direction", sql`${t.direction} in (${quotedList(MESSAGE_DIRECTIONS)})`),
+    index("messages_ticket_id_internal_date_idx").on(t.ticketId, t.internalDate),
+    index("messages_unprocessed_inbound_idx")
+      .on(t.ticketId)
+      .where(sql`${t.direction} = 'inbound' and ${t.processedAt} is null`),
+  ],
+);
+
+/**
+ * The local Inbox adapter's mailbox, for development and tests only: fake inbound mail queued by
+ * the Simulate form or fixtures, and replies recorded instead of sent. `seq` is its history point.
+ */
+export const localInboxMessages = pgTable(
+  "local_inbox_messages",
+  {
+    seq: bigserial("seq", { mode: "number" }).primaryKey(),
+    gmailMessageId: text("gmail_message_id").notNull().unique(),
+    gmailThreadId: text("gmail_thread_id").notNull(),
+    labels: text("labels").array().notNull(),
+    fromAddress: text("from_address").notNull(),
+    fromName: text("from_name"),
+    toAddress: text("to_address").notNull(),
+    subject: text("subject").notNull(),
+    textBody: text("text_body"),
+    htmlBody: text("html_body"),
+    internalDate: timestamp("internal_date", { withTimezone: true }).notNull(),
+    rfcMessageId: text("rfc_message_id"),
+    inReplyTo: text("in_reply_to"),
+    references: text("references"),
+    autoSubmitted: text("auto_submitted"),
+    precedence: text("precedence"),
+    attachmentCount: integer("attachment_count").notNull().default(0),
+    actionId: text("action_id"),
+  },
+  (t) => [index("local_inbox_messages_gmail_thread_id_idx").on(t.gmailThreadId)],
 );

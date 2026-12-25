@@ -56,15 +56,36 @@ export const shopifySettings = {
   STORE_TIMEZONE: nonEmpty.refine(isTimeZone, "must be an IANA time zone").default(DEFAULT_STORE_TIMEZONE),
 };
 
+/** The fake address the local Inbox adapter receives mail at, when `LOCAL_INBOX_ADDRESS` is unset. */
+export const DEFAULT_LOCAL_INBOX_ADDRESS = "support@demo-store.test";
+
+const trueOrFalse = z.enum(["true", "false"]).default("false").transform((v) => v === "true");
+
+/** Dev tools fake and wipe Ticket data, so production refuses them at load. */
+function noDevToolsInProduction(settings: { DEV_TOOLS: boolean; NODE_ENV?: string }, ctx: z.RefinementCtx): void {
+  if (settings.DEV_TOOLS && settings.NODE_ENV === "production") {
+    ctx.addIssue({ code: "custom", path: ["DEV_TOOLS"], message: "must not be true in production" });
+  }
+}
+
 const envSchema = z
   .object({
     DATABASE_URL: databaseUrlSetting,
     ...shopifySettings,
     ...signInSessionSettings,
     /** Only behind a reverse proxy that appends X-Forwarded-For; otherwise a client could pick its own IP. */
-    TRUST_PROXY: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
+    TRUST_PROXY: trueOrFalse,
+    NODE_ENV: z.string().optional(),
+    /** Where mail comes from: the real Gmail Inbox, or a table of fake mail for development and tests. */
+    INBOX_ADAPTER: z.enum(["gmail", "local"]).default("gmail"),
+    /** The Simulate form, fixtures and Ticket data reset. Never in production. */
+    DEV_TOOLS: trueOrFalse,
+    LOCAL_INBOX_ADDRESS: z.string().trim().toLowerCase().pipe(z.email()).default(DEFAULT_LOCAL_INBOX_ADDRESS),
   })
-  .superRefine(idleWithinAbsolute);
+  .superRefine((settings, ctx) => {
+    idleWithinAbsolute(settings, ctx);
+    noDevToolsInProduction(settings, ctx);
+  });
 
 export type Env = z.infer<typeof envSchema>;
 

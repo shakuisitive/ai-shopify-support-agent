@@ -149,3 +149,47 @@ describe("loadEnv TRUST_PROXY", () => {
     expect(err.message).not.toContain("secret-looking-yes");
   });
 });
+
+describe("loadEnv Inbox and dev tools settings", () => {
+  it("defaults to the Gmail adapter, dev tools off and the fake local Inbox address", () => {
+    const env = loadEnv(valid);
+    expect(env.INBOX_ADAPTER).toBe("gmail");
+    expect(env.DEV_TOOLS).toBe(false);
+    expect(env.LOCAL_INBOX_ADDRESS).toBe("support@demo-store.test");
+  });
+
+  it("keeps explicit values, with the local address trimmed and lowercased", () => {
+    const env = loadEnv({
+      ...valid,
+      INBOX_ADAPTER: "local",
+      DEV_TOOLS: "true",
+      LOCAL_INBOX_ADDRESS: " Help@Demo-Store.test ",
+    });
+    expect(env.INBOX_ADAPTER).toBe("local");
+    expect(env.DEV_TOOLS).toBe(true);
+    expect(env.LOCAL_INBOX_ADDRESS).toBe("help@demo-store.test");
+  });
+
+  it.each([
+    ["INBOX_ADAPTER", "secret-looking-adapter"],
+    ["DEV_TOOLS", "secret-looking-yes"],
+    ["LOCAL_INBOX_ADDRESS", "secret-looking-not-an-address"],
+  ])("names %s, never its value, when it is %j", (name, value) => {
+    const err = errorFor({ ...valid, [name]: value });
+    expect(err.variables).toEqual([name]);
+    expect(err.message).not.toContain(value);
+  });
+
+  it("allows dev tools outside production", () => {
+    expect(loadEnv({ ...valid, DEV_TOOLS: "true", NODE_ENV: "development" }).DEV_TOOLS).toBe(true);
+    expect(loadEnv({ ...valid, DEV_TOOLS: "true", NODE_ENV: "test" }).DEV_TOOLS).toBe(true);
+  });
+
+  it("refuses dev tools in production, naming DEV_TOOLS and never its value", () => {
+    const err = errorFor({ ...valid, DEV_TOOLS: "true", NODE_ENV: "production" });
+    expect(err).toBeInstanceOf(EnvError);
+    expect(err.variables).toEqual(["DEV_TOOLS"]);
+    expect(err.message).not.toContain("true");
+    expect(loadEnv({ ...valid, DEV_TOOLS: "false", NODE_ENV: "production" }).DEV_TOOLS).toBe(false);
+  });
+});

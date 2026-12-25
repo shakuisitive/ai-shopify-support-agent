@@ -1,10 +1,13 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { loadEnv } from "../../src/config/env";
+import { devToolsRefusal } from "../../src/inbox/dev-tools";
 import { requireOperator } from "../../src/operators/require-operator";
 import { signOutAction } from "./actions";
 
 export default async function SignedInLayout({ children }: { children: ReactNode }) {
   const { operator } = await requireOperator();
+  const simulateAvailable = devToolsRefusal(loadEnv(), { needsLocalAdapter: true }) === null;
 
   return (
     <div className="flex h-screen overflow-hidden bg-white text-slate-900">
@@ -13,7 +16,19 @@ export default async function SignedInLayout({ children }: { children: ReactNode
           <span className="flex size-7 items-center justify-center rounded-md bg-indigo-500 text-sm">S</span>
           Support inbox
         </Link>
-        <nav aria-label="Queues" className="mt-2 space-y-0.5 px-2 text-sm" />
+        <nav aria-label="Queues" className="mt-2 space-y-0.5 px-2 text-sm">
+          <Link href="/" className="block rounded-md px-2 py-1.5 hover:bg-white/10 hover:text-white">
+            All tickets
+          </Link>
+        </nav>
+        {simulateAvailable ? (
+          <Link
+            href="/dev/simulate"
+            className="mx-2 mt-4 block rounded-md px-2 py-1.5 text-xs text-slate-400 hover:bg-white/10 hover:text-white"
+          >
+            Simulate an email
+          </Link>
+        ) : null}
         <div className="mt-auto space-y-3 border-t border-white/10 p-4 text-xs">
           <div data-slot="inbox-status" />
           <div className="flex items-center justify-between gap-2">
