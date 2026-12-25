@@ -74,6 +74,9 @@ export async function signIn(input: {
   await db.delete(operatorSignInFailures).where(lte(operatorSignInFailures.at, windowStart));
   // Checked before any hashing: a limited attempt costs no hashing time and records nothing,
   // so it neither tells an attacker anything nor pushes the window further out.
+  // Known and accepted: the count and the later insert aren't locked together, so attempts that
+  // arrive at the same moment can each pass, letting a burst record a few failures past a limit
+  // before it applies. That still slows guessing, which is all the limits are for.
   const [recent] = await db
     .select({ forIp: count(), forEmailAndIp: count(sql`case when ${operatorSignInFailures.email} = ${email} then 1 end`) })
     .from(operatorSignInFailures)
