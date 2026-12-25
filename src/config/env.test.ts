@@ -123,3 +123,22 @@ describe("loadEnv sign-in session lifetimes", () => {
     ]);
   });
 });
+
+describe("loadEnv TRUST_PROXY", () => {
+  it("defaults to not trusting X-Forwarded-For", () => {
+    expect(loadEnv(valid).TRUST_PROXY).toBe(false);
+  });
+
+  it.each([
+    ["true", true],
+    ["false", false],
+  ])("reads %j as %s", (value, expected) => {
+    expect(loadEnv({ ...valid, TRUST_PROXY: value }).TRUST_PROXY).toBe(expected);
+  });
+
+  it("names TRUST_PROXY, never its value, when it isn't true or false", () => {
+    const err = errorFor({ ...valid, TRUST_PROXY: "secret-looking-yes" });
+    expect(err.variables).toEqual(["TRUST_PROXY"]);
+    expect(err.message).not.toContain("secret-looking-yes");
+  });
+});

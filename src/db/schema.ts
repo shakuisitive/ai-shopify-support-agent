@@ -41,3 +41,21 @@ export const operatorSessions = pgTable(
   },
   (t) => [index("operator_sessions_operator_id_idx").on(t.operatorId)],
 );
+
+/**
+ * One row per failed sign-in, counted to slow password guessing. The email is normalised and may
+ * belong to no Operator. Successful sign-ins are never stored here.
+ */
+export const operatorSignInFailures = pgTable(
+  "operator_sign_in_failures",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    email: text("email").notNull(),
+    ip: text("ip").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    index("operator_sign_in_failures_email_ip_at_idx").on(t.email, t.ip, t.at),
+    index("operator_sign_in_failures_ip_at_idx").on(t.ip, t.at),
+  ],
+);

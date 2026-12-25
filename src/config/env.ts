@@ -57,6 +57,8 @@ const envSchema = z
     STORE_TIMEZONE: nonEmpty.refine(isTimeZone, "must be an IANA time zone").default(DEFAULT_STORE_TIMEZONE),
     SEED_ALLOWED_STORE: nonEmpty.optional(),
     ...signInSessionSettings,
+    /** Only behind a reverse proxy that appends X-Forwarded-For; otherwise a client could pick its own IP. */
+    TRUST_PROXY: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
   })
   .superRefine(idleWithinAbsolute);
 

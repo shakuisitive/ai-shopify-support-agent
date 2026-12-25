@@ -1,12 +1,19 @@
 import { createHash, randomBytes } from "node:crypto";
-import { eq, lte, or } from "drizzle-orm";
+import { and, count, eq, gt, lte, or, sql } from "drizzle-orm";
 import type { Db } from "../db/db";
-import { operators, operatorSessions } from "../db/schema";
+import { operators, operatorSessions, operatorSignInFailures } from "../db/schema";
 import { normaliseEmail } from "./operators";
 import { hashPassword, verifyPassword, type PasswordHashing } from "./password";
 
 const HOUR_MS = 60 * 60 * 1000;
 const IDLE_WRITE_INTERVAL_MS = 60 * 1000;
+
+/** Failed sign-ins are counted over this sliding window. */
+const FAILURE_WINDOW_MS = 15 * 60 * 1000;
+/** Failures allowed per (email + IP) in the window, so guessing one Operator's password is slow. */
+const FAILURES_PER_EMAIL_AND_IP = 5;
+/** Failures allowed per IP in the window, so one machine can't spray guesses across many emails. */
+const FAILURES_PER_IP = 20;
 
 /** How long a sign-in session lasts in total from sign-in, and without any request. */
 export type SignInSessionLifetimes = { absoluteHours: number; idleHours: number };
@@ -57,10 +64,26 @@ export async function signIn(input: {
   hashing?: PasswordHashing;
 }): Promise<SignInResult> {
   const { db, now } = input;
+  const email = normaliseEmail(input.email);
+  const windowStart = new Date(now.getTime() - FAILURE_WINDOW_MS);
   // Pruned here rather than by a scheduler: every attempt clears out sign-in sessions that already ended.
   await db
     .delete(operatorSessions)
     .where(or(lte(operatorSessions.absoluteExpiresAt, now), lte(operatorSessions.idleExpiresAt, now)));
+  // Likewise failures that have slid out of the window, so the table stays small.
+  await db.delete(operatorSignInFailures).where(lte(operatorSignInFailures.at, windowStart));
+  // Checked before any hashing: a limited attempt costs no hashing time and records nothing,
+  // so it neither tells an attacker anything nor pushes the window further out.
+  const [recent] = await db
+    .select({ forIp: count(), forEmailAndIp: count(sql`case when ${operatorSignInFailures.email} = ${email} then 1 end`) })
+    .from(operatorSignInFailures)
+    .where(and(eq(operatorSignInFailures.ip, input.ip), gt(operatorSignInFailures.at, windowStart)));
+  if (recent!.forIp >= FAILURES_PER_IP || recent!.forEmailAndIp >= FAILURES_PER_EMAIL_AND_IP) return { ok: false };
+
+  const fail = async (): Promise<SignInResult> => {
+    await db.insert(operatorSignInFailures).values({ email, ip: input.ip, at: now });
+    return { ok: false };
+  };
   const [operator] = await db
     .select({
       id: operators.id,
@@ -70,13 +93,13 @@ export async function signIn(input: {
       passwordHash: operators.passwordHash,
     })
     .from(operators)
-    .where(eq(operators.email, normaliseEmail(input.email)));
+    .where(eq(operators.email, email));
   if (!operator || !operator.active) {
     // Same hashing work as a wrong password, so timing doesn't reveal which emails are Operators.
     await verifyPassword(await dummyHash(input.hashing), input.password);
-    return { ok: false };
+    return fail();
   }
-  if (!(await verifyPassword(operator.passwordHash, input.password))) return { ok: false };
+  if (!(await verifyPassword(operator.passwordHash, input.password))) return fail();
 
   const token = randomSecret();
   const expiresAt = hoursAfter(now, input.lifetimes.absoluteHours);
@@ -90,6 +113,10 @@ export async function signIn(input: {
       lastSeenAt: now,
     });
     await tx.update(operators).set({ lastSignInAt: now }).where(eq(operators.id, operator.id));
+    // A few typos before getting it right don't count against this email and IP later.
+    await tx
+      .delete(operatorSignInFailures)
+      .where(and(eq(operatorSignInFailures.email, email), eq(operatorSignInFailures.ip, input.ip)));
   });
   return { ok: true, operator: { id: operator.id, name: operator.name, email: operator.email }, token, expiresAt };
 }

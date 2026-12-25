@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { operators, operatorSessions } from "../db/schema";
+import { operators, operatorSessions, operatorSignInFailures } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
 import { createOperator } from "./operators";
 import { findSignedInOperator, signIn, signOut, type SignInSessionLifetimes } from "./sign-in";
@@ -31,14 +31,14 @@ async function createSam() {
 }
 
 function attempt(
-  input: { email?: string; password?: string; at?: Date; lifetimes?: SignInSessionLifetimes } = {},
+  input: { email?: string; password?: string; ip?: string; at?: Date; lifetimes?: SignInSessionLifetimes } = {},
 ) {
   return signIn({
     lifetimes: input.lifetimes ?? lifetimes,
     db: db(),
     email: input.email ?? "sam@store.example",
     password: input.password ?? password,
-    ip,
+    ip: input.ip ?? ip,
     now: input.at ?? now,
     hashing: TEST_PASSWORD_HASHING,
   });
@@ -253,5 +253,112 @@ describe("pruning ended sign-in sessions", () => {
     const remaining = await db().select().from(operatorSessions);
     expect(remaining).toHaveLength(1);
     expect(await findSignedInOperator({ db: db(), lifetimes, token: live.token, now: hoursOn(25) })).not.toBeNull();
+  });
+});
+
+describe("failed-attempt limits", () => {
+  const wrong = "wrong horse battery";
+  const MINUTE_MS = 60 * 1000;
+
+  function minutesOn(minutes: number): Date {
+    return new Date(now.getTime() + minutes * MINUTE_MS);
+  }
+
+  async function failTimes(count: number, details: { email?: string; ip?: string; at?: Date } = {}) {
+    for (let i = 0; i < count; i++) {
+      expect(await attempt({ ...details, password: wrong })).toEqual({ ok: false });
+    }
+  }
+
+  it("refuses the 6th try for one email and IP even with the right password, until 15 minutes pass", async () => {
+    await createSam();
+    await failTimes(5);
+
+    expect(await attempt({ at: minutesOn(1) })).toEqual({ ok: false });
+    expect(await attempt({ at: minutesOn(14.9) })).toEqual({ ok: false });
+    expect((await attempt({ at: minutesOn(15) })).ok).toBe(true);
+  });
+
+  it("doesn't extend the window for tries refused by the limit", async () => {
+    await createSam();
+    await failTimes(5);
+    await failTimes(3, { at: minutesOn(10) });
+
+    expect((await attempt({ at: minutesOn(15) })).ok).toBe(true);
+  });
+
+  it("refuses an IP after 20 failures across different emails, even for a right password", async () => {
+    await createSam();
+    for (let i = 0; i < 20; i++) await failTimes(1, { email: `guess${i}@store.example` });
+
+    expect(await attempt()).toEqual({ ok: false });
+  });
+
+  it("still signs in the same email from another IP while one IP is limited", async () => {
+    await createSam();
+    await failTimes(5);
+    for (let i = 0; i < 20; i++) await failTimes(1, { email: `guess${i}@store.example` });
+
+    expect((await attempt({ ip: "198.51.100.20" })).ok).toBe(true);
+  });
+
+  it("clears only the counter for the email and IP that signed in", async () => {
+    await createSam();
+    const kim = await createOperator({
+      db: db(),
+      now,
+      email: "kim@store.example",
+      name: "Kim Lee",
+      password,
+      hashing: TEST_PASSWORD_HASHING,
+    });
+    if (!kim.ok) throw new Error("could not create the second test Operator");
+    const otherIp = "198.51.100.20";
+    await failTimes(4);
+    await failTimes(5, { ip: otherIp });
+    await failTimes(4, { email: "kim@store.example" });
+
+    expect((await attempt()).ok).toBe(true);
+
+    // Sam from this IP starts again from zero: four more failures still leave room.
+    await failTimes(4);
+    expect((await attempt()).ok).toBe(true);
+    // Sam from the other IP and Kim from this IP keep their own counts.
+    expect(await attempt({ ip: otherIp })).toEqual({ ok: false });
+    await failTimes(1, { email: "kim@store.example" });
+    expect(await attempt({ email: "kim@store.example" })).toEqual({ ok: false });
+  });
+
+  it("counts tries at an email that has no Operator yet", async () => {
+    await failTimes(5);
+    await createSam();
+
+    expect(await attempt({ at: minutesOn(1) })).toEqual({ ok: false });
+  });
+
+  it("counts tries at a deactivated Operator, even with the right password", async () => {
+    await createSam();
+    const setActive = (active: boolean) =>
+      db().update(operators).set({ active }).where(eq(operators.email, "sam@store.example"));
+    await setActive(false);
+    for (let i = 0; i < 5; i++) expect(await attempt()).toEqual({ ok: false });
+    await setActive(true);
+
+    expect(await attempt({ at: minutesOn(1) })).toEqual({ ok: false });
+  });
+
+  it("removes failures older than the window on any attempt and keeps recent ones", async () => {
+    await createSam();
+    await failTimes(3);
+    await failTimes(2, { email: "kim@store.example", ip: "198.51.100.20", at: minutesOn(10) });
+
+    await failTimes(1, { email: "nobody@store.example", ip: "192.0.2.1", at: minutesOn(15) });
+
+    const remaining = await db().select().from(operatorSignInFailures);
+    expect(remaining.map((row) => row.email).sort()).toEqual([
+      "kim@store.example",
+      "kim@store.example",
+      "nobody@store.example",
+    ]);
   });
 });
