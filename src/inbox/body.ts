@@ -43,8 +43,8 @@ function normaliseNewlines(text: string): string {
 }
 
 const ATTRIBUTION = /^\s*On\s.*\swrote:\s*$/;
-const ATTRIBUTION_START = /^\s*On\s/;
-const ATTRIBUTION_END = /\swrote:\s*$|^\s*wrote:\s*$/;
+/** A wrapped attribution only counts when the joined line names the quoted sender's address. */
+const WRAPPED_ATTRIBUTION = /^\s*On\s.*<[^<>\s]+@[^<>\s]+>\s*wrote:\s*$/;
 
 /**
  * Removes `>`-quoted lines and `On … wrote:` attribution lines, including one a mail client
@@ -58,7 +58,7 @@ export function stripQuotedHistory(text: string): string {
     if (line.trimStart().startsWith(">")) continue;
     if (ATTRIBUTION.test(line)) continue;
     const next = lines[i + 1];
-    if (ATTRIBUTION_START.test(line) && next !== undefined && ATTRIBUTION_END.test(next)) {
+    if (next !== undefined && WRAPPED_ATTRIBUTION.test(`${line} ${next.trim()}`)) {
       i++;
       continue;
     }

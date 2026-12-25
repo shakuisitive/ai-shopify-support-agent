@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import type { Db } from "../db/db";
-import { messages, tickets, type TicketStatus } from "../db/schema";
+import { messages, tickets, type MessageDirection, type TicketStatus } from "../db/schema";
 import type { ParsedMessage } from "./adapter";
 import { messageBody } from "./body";
 import { routeMessage, type SkipReason } from "./filters";
@@ -8,12 +8,15 @@ import { transitionTicketStatus } from "./status";
 import { looksLikeUuid } from "./ticket-id";
 
 export type IngestResult =
-  | { kind: "ingested"; direction: "inbound" | "outbound"; ticketId: string; messageId: string; newTicket: boolean }
+  | { kind: "ingested"; direction: MessageDirection; ticketId: string; messageId: string; newTicket: boolean }
   /** The Gmail message id is already stored. */
   | { kind: "duplicate" }
   | { kind: "skipped"; reason: SkipReason };
 
-/** An Operator's reply from Gmail leaves these as they are: a send is going out, or the Ticket is done. */
+/**
+ * An Operator's reply from Gmail leaves these as they are: a send is going out, the Ticket is done,
+ * or it is already answered.
+ */
 const KEPT_ON_OPERATOR_REPLY: readonly TicketStatus[] = ["executing", "closed", "answered"];
 
 class AlreadyStored extends Error {}
@@ -29,7 +32,8 @@ class AlreadyStored extends Error {}
  * Mail we sent is stored as an outbound Message, only in a thread that is already a Ticket. With
  * an `X-Action-Id` it is one of our own sends and keeps that Action id. Without one it is an
  * Operator's reply typed in Gmail, which marks the Ticket `answered` unless it is `executing` or
- * `closed`. A Gmail message id seen before is ignored.
+ * `closed` (or already `answered`). Only our sender sets that header, so a malformed one still means
+ * a reply reached the customer, and it is treated as an Operator's reply. A Gmail message id seen before is ignored.
  */
 export async function ingestMessage(input: {
   db: Db;
@@ -45,7 +49,6 @@ export async function ingestMessage(input: {
   const { from } = route;
   const direction = route.route;
   const body = messageBody({ text: message.text, html: message.html, maxChars: input.bodyMaxChars });
-  // Our sends always carry a uuid; anything else can't be one of ours, so it reads as an Operator's reply.
   const actionId = direction === "outbound" && message.actionId && looksLikeUuid(message.actionId) ? message.actionId : null;
 
   try {
@@ -144,7 +147,7 @@ export async function ingestMessage(input: {
 
 /** The status a new Message moves its Ticket to, or null to leave it. */
 function nextStatus(
-  direction: "inbound" | "outbound",
+  direction: MessageDirection,
   actionId: string | null,
   current: TicketStatus,
 ): TicketStatus | null {

@@ -19,6 +19,7 @@ export async function simulateEmailAction(_previous: SimulateFormState, form: Fo
     db: appDb(),
     settings,
     now: new Date(),
+    log: (line) => console.info(line),
     email: {
       fromAddress: String(form.get("fromAddress") ?? ""),
       fromName: String(form.get("fromName") ?? ""),

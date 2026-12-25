@@ -56,6 +56,8 @@ export async function simulateEmail(input: {
   settings: DevToolsSettings;
   now: Date;
   email: SimulatedEmail;
+  /** Receives the sync's counts-only log line. */
+  log: (line: string) => void;
 }): Promise<SimulateEmailResult> {
   const { db, settings, now, email } = input;
   const refusal = devToolsRefusal(settings, { needsLocalAdapter: true });
@@ -84,7 +86,7 @@ export async function simulateEmail(input: {
     now,
     email: { fromAddress, fromName: fromName === "" ? null : fromName, subject, body: email.body, thread },
   });
-  await syncInbox({ db, adapter, now, bodyMaxChars: settings.INBOX_BODY_MAX_CHARS });
+  await syncInbox({ db, adapter, now, bodyMaxChars: settings.INBOX_BODY_MAX_CHARS, log: input.log });
 
   const [ticket] = await db.select({ id: tickets.id }).from(tickets).where(eq(tickets.gmailThreadId, threadId));
   // The sync just ingested this thread's message, so its Ticket exists.

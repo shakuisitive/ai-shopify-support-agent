@@ -297,6 +297,14 @@ describe("a Message body", () => {
     expect((await onlyThread()).messages[0]?.newContent).toBe("It's a medium.");
   });
 
+  it("keeps a customer's own line that starts with On, even above one ending in wrote:", async () => {
+    const text = ["On Monday I ordered two mugs.", "My friend wrote:", "they're lovely"].join("\n");
+    await queue({ textBody: text });
+    await sync();
+
+    expect((await onlyThread()).messages[0]?.newContent).toBe(text);
+  });
+
   it("drops quoted history from HTML-only mail", async () => {
     await queue({
       textBody: null,

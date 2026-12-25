@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { TicketStatus } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
 import { ingestMessage } from "./ingest";
+import { parsedMessage } from "./testing/parsed-message";
 import { getTicketThread } from "./queries";
 import { closeTicket, reopenTicket, transitionTicketStatus } from "./status";
 import { createOperator } from "../operators/operators";
@@ -21,22 +22,15 @@ async function newTicket(): Promise<string> {
     inbox: { address: "support@demo-store.test" },
     bodyMaxChars: 8000,
     now,
-    message: {
+    message: parsedMessage({
       gmailMessageId: `msg-${messageCount}`,
       gmailThreadId: `thread-${messageCount}`,
-      labels: ["INBOX"],
       from: { address: "grace@demo-store.test", name: "Grace Lee" },
       internalDate: now,
       rfcMessageId: `<msg-${messageCount}@demo-store.test>`,
-      references: null,
       subject: "Damaged mug",
       text: "My mug arrived broken.",
-      attachmentCount: 0,
-      html: null,
-      autoSubmitted: null,
-      precedence: null,
-      actionId: null,
-    },
+    }),
   });
   if (result.kind !== "ingested") throw new Error(`expected a Ticket, got ${result.kind}`);
   return result.ticketId;
@@ -335,22 +329,15 @@ describe("a new customer Message", () => {
       inbox: { address: "support@demo-store.test" },
       bodyMaxChars: 8000,
       now: later,
-      message: {
+      message: parsedMessage({
         gmailMessageId: `follow-up-${ticketId}`,
         gmailThreadId: `thread-${messageCount}`,
-        labels: ["INBOX"],
         from: { address: "grace@demo-store.test", name: "Grace Lee" },
         internalDate: later,
         rfcMessageId: `<follow-up-${ticketId}@demo-store.test>`,
-        references: null,
         subject: "Re: Damaged mug",
         text: "Still waiting on a replacement.",
-        attachmentCount: 0,
-        html: null,
-        autoSubmitted: null,
-        precedence: null,
-        actionId: null,
-      },
+      }),
     });
 
     expect(followUp).toMatchObject({ kind: "ingested", ticketId, newTicket: false });

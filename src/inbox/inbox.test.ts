@@ -5,6 +5,7 @@ import { simulateEmail, type DevToolsSettings } from "./dev-tools";
 import { ingestMessage } from "./ingest";
 import { connectLocalInbox, localInboxAdapter, queueLocalInboundEmail } from "./local-adapter";
 import { getTicketThread, listTickets } from "./queries";
+import { parsedMessage } from "./testing/parsed-message";
 import { syncInbox } from "./sync";
 
 const db = useTestDb();
@@ -26,6 +27,7 @@ function simulate(input: Partial<Parameters<typeof simulateEmail>[0]["email"]> =
     db: db(),
     settings: devTools,
     now: at,
+    log,
     email: {
       ...alice,
       subject: "Where is my order?",
@@ -128,6 +130,7 @@ describe("the dev tools guard on the Simulate form", () => {
       db: db(),
       settings: { ...devTools, ...override },
       now,
+      log,
       email: { ...alice, subject: "Hello", body: "Hello", replyToTicketId: null },
     });
 
@@ -140,23 +143,7 @@ const inboxAddress = "support@demo-store.test";
 const log = () => {};
 
 function parsed(overrides: Partial<ParsedMessage> = {}): ParsedMessage {
-  return {
-    gmailMessageId: "msg-1",
-    gmailThreadId: "thread-1",
-    labels: ["INBOX"],
-    from: { address: "carol@demo-store.test", name: "Carol Nguyen" },
-    internalDate: now,
-    rfcMessageId: "<msg-1@demo-store.test>",
-    references: null,
-    subject: "Refund please",
-    text: "I'd like a refund.",
-    html: null,
-    attachmentCount: 0,
-    autoSubmitted: null,
-    precedence: null,
-    actionId: null,
-    ...overrides,
-  };
+  return parsedMessage({ internalDate: now, ...overrides });
 }
 
 function ingest(message: ParsedMessage, at = now) {

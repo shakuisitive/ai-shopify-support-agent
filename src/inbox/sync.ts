@@ -31,10 +31,10 @@ export async function syncInbox(input: {
   now: Date;
   /** `INBOX_BODY_MAX_CHARS`. */
   bodyMaxChars: number;
-  log?: (line: string) => void;
+  /** Receives the one counts-only line each sync writes. */
+  log: (line: string) => void;
 }): Promise<SyncResult> {
-  const { db, adapter, now } = input;
-  const log = input.log ?? ((line: string) => console.info(line));
+  const { db, adapter, now, log } = input;
   const [row] = await db.select().from(inbox);
   if (!row || row.state !== "connected") return { outcome: "not_connected" };
 
