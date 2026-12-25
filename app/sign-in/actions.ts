@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { appDb } from "../../src/db/app-db";
 import { appSignInSessionLifetimes } from "../../src/operators/app-sign-in-lifetimes";
-import { signIn } from "../../src/operators/sign-in";
+import { signIn, signInCookieMaxAgeSeconds } from "../../src/operators/sign-in";
 import { SIGN_IN_COOKIE, signInCookieOptions } from "../../src/operators/sign-in-cookie";
 
 /** What the form shows after a failed attempt. There is one failure, never a reason. */
@@ -23,7 +23,7 @@ export async function signInAction(_previous: SignInFormState, form: FormData): 
     SIGN_IN_COOKIE,
     result.token,
     signInCookieOptions({
-      maxAgeSeconds: lifetimes.absoluteHours * 60 * 60,
+      maxAgeSeconds: signInCookieMaxAgeSeconds(lifetimes),
       production: process.env.NODE_ENV === "production",
     }),
   );

@@ -11,6 +11,11 @@ const IDLE_WRITE_INTERVAL_MS = 60 * 1000;
 /** How long a sign-in session lasts in total from sign-in, and without any request. */
 export type SignInSessionLifetimes = { absoluteHours: number; idleHours: number };
 
+/** The cookie outlives no sign-in session: its Max-Age is the absolute lifetime. */
+export function signInCookieMaxAgeSeconds(lifetimes: SignInSessionLifetimes): number {
+  return (lifetimes.absoluteHours * HOUR_MS) / 1000;
+}
+
 function hoursAfter(from: Date, hours: number): Date {
   return new Date(from.getTime() + hours * HOUR_MS);
 }
