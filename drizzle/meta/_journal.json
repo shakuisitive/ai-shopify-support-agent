@@ -8,6 +8,13 @@
       "when": 1798209222075,
       "tag": "0000_create_operators",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798210490099,
+      "tag": "0001_create_operator_sessions",
+      "breakpoints": true
     }
   ]
 }
