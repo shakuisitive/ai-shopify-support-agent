@@ -6,15 +6,32 @@ export interface ParsedMessage {
   gmailMessageId: string;
   gmailThreadId: string;
   labels: string[];
-  from: { address: string; name: string | null };
+  /** Parsed from the `From:` header; null when it holds no address. `Reply-To` and `Return-Path` are never read. */
+  from: ParsedAddress | null;
+  /** The `Auto-Submitted` header, as sent. */
+  autoSubmitted: string | null;
+  /** The `Precedence` header, as sent. */
+  precedence: string | null;
   /** Gmail's `internalDate`: the time of record. */
   internalDate: Date;
   /** The RFC `Message-ID` header. */
   rfcMessageId: string | null;
   references: string | null;
   subject: string;
-  text: string;
+  /** The `text/plain` part, if any. */
+  text: string | null;
+  /** The `text/html` part, if any. */
+  html: string | null;
+  /** Parts with a filename or attachment id. Counted, never fetched. */
   attachmentCount: number;
+  /** The `X-Action-Id` header our own sends carry. */
+  actionId: string | null;
+}
+
+export interface ParsedAddress {
+  /** Trimmed and lowercased, `+tags` kept. */
+  address: string;
+  name: string | null;
 }
 
 /** One message added to the Inbox since a history point. */

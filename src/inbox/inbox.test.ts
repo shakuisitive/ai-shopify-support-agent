@@ -16,6 +16,7 @@ const devTools: DevToolsSettings = {
   NODE_ENV: "development",
   INBOX_ADAPTER: "local",
   LOCAL_INBOX_ADDRESS: "support@demo-store.test",
+  INBOX_BODY_MAX_CHARS: 8000,
 };
 
 const alice = { fromAddress: "alice@demo-store.test", fromName: "Alice Morgan" };
@@ -61,6 +62,10 @@ describe("a simulated email", () => {
         fromName: "Alice Morgan",
         internalDate: now,
         newContent: "Hi, my order hasn't arrived yet.",
+        fullText: "Hi, my order hasn't arrived yet.",
+        bodyTruncated: false,
+        attachmentCount: 0,
+        actionId: null,
         processedAt: null,
       },
     ]);
@@ -132,6 +137,7 @@ describe("the dev tools guard on the Simulate form", () => {
 });
 
 const inboxAddress = "support@demo-store.test";
+const log = () => {};
 
 function parsed(overrides: Partial<ParsedMessage> = {}): ParsedMessage {
   return {
@@ -144,13 +150,17 @@ function parsed(overrides: Partial<ParsedMessage> = {}): ParsedMessage {
     references: null,
     subject: "Refund please",
     text: "I'd like a refund.",
+    html: null,
     attachmentCount: 0,
+    autoSubmitted: null,
+    precedence: null,
+    actionId: null,
     ...overrides,
   };
 }
 
 function ingest(message: ParsedMessage, at = now) {
-  return ingestMessage({ db: db(), message, inbox: { address: inboxAddress }, now: at });
+  return ingestMessage({ db: db(), message, inbox: { address: inboxAddress }, bodyMaxChars: 8000, now: at });
 }
 
 describe("ingestMessage", () => {
@@ -180,7 +190,12 @@ describe("ingestMessage", () => {
     expect(await waitingSince()).toEqual(minutesLater(0));
 
     const reply = await ingest(
-      parsed({ gmailMessageId: "out-1", internalDate: minutesLater(20), from: { address: inboxAddress, name: "Store" } }),
+      parsed({
+        gmailMessageId: "out-1",
+        labels: ["SENT"],
+        internalDate: minutesLater(20),
+        from: { address: inboxAddress, name: "Store" },
+      }),
     );
     expect(reply).toMatchObject({ kind: "ingested", newTicket: false });
     expect(await waitingSince()).toBeNull();
@@ -197,7 +212,7 @@ describe("ingestMessage", () => {
   });
 
   it("skips mail from the Inbox in a thread that isn't a Ticket", async () => {
-    expect(await ingest(parsed({ from: { address: inboxAddress, name: null } }))).toEqual({
+    expect(await ingest(parsed({ labels: ["SENT"], from: { address: inboxAddress, name: null } }))).toEqual({
       kind: "skipped",
       reason: "outbound_unknown_thread",
     });
@@ -218,7 +233,7 @@ describe("syncInbox with the local adapter", () => {
   it("does nothing until an Inbox is connected", async () => {
     await queue("dan@demo-store.test", now);
 
-    expect(await syncInbox({ db: db(), adapter: adapter(), now })).toEqual({ outcome: "not_connected" });
+    expect(await syncInbox({ db: db(), adapter: adapter(), now, bodyMaxChars: 8000, log })).toEqual({ outcome: "not_connected" });
     expect(await listTickets({ db: db() })).toEqual([]);
   });
 
@@ -228,14 +243,15 @@ describe("syncInbox with the local adapter", () => {
     await queue("erin@demo-store.test", minutesLater(1));
     await queue("frank@demo-store.test", minutesLater(2));
 
-    expect(await syncInbox({ db: db(), adapter: adapter(), now: minutesLater(3) })).toEqual({
+    expect(await syncInbox({ db: db(), adapter: adapter(), now: minutesLater(3), bodyMaxChars: 8000, log })).toEqual({
       outcome: "synced",
       ingested: 2,
       duplicate: 0,
-      skipped: 0,
+      outbound: 0,
+      skipped: expect.objectContaining({ spam: 0 }),
       gone: 0,
     });
-    expect(await syncInbox({ db: db(), adapter: adapter(), now: minutesLater(4) })).toMatchObject({
+    expect(await syncInbox({ db: db(), adapter: adapter(), now: minutesLater(4), bodyMaxChars: 8000, log })).toMatchObject({
       outcome: "synced",
       ingested: 0,
     });

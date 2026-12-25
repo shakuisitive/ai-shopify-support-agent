@@ -82,6 +82,8 @@ const envSchema = z
     /** The Simulate form, fixtures and Ticket data reset. Never in production. */
     DEV_TOOLS: trueOrFalse,
     LOCAL_INBOX_ADDRESS: z.string().trim().toLowerCase().pipe(z.email()).default(DEFAULT_LOCAL_INBOX_ADDRESS),
+    /** The cap on a Message's new content, the words left once quoted history is removed. */
+    INBOX_BODY_MAX_CHARS: z.coerce.number().int().positive().default(8000),
   })
   .superRefine((settings, ctx) => {
     idleWithinAbsolute(settings, ctx);

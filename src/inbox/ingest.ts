@@ -1,34 +1,52 @@
 import { eq, sql } from "drizzle-orm";
 import type { Db } from "../db/db";
-import { messages, tickets } from "../db/schema";
-import { normaliseAddress, type ParsedMessage } from "./adapter";
+import { messages, tickets, type TicketStatus } from "../db/schema";
+import type { ParsedMessage } from "./adapter";
+import { messageBody } from "./body";
+import { routeMessage, type SkipReason } from "./filters";
 import { transitionTicketStatus } from "./status";
+import { looksLikeUuid } from "./ticket-id";
 
 export type IngestResult =
-  | { kind: "ingested"; ticketId: string; messageId: string; newTicket: boolean }
+  | { kind: "ingested"; direction: "inbound" | "outbound"; ticketId: string; messageId: string; newTicket: boolean }
   /** The Gmail message id is already stored. */
   | { kind: "duplicate" }
-  /** Mail from the Inbox in a thread that isn't a Ticket. */
-  | { kind: "skipped"; reason: "outbound_unknown_thread" };
+  | { kind: "skipped"; reason: SkipReason };
+
+/** An Operator's reply from Gmail leaves these as they are: a send is going out, or the Ticket is done. */
+const KEPT_ON_OPERATOR_REPLY: readonly TicketStatus[] = ["executing", "closed", "answered"];
 
 class AlreadyStored extends Error {}
 
 /**
  * The one write path for every source of mail: Gmail sync, the local adapter, the Simulate form
- * and fixtures. A customer email in a new thread opens a Ticket in `processing`; one in a known
- * thread adds a Message and moves the Ticket back to `processing`. Mail from the Inbox's own
- * address is stored as an outbound Message on its Ticket and changes no status. Every new inbound
- * Message is unprocessed. A Gmail message id seen before is ignored.
+ * and fixtures. Spam, mail outside the Inbox, auto-replies, bulk mail, bounces and our own
+ * address's unsent mail are skipped (see {@link routeMessage}).
+ *
+ * A customer email in a new thread opens a Ticket in `processing`; one in a known thread adds a
+ * Message and moves the Ticket back to `processing`. Every new inbound Message is unprocessed.
+ *
+ * Mail we sent is stored as an outbound Message, only in a thread that is already a Ticket. With
+ * an `X-Action-Id` it is one of our own sends and keeps that Action id. Without one it is an
+ * Operator's reply typed in Gmail, which marks the Ticket `answered` unless it is `executing` or
+ * `closed`. A Gmail message id seen before is ignored.
  */
 export async function ingestMessage(input: {
   db: Db;
   message: ParsedMessage;
   inbox: { address: string };
+  /** `INBOX_BODY_MAX_CHARS`: the cap on a Message's new content. */
+  bodyMaxChars: number;
   now: Date;
 }): Promise<IngestResult> {
   const { message, now } = input;
-  const from = normaliseAddress(message.from.address);
-  const direction = from === normaliseAddress(input.inbox.address) ? "outbound" : "inbound";
+  const route = routeMessage(message, input.inbox.address);
+  if (route.route === "skip") return { kind: "skipped", reason: route.reason };
+  const { from } = route;
+  const direction = route.route;
+  const body = messageBody({ text: message.text, html: message.html, maxChars: input.bodyMaxChars });
+  // Our sends always carry a uuid; anything else can't be one of ours, so it reads as an Operator's reply.
+  const actionId = direction === "outbound" && message.actionId && looksLikeUuid(message.actionId) ? message.actionId : null;
 
   try {
     return await input.db.transaction(async (tx) => {
@@ -52,8 +70,8 @@ export async function ingestMessage(input: {
           .values({
             gmailThreadId: message.gmailThreadId,
             subject: message.subject,
-            customerEmail: from,
-            customerName: message.from.name,
+            customerEmail: from.address,
+            customerName: from.name,
             createdAt: message.internalDate,
             status: "processing",
             statusChangedAt: now,
@@ -70,15 +88,17 @@ export async function ingestMessage(input: {
           ticketId,
           gmailMessageId: message.gmailMessageId,
           direction,
-          fromAddress: from,
-          fromName: message.from.name,
+          fromAddress: from.address,
+          fromName: from.name,
           internalDate: message.internalDate,
           rfcMessageId: message.rfcMessageId,
           references: message.references,
           subject: message.subject,
-          fullText: message.text,
-          newContent: message.text,
+          fullText: body.fullText,
+          newContent: body.newContent,
+          bodyTruncated: body.bodyTruncated,
           attachmentCount: message.attachmentCount,
+          actionId,
         })
         .onConflictDoNothing({ target: messages.gmailMessageId })
         .returning({ id: messages.id });
@@ -100,23 +120,35 @@ export async function ingestMessage(input: {
         })
         .where(eq(tickets.id, ticketId));
 
-      if (direction === "inbound" && statusBefore !== "processing") {
+      const to = nextStatus(direction, actionId, statusBefore);
+      if (to) {
         const moved = await transitionTicketStatus({
           db: tx,
           ticketId,
           from: statusBefore,
-          to: "processing",
+          to,
           actor: { by: "ingestion" },
           now,
         });
         // The row is locked, so this only fails if the transition table stops allowing it.
-        if (!moved.changed) throw new Error(`could not move a Ticket from ${statusBefore} to processing`);
+        if (!moved.changed) throw new Error(`could not move a Ticket from ${statusBefore} to ${to}`);
       }
 
-      return { kind: "ingested", ticketId, messageId: inserted.id, newTicket } as const;
+      return { kind: "ingested", direction, ticketId, messageId: inserted.id, newTicket } as const;
     });
   } catch (e) {
     if (e instanceof AlreadyStored) return { kind: "duplicate" };
     throw e;
   }
+}
+
+/** The status a new Message moves its Ticket to, or null to leave it. */
+function nextStatus(
+  direction: "inbound" | "outbound",
+  actionId: string | null,
+  current: TicketStatus,
+): TicketStatus | null {
+  if (direction === "inbound") return current === "processing" ? null : "processing";
+  if (actionId !== null) return null;
+  return KEPT_ON_OPERATOR_REPLY.includes(current) ? null : "answered";
 }

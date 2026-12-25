@@ -3,6 +3,7 @@ import { asc, eq, gt, max } from "drizzle-orm";
 import type { Db } from "../db/db";
 import { inbox, localInboxMessages, type InboxAdapterKind } from "../db/schema";
 import { normaliseAddress, type InboxReader } from "./adapter";
+import { formatAddressHeader, parseAddressHeader } from "./address-header";
 
 /**
  * The dev and test Inbox: a table of fake mail read through the same calls as Gmail, so mail
@@ -48,13 +49,17 @@ export function localInboxAdapter(input: { db: Db; address: string }): InboxRead
         gmailMessageId: row.gmailMessageId,
         gmailThreadId: row.gmailThreadId,
         labels: row.labels,
-        from: { address: normaliseAddress(row.fromAddress), name: row.fromName },
+        from: parseAddressHeader(row.fromHeader),
+        autoSubmitted: row.autoSubmitted,
+        precedence: row.precedence,
         internalDate: row.internalDate,
         rfcMessageId: row.rfcMessageId,
         references: row.references,
         subject: row.subject,
-        text: row.textBody ?? "",
+        text: row.textBody,
+        html: row.htmlBody,
         attachmentCount: row.attachmentCount,
+        actionId: row.actionId,
       };
     },
 
@@ -98,6 +103,55 @@ export interface LocalInboundEmail {
   thread: { threadId: string; inReplyTo: string | null; references: string | null } | null;
 }
 
+/** One message for the local mailbox, carrying what a parsed Gmail message carries. */
+export interface LocalMailboxMessage {
+  threadId: string;
+  labels: string[];
+  /** The raw `From:` header. */
+  fromHeader: string;
+  toAddress: string;
+  subject: string;
+  textBody: string | null;
+  htmlBody: string | null;
+  internalDate: Date;
+  rfcMessageId?: string | null;
+  inReplyTo?: string | null;
+  references?: string | null;
+  autoSubmitted?: string | null;
+  precedence?: string | null;
+  attachmentCount?: number;
+  /** The `X-Action-Id` header. */
+  actionId?: string | null;
+}
+
+/** Puts a message in the local mailbox for the next sync to pick up, with a new Gmail-style message id. */
+export async function queueLocalMessage(input: {
+  db: Db;
+  message: LocalMailboxMessage;
+}): Promise<{ messageId: string; threadId: string }> {
+  const { message } = input;
+  const messageId = `local-message-${randomUUIDv7()}`;
+  await input.db.insert(localInboxMessages).values({
+    gmailMessageId: messageId,
+    gmailThreadId: message.threadId,
+    labels: message.labels,
+    fromHeader: message.fromHeader,
+    toAddress: message.toAddress,
+    subject: message.subject,
+    textBody: message.textBody,
+    htmlBody: message.htmlBody,
+    internalDate: message.internalDate,
+    rfcMessageId: message.rfcMessageId ?? null,
+    inReplyTo: message.inReplyTo ?? null,
+    references: message.references ?? null,
+    autoSubmitted: message.autoSubmitted ?? null,
+    precedence: message.precedence ?? null,
+    attachmentCount: message.attachmentCount ?? 0,
+    actionId: message.actionId ?? null,
+  });
+  return { messageId, threadId: message.threadId };
+}
+
 /** Puts a fake customer email in the local mailbox, labelled INBOX, for the next sync to pick up. Returns its thread id. */
 export async function queueLocalInboundEmail(input: {
   db: Db;
@@ -108,22 +162,21 @@ export async function queueLocalInboundEmail(input: {
   const { email } = input;
   const id = randomUUIDv7();
   const domain = normaliseAddress(input.inboxAddress).split("@")[1];
-  const rfcMessageId = `<${id}@${domain}>`;
-  const threadId = email.thread?.threadId ?? `local-thread-${id}`;
   const references = [email.thread?.references, email.thread?.inReplyTo].filter(Boolean).join(" ") || null;
-  await input.db.insert(localInboxMessages).values({
-    gmailMessageId: `local-message-${id}`,
-    gmailThreadId: threadId,
-    labels: ["INBOX"],
-    fromAddress: email.fromAddress,
-    fromName: email.fromName,
-    toAddress: normaliseAddress(input.inboxAddress),
-    subject: email.subject,
-    textBody: email.body,
-    internalDate: input.now,
-    rfcMessageId,
-    inReplyTo: email.thread?.inReplyTo ?? null,
-    references,
+  return queueLocalMessage({
+    db: input.db,
+    message: {
+      threadId: email.thread?.threadId ?? `local-thread-${id}`,
+      labels: ["INBOX"],
+      fromHeader: formatAddressHeader(email.fromAddress, email.fromName),
+      toAddress: normaliseAddress(input.inboxAddress),
+      subject: email.subject,
+      textBody: email.body,
+      htmlBody: null,
+      internalDate: input.now,
+      rfcMessageId: `<${id}@${domain}>`,
+      inReplyTo: email.thread?.inReplyTo ?? null,
+      references,
+    },
   });
-  return { threadId };
 }

@@ -19,6 +19,7 @@ async function newTicket(): Promise<string> {
   const result = await ingestMessage({
     db: db(),
     inbox: { address: "support@demo-store.test" },
+    bodyMaxChars: 8000,
     now,
     message: {
       gmailMessageId: `msg-${messageCount}`,
@@ -31,6 +32,10 @@ async function newTicket(): Promise<string> {
       subject: "Damaged mug",
       text: "My mug arrived broken.",
       attachmentCount: 0,
+      html: null,
+      autoSubmitted: null,
+      precedence: null,
+      actionId: null,
     },
   });
   if (result.kind !== "ingested") throw new Error(`expected a Ticket, got ${result.kind}`);
@@ -328,6 +333,7 @@ describe("a new customer Message", () => {
     const followUp = await ingestMessage({
       db: db(),
       inbox: { address: "support@demo-store.test" },
+      bodyMaxChars: 8000,
       now: later,
       message: {
         gmailMessageId: `follow-up-${ticketId}`,
@@ -340,6 +346,10 @@ describe("a new customer Message", () => {
         subject: "Re: Damaged mug",
         text: "Still waiting on a replacement.",
         attachmentCount: 0,
+        html: null,
+        autoSubmitted: null,
+        precedence: null,
+        actionId: null,
       },
     });
 

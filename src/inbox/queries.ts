@@ -47,7 +47,15 @@ export interface TicketThread {
     fromAddress: string;
     fromName: string | null;
     internalDate: Date;
+    /** The text with quoted history removed, capped. */
     newContent: string;
+    /** Every word of the email, up to the stored ceiling. */
+    fullText: string;
+    /** Whether `newContent` was cut at the body cap. */
+    bodyTruncated: boolean;
+    attachmentCount: number;
+    /** The Action that sent it, for our own sends; null for customer mail and an Operator's Gmail reply. */
+    actionId: string | null;
     processedAt: Date | null;
   }[];
 }
@@ -78,6 +86,10 @@ export async function getTicketThread(input: { db: Db; ticketId: string }): Prom
       fromName: messages.fromName,
       internalDate: messages.internalDate,
       newContent: messages.newContent,
+      fullText: messages.fullText,
+      bodyTruncated: messages.bodyTruncated,
+      attachmentCount: messages.attachmentCount,
+      actionId: messages.actionId,
       processedAt: messages.processedAt,
     })
     .from(messages)

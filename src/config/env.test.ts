@@ -156,6 +156,7 @@ describe("loadEnv Inbox and dev tools settings", () => {
     expect(env.INBOX_ADAPTER).toBe("gmail");
     expect(env.DEV_TOOLS).toBe(false);
     expect(env.LOCAL_INBOX_ADDRESS).toBe("support@demo-store.test");
+    expect(env.INBOX_BODY_MAX_CHARS).toBe(8000);
   });
 
   it("keeps explicit values, with the local address trimmed and lowercased", () => {
@@ -164,16 +165,21 @@ describe("loadEnv Inbox and dev tools settings", () => {
       INBOX_ADAPTER: "local",
       DEV_TOOLS: "true",
       LOCAL_INBOX_ADDRESS: " Help@Demo-Store.test ",
+      INBOX_BODY_MAX_CHARS: "12000",
     });
     expect(env.INBOX_ADAPTER).toBe("local");
     expect(env.DEV_TOOLS).toBe(true);
     expect(env.LOCAL_INBOX_ADDRESS).toBe("help@demo-store.test");
+    expect(env.INBOX_BODY_MAX_CHARS).toBe(12000);
   });
 
   it.each([
     ["INBOX_ADAPTER", "secret-looking-adapter"],
     ["DEV_TOOLS", "secret-looking-yes"],
     ["LOCAL_INBOX_ADDRESS", "secret-looking-not-an-address"],
+    ["INBOX_BODY_MAX_CHARS", "secret-looking-lots"],
+    ["INBOX_BODY_MAX_CHARS", "0"],
+    ["INBOX_BODY_MAX_CHARS", "2.5"],
   ])("names %s, never its value, when it is %j", (name, value) => {
     const err = errorFor({ ...valid, [name]: value });
     expect(err.variables).toEqual([name]);

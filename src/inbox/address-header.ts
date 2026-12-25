@@ -1,0 +1,41 @@
+import { normaliseAddress, type ParsedAddress } from "./adapter";
+
+const ADDRESS = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+$/;
+
+/**
+ * Parses a `From:` header: `Name <address>`, `"Name" <address>`, `address (Name)` or a bare
+ * address. Returns null when there is no usable address. Every address compare in ingestion
+ * goes through this, never through the raw header.
+ */
+export function parseAddressHeader(header: string): ParsedAddress | null {
+  const value = header.trim();
+  let address: string;
+  let name: string | null = null;
+  const angled = /^(.*)<([^<>]*)>$/s.exec(value);
+  const commented = /^(\S+)\s*\((.*)\)$/s.exec(value);
+  if (angled) {
+    address = angled[2]!;
+    name = displayName(angled[1]!);
+  } else if (commented) {
+    address = commented[1]!;
+    name = displayName(commented[2]!);
+  } else {
+    address = value;
+  }
+  address = normaliseAddress(address);
+  return ADDRESS.test(address) ? { address, name } : null;
+}
+
+function displayName(raw: string): string | null {
+  let name = raw.trim();
+  if (name.length >= 2 && name.startsWith('"') && name.endsWith('"')) {
+    name = name.slice(1, -1).replace(/\\(.)/g, "$1").trim();
+  }
+  return name === "" ? null : name;
+}
+
+/** Writes a `From:` header the way a mail client would: `"Name" <address>`, or the bare address. */
+export function formatAddressHeader(address: string, name: string | null): string {
+  if (name === null || name.trim() === "") return address;
+  return `"${name.trim().replace(/["\\]/g, "\\$&")}" <${address}>`;
+}

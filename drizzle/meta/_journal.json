@@ -29,6 +29,13 @@
       "when": 1798223273573,
       "tag": "0003_create_inbox_and_tickets",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798227309419,
+      "tag": "0004_local_inbox_raw_from_header",
+      "breakpoints": true
     }
   ]
 }

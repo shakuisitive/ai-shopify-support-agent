@@ -194,8 +194,8 @@ export const localInboxMessages = pgTable(
     gmailMessageId: text("gmail_message_id").notNull().unique(),
     gmailThreadId: text("gmail_thread_id").notNull(),
     labels: text("labels").array().notNull(),
-    fromAddress: text("from_address").notNull(),
-    fromName: text("from_name"),
+    /** The raw `From:` header, `Name <address>` or a bare address, parsed when read like Gmail's. */
+    fromHeader: text("from_header").notNull(),
     toAddress: text("to_address").notNull(),
     subject: text("subject").notNull(),
     textBody: text("text_body"),

@@ -8,7 +8,7 @@ import { connectLocalInbox, localInboxAdapter, queueLocalInboundEmail } from "./
 import { latestThreadingHeaders } from "./queries";
 import { syncInbox } from "./sync";
 
-export type DevToolsSettings = Pick<Env, "DEV_TOOLS" | "NODE_ENV" | "INBOX_ADAPTER" | "LOCAL_INBOX_ADDRESS">;
+export type DevToolsSettings = Pick<Env, "DEV_TOOLS" | "NODE_ENV" | "INBOX_ADAPTER" | "LOCAL_INBOX_ADDRESS" | "INBOX_BODY_MAX_CHARS">;
 
 export type DevToolsRefusal = "dev_tools_off" | "production" | "not_local_adapter";
 
@@ -84,7 +84,7 @@ export async function simulateEmail(input: {
     now,
     email: { fromAddress, fromName: fromName === "" ? null : fromName, subject, body: email.body, thread },
   });
-  await syncInbox({ db, adapter, now });
+  await syncInbox({ db, adapter, now, bodyMaxChars: settings.INBOX_BODY_MAX_CHARS });
 
   const [ticket] = await db.select({ id: tickets.id }).from(tickets).where(eq(tickets.gmailThreadId, threadId));
   // The sync just ingested this thread's message, so its Ticket exists.
