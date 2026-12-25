@@ -16,4 +16,5 @@ jobs:
       # Replays the committed model cache through the full-set gate: no keys, no network, no spend.
       - run: npm run eval:replay
       - run: npm run build:worker
+      - run: npm run build:cli
       - run: npm run build:web
