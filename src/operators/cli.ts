@@ -1,6 +1,17 @@
 import { DrizzleQueryError } from "drizzle-orm";
 import type { Db } from "../db/db";
-import { createOperator, normaliseEmail, type CreateOperatorError } from "./operators";
+import {
+  createOperator,
+  deactivateOperator,
+  listOperators,
+  normaliseEmail,
+  reactivateOperator,
+  resetPassword,
+  type CreateOperatorError,
+  type OperatorListing,
+  type ResetPasswordError,
+  TransactionError,
+} from "./operators";
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, type PasswordHashing } from "./password";
 
 type Output = { write(chunk: string): unknown };
@@ -18,49 +29,151 @@ export type OperatorCliDeps = {
   hashing?: PasswordHashing;
 };
 
-const USAGE = "usage: npm run operator -- create <email> <name> [--password-stdin]";
 const PASSWORD_STDIN = "--password-stdin";
+const CREATE_COMMAND = "npm run operator -- create <email> <name>";
+const USAGE = [
+  "usage: npm run operator --",
+  `create <email> <name> [${PASSWORD_STDIN}]`,
+  `| reset-password <email> [${PASSWORD_STDIN}]`,
+  "| deactivate <email> | reactivate <email> | list",
+].join(" ");
 
 class CliFailure extends Error {}
 
 /**
  * Runs one Operator command and returns the process exit code. Failures print one line to `err`.
- * No password is ever written to either stream.
+ * No password is ever written to either stream. There is deliberately no delete command:
+ * Operators are deactivated, so past decisions can always name them.
  */
 export async function runOperatorCli(deps: OperatorCliDeps): Promise<number> {
   const [command, ...rest] = deps.args;
   try {
-    if (command === "create") return await create(deps, rest);
-    throw new CliFailure(USAGE);
+    switch (command) {
+      case "create":
+        return await create(deps, rest);
+      case "reset-password":
+        return await reset(deps, rest);
+      case "deactivate":
+        return await deactivate(deps, rest);
+      case "reactivate":
+        return await reactivate(deps, rest);
+      case "list":
+        return await list(deps, rest);
+      default:
+        throw new CliFailure(USAGE);
+    }
   } catch (error) {
     deps.err.write(`${failureReason(error)}\n`);
     return 1;
   }
 }
 
-async function create(deps: OperatorCliDeps, rest: readonly string[]): Promise<number> {
-  const fromStdin = rest.includes(PASSWORD_STDIN);
-  const positional = rest.filter((a) => a !== PASSWORD_STDIN);
-  if (positional.length < 2) throw new CliFailure(USAGE);
-  if (positional.length > 2) {
-    throw new CliFailure(
-      `create takes only <email> <name> (quote a name with spaces); a password is never an argument, type it at the prompt or use ${PASSWORD_STDIN}`,
-    );
+/**
+ * Splits a command's arguments into exactly `names.length` positionals and whether
+ * --password-stdin was given. An extra argument may be a password typed by mistake, so it is
+ * refused without ever being repeated back.
+ */
+function parseArgs(
+  command: string,
+  rest: readonly string[],
+  names: readonly string[],
+  options: { takesPassword: boolean },
+): { positional: string[]; fromStdin: boolean } {
+  const fromStdin = options.takesPassword && rest.includes(PASSWORD_STDIN);
+  const positional = options.takesPassword ? rest.filter((a) => a !== PASSWORD_STDIN) : [...rest];
+  if (positional.length < names.length) throw new CliFailure(USAGE);
+  if (positional.length > names.length) {
+    const takes = names.length === 0 ? "takes no arguments" : `takes only ${names.join(" ")}`;
+    const hint = names.includes("<name>") ? " (quote a name with spaces)" : "";
+    const where = options.takesPassword
+      ? `type it at the prompt or use ${PASSWORD_STDIN}`
+      : `create and reset-password read it from a hidden prompt or ${PASSWORD_STDIN}`;
+    throw new CliFailure(`${command} ${takes}${hint}; a password is never an argument, ${where}`);
   }
+  return { positional, fromStdin };
+}
+
+async function create(deps: OperatorCliDeps, rest: readonly string[]): Promise<number> {
+  const { positional, fromStdin } = parseArgs("create", rest, ["<email>", "<name>"], { takesPassword: true });
   const [email, name] = positional as [string, string];
 
-  const password = fromStdin ? firstLine(await readOrFail(deps.readStdin)) : await promptTwice(deps.readPassword);
+  const password = await readNewPassword(deps, fromStdin);
 
   const result = await createOperator({ db: deps.db, now: deps.now, email, name, password, hashing: deps.hashing });
-  if (!result.ok) throw new CliFailure(createErrorMessage(result.error, email));
+  if (!result.ok) throw new CliFailure(errorMessage(result.error, email));
   deps.out.write(`Created Operator ${result.operator.email}\n`);
   return 0;
 }
 
-function createErrorMessage(error: CreateOperatorError, email: string): string {
+async function reset(deps: OperatorCliDeps, rest: readonly string[]): Promise<number> {
+  const { positional, fromStdin } = parseArgs("reset-password", rest, ["<email>"], { takesPassword: true });
+  const [email] = positional as [string];
+
+  const password = await readNewPassword(deps, fromStdin);
+
+  const result = await resetPassword({ db: deps.db, now: deps.now, email, password, hashing: deps.hashing });
+  if (!result.ok) throw new CliFailure(errorMessage(result.error, email));
+  deps.out.write(`Reset the password for ${normaliseEmail(email)} and ended all of their sign-in sessions\n`);
+  return 0;
+}
+
+async function deactivate(deps: OperatorCliDeps, rest: readonly string[]): Promise<number> {
+  const [email] = parseArgs("deactivate", rest, ["<email>"], { takesPassword: false }).positional as [string];
+
+  const result = await deactivateOperator({ db: deps.db, now: deps.now, email });
+  if (!result.ok) throw new CliFailure(errorMessage(result.error, email));
+  deps.out.write(`Deactivated ${normaliseEmail(email)} and ended all of their sign-in sessions\n`);
+  return 0;
+}
+
+async function reactivate(deps: OperatorCliDeps, rest: readonly string[]): Promise<number> {
+  const [email] = parseArgs("reactivate", rest, ["<email>"], { takesPassword: false }).positional as [string];
+
+  const result = await reactivateOperator({ db: deps.db, now: deps.now, email });
+  if (!result.ok) throw new CliFailure(errorMessage(result.error, email));
+  deps.out.write(`Reactivated ${normaliseEmail(email)}; they can sign in with their existing password\n`);
+  return 0;
+}
+
+async function list(deps: OperatorCliDeps, rest: readonly string[]): Promise<number> {
+  parseArgs("list", rest, [], { takesPassword: false });
+
+  const listed = await listOperators({ db: deps.db, now: deps.now });
+  if (listed.length === 0) {
+    deps.out.write(`No Operators yet. Create the first one with: ${CREATE_COMMAND}\n`);
+    return 0;
+  }
+  deps.out.write(formatTable(["EMAIL", "NAME", "STATUS", "CREATED", "LAST SIGN-IN"], listed.map(listingRow)));
+  return 0;
+}
+
+/** Times are shown in UTC so the output reads the same on a laptop and on a server. */
+function listingRow(operator: OperatorListing): string[] {
+  return [
+    operator.email,
+    operator.name,
+    operator.active ? "active" : "deactivated",
+    operator.createdAt.toISOString().slice(0, 10),
+    operator.lastSignInAt ? `${operator.lastSignInAt.toISOString().slice(0, 16).replace("T", " ")} UTC` : "never",
+  ];
+}
+
+function formatTable(header: string[], rows: string[][]): string {
+  const all = [header, ...rows];
+  const widths = header.map((_, i) => Math.max(...all.map((row) => row[i]!.length)));
+  return all.map((row) => row.map((cell, i) => cell.padEnd(widths[i]!)).join("  ").trimEnd() + "\n").join("");
+}
+
+function errorMessage(error: CreateOperatorError | ResetPasswordError, email: string): string {
   switch (error) {
     case "duplicate_email":
       return `an Operator with the email ${normaliseEmail(email)} already exists`;
+    case "unknown_email":
+      return `no Operator has the email ${normaliseEmail(email)}`;
+    case "invalid_email":
+      return `${normaliseEmail(email)} doesn't look like an email address`;
+    case "empty_name":
+      return "the name can't be empty";
     case "password_length":
       return `the password must be ${PASSWORD_MIN_LENGTH} to ${PASSWORD_MAX_LENGTH} characters long`;
   }
@@ -72,8 +185,12 @@ function createErrorMessage(error: CreateOperatorError, email: string): string {
  */
 function failureReason(error: unknown): string {
   if (error instanceof CliFailure) return error.message;
-  if (error instanceof DrizzleQueryError) return "failed: the database could not be reached or refused the change";
+  if (error instanceof DrizzleQueryError || error instanceof TransactionError) return "failed: the database could not be reached or refused the change";
   return `failed unexpectedly (${error instanceof Error ? error.name : "unknown error"}); nothing was saved`;
+}
+
+async function readNewPassword(deps: OperatorCliDeps, fromStdin: boolean): Promise<string> {
+  return fromStdin ? firstLine(await readOrFail(deps.readStdin)) : await promptTwice(deps.readPassword);
 }
 
 async function promptTwice(readPassword: OperatorCliDeps["readPassword"]): Promise<string> {

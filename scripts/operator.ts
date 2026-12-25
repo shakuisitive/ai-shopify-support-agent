@@ -2,6 +2,11 @@
 // line of stdin, never from an argument, and are never printed.
 //   npm run operator -- create <email> <name>
 //   printf '%s\n' "$PASSWORD" | npm run operator -- create <email> <name> --password-stdin
+//   npm run operator -- reset-password <email> [--password-stdin]
+//   npm run operator -- deactivate <email>
+//   npm run operator -- reactivate <email>
+//   npm run operator -- list
+// Operators are never deleted, so there is no delete command.
 import { EnvError } from "../src/config/env";
 import { loadOperatorCliEnv } from "../src/config/operator-cli-env";
 import { connectDb } from "../src/db/db";

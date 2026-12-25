@@ -1,8 +1,12 @@
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it } from "vitest";
+import * as schema from "../db/schema";
 import { operators } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
 import { runOperatorCli } from "./cli";
 import { verifyPassword } from "./password";
+import { findSignedInOperator, signIn } from "./sign-in";
 import { TEST_PASSWORD_HASHING } from "./testing";
 
 const db = useTestDb();
@@ -161,4 +165,224 @@ describe("operator usage", () => {
       expect(result.err).toMatch(/usage/i);
     },
   );
+});
+
+const lifetimes = { absoluteHours: 168, idleHours: 24 };
+const newPassword = "a brand new passphrase";
+
+async function createSam() {
+  const result = await run(["create", "sam@store.example", "Sam Rivera", "--password-stdin"], { stdin: `${password}\n` });
+  if (result.code !== 0) throw new Error("could not create the test Operator");
+}
+
+function signInAs(candidate: string, at: Date = now) {
+  return signIn({
+    db: db(),
+    email: "sam@store.example",
+    password: candidate,
+    ip: "203.0.113.7",
+    now: at,
+    lifetimes,
+    hashing: TEST_PASSWORD_HASHING,
+  });
+}
+
+async function signedInToken(): Promise<string> {
+  const result = await signInAs(password);
+  if (!result.ok) throw new Error("sign-in should succeed");
+  return result.token;
+}
+
+async function stillSignedIn(token: string): Promise<boolean> {
+  return (await findSignedInOperator({ db: db(), token, now, lifetimes })) !== null;
+}
+
+function oneLine(text: string): string[] {
+  return text.trimEnd().split("\n");
+}
+
+describe("operator create checks", () => {
+  it("refuses an empty name with a one-line reason", async () => {
+    const result = await run(["create", "sam@store.example", "  ", "--password-stdin"], { stdin: `${password}\n` });
+
+    expect(result.code).toBe(1);
+    expect(oneLine(result.err)).toEqual([expect.stringMatching(/name/i)]);
+    expect(await storedHash("sam@store.example")).toBeUndefined();
+  });
+
+  it("refuses an email that isn't shaped like an email, naming it", async () => {
+    const result = await run(["create", "sam-at-store", "Sam Rivera", "--password-stdin"], { stdin: `${password}\n` });
+
+    expect(result.code).toBe(1);
+    expect(oneLine(result.err)).toEqual([expect.stringContaining("sam-at-store")]);
+  });
+});
+
+describe("operator reset-password", () => {
+  it("asks twice, ends every sign-in session, and the new password works while the old one doesn't", async () => {
+    await createSam();
+    const tokens = [await signedInToken(), await signedInToken()];
+
+    const result = await run(["reset-password", "SAM@store.example"], { prompts: [newPassword, newPassword] });
+
+    expect(result.code).toBe(0);
+    expect(result.asked).toHaveLength(2);
+    expect(oneLine(result.out)).toEqual([expect.stringContaining("sam@store.example")]);
+    for (const token of tokens) expect(await stillSignedIn(token)).toBe(false);
+    expect((await signInAs(password)).ok).toBe(false);
+    expect((await signInAs(newPassword)).ok).toBe(true);
+  });
+
+  it("with --password-stdin, uses the first line of stdin", async () => {
+    await createSam();
+
+    const result = await run(["reset-password", "sam@store.example", "--password-stdin"], { stdin: `${newPassword}\r\n` });
+
+    expect(result.code).toBe(0);
+    expect(result.asked).toEqual([]);
+    expect((await signInAs(newPassword)).ok).toBe(true);
+  });
+
+  it("changes nothing when the two entries don't match", async () => {
+    await createSam();
+
+    const result = await run(["reset-password", "sam@store.example"], { prompts: [newPassword, `${newPassword}!`] });
+
+    expect(result.code).toBe(1);
+    expect(oneLine(result.err)).toEqual([expect.stringMatching(/match/i)]);
+    expect((await signInAs(password)).ok).toBe(true);
+  });
+
+  it("refuses a password outside 12 to 128 characters with a one-line reason", async () => {
+    await createSam();
+
+    const result = await run(["reset-password", "sam@store.example"], { prompts: ["elevenchars", "elevenchars"] });
+
+    expect(result.code).toBe(1);
+    expect(oneLine(result.err)).toEqual([expect.stringMatching(/12.*128/)]);
+    expect((await signInAs(password)).ok).toBe(true);
+  });
+});
+
+describe("operator deactivate", () => {
+  it("ends every sign-in session, and sign-in then fails", async () => {
+    await createSam();
+    const tokens = [await signedInToken(), await signedInToken()];
+
+    const result = await run(["deactivate", "sam@store.example"]);
+
+    expect(result.code).toBe(0);
+    expect(oneLine(result.out)).toEqual([expect.stringContaining("sam@store.example")]);
+    for (const token of tokens) expect(await stillSignedIn(token)).toBe(false);
+    expect(await signInAs(password)).toEqual({ ok: false });
+  });
+});
+
+describe("operator reactivate", () => {
+  it("restores sign-in with the old password", async () => {
+    await createSam();
+    await run(["deactivate", "sam@store.example"]);
+
+    const result = await run(["reactivate", "sam@store.example"]);
+
+    expect(result.code).toBe(0);
+    expect(oneLine(result.out)).toEqual([expect.stringContaining("sam@store.example")]);
+    expect((await signInAs(password)).ok).toBe(true);
+  });
+});
+
+describe("operator commands given an unknown email", () => {
+  it.each([
+    [["reset-password", "kim@store.example", "--password-stdin"]],
+    [["deactivate", "kim@store.example"]],
+    [["reactivate", "kim@store.example"]],
+  ])("%j fails with a one-line reason naming the email", async (args) => {
+    await createSam();
+
+    const result = await run(args, { stdin: `${newPassword}\n` });
+
+    expect(result.code).toBe(1);
+    expect(oneLine(result.err)).toEqual([expect.stringContaining("kim@store.example")]);
+    expect(result.out).toBe("");
+  });
+});
+
+describe("operator commands given a password as an argument", () => {
+  it.each([
+    [["create", "sam@store.example", "Sam Rivera", newPassword]],
+    [["reset-password", "sam@store.example", newPassword]],
+    [["reset-password", "sam@store.example", newPassword, "--password-stdin"]],
+    [["deactivate", "sam@store.example", newPassword]],
+    [["reactivate", "sam@store.example", newPassword]],
+    [["list", newPassword]],
+  ])("%j refuses it, pointing at the prompt and --password-stdin", async (args) => {
+    await createSam();
+
+    const result = await run(args, { prompts: [newPassword] });
+
+    expect(result.code).toBe(1);
+    expect(oneLine(result.err)).toEqual([expect.stringContaining("--password-stdin")]);
+    expect(result.err).toMatch(/prompt/i);
+    expect(result.err).not.toContain(newPassword);
+    expect(result.asked).toEqual([]);
+    expect((await signInAs(password)).ok).toBe(true);
+  });
+});
+
+describe("operator list", () => {
+  it("shows each Operator's email, name, status, created date and last sign-in, and no hash", async () => {
+    await createSam();
+    await run(["create", "kim@store.example", "Kim Lee", "--password-stdin"], { stdin: `${password}\n` });
+    await signInAs(password, new Date("2026-12-26T09:30:00Z"));
+    await run(["deactivate", "kim@store.example"]);
+
+    const result = await run(["list"]);
+
+    expect(result.code).toBe(0);
+    expect(result.err).toBe("");
+    const lines = oneLine(result.out);
+    const sam = lines.find((l) => l.includes("sam@store.example"));
+    const kim = lines.find((l) => l.includes("kim@store.example"));
+    expect(sam).toMatch(/Sam Rivera.*\bactive\b.*2026-12-25.*2026-12-26 09:30/);
+    expect(kim).toMatch(/Kim Lee.*deactivated.*2026-12-25.*never/);
+    const rows = await db().select().from(operators);
+    for (const row of rows) expect(result.out).not.toContain(row.passwordHash);
+    expect(result.out).not.toContain("$argon2");
+  });
+
+  it("says how to create the first Operator when there are none", async () => {
+    const result = await run(["list"]);
+
+    expect(result.code).toBe(0);
+    expect(result.out).toContain("operator -- create");
+  });
+});
+
+describe("operator commands when the database can't be reached", () => {
+  it.each([
+    [["create", "sam@store.example", "Sam Rivera", "--password-stdin"]],
+    [["reset-password", "sam@store.example", "--password-stdin"]],
+    [["deactivate", "sam@store.example"]],
+    [["reactivate", "sam@store.example"]],
+    [["list"]],
+  ])("%j fails with a one-line reason", async (args) => {
+    const client = new PGlite();
+    await client.close();
+    let err = "";
+
+    const code = await runOperatorCli({
+      args,
+      db: drizzle({ client, schema }),
+      now,
+      hashing: TEST_PASSWORD_HASHING,
+      readPassword: async () => newPassword,
+      readStdin: async () => `${newPassword}\n`,
+      out: { write: () => undefined },
+      err: { write: (chunk: string) => (err += chunk) },
+    });
+
+    expect(code).toBe(1);
+    expect(oneLine(err)).toEqual([expect.stringMatching(/database/i)]);
+    expect(err).not.toContain(newPassword);
+  });
 });
