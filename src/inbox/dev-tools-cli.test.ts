@@ -169,6 +169,14 @@ describe("tickets:reset", () => {
     expect(await listTickets({ db: db() })).toHaveLength(9);
   });
 
+  it("needs no adapter when no Inbox is recorded, whatever INBOX_ADAPTER says", async () => {
+    const { code, out } = await reset({ INBOX_ADAPTER: "gmail" }, () => null);
+
+    expect(code).toBe(0);
+    expect(out).toContain("No Inbox is connected");
+    expect(await db().select().from(inbox)).toEqual([]);
+  });
+
   it.each([
     ["without DEV_TOOLS", { DEV_TOOLS: false }, /DEV_TOOLS=true/],
     ["in production", { NODE_ENV: "production" }, /production/],

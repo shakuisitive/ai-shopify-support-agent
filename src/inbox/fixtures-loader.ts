@@ -88,12 +88,13 @@ function threadMessages(
   const domain = context.inboxAddress.split("@")[1];
 
   const queued: LocalMailboxMessage[] = [];
-  let previous: { body: string; name: string; address: string; at: Date } | null = null;
+  let previous: QuotedMessage | null = null;
   let references: string[] = [];
   for (const message of thread.messages) {
     const fromStore = message.from === "store";
-    const name = message.from === "store" ? STORE_SENDER_NAME : message.from.name;
-    const address = message.from === "store" ? context.inboxAddress : context.customerAddress(message.from.key);
+    const sender = message.from === "store" ? null : message.from;
+    const name = sender ? sender.name : STORE_SENDER_NAME;
+    const address = sender ? context.customerAddress(sender.key) : context.inboxAddress;
     const at = new Date(context.now.getTime() - message.minutesAgo * 60_000);
     const body: string = message.quotesHistory && previous ? `${message.body}\n\n${quote(previous)}` : message.body;
     const rfcMessageId = `<${randomUUIDv7()}@${domain}>`;
@@ -128,8 +129,16 @@ const attributionTime = new Intl.DateTimeFormat("en-US", {
   minute: "2-digit",
 });
 
+/** What a reply needs of the Message before it to quote it. */
+interface QuotedMessage {
+  body: string;
+  name: string;
+  address: string;
+  at: Date;
+}
+
 /** The earlier Message as a mail client quotes it under a reply. */
-function quote(previous: { body: string; name: string; address: string; at: Date }): string {
+function quote(previous: QuotedMessage): string {
   const parts = Object.fromEntries(attributionTime.formatToParts(previous.at).map((p) => [p.type, p.value]));
   const when = `${parts.weekday}, ${parts.month} ${parts.day}, ${parts.year} at ${parts.hour}:${parts.minute} ${parts.dayPeriod}`;
   const quoted = previous.body

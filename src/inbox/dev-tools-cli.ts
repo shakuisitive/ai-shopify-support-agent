@@ -67,8 +67,8 @@ export async function runTicketsFixtures(deps: {
 /**
  * `npm run tickets:reset`: deletes all Ticket data before a demo take, keeping the Inbox connection
  * and moving its sync point to now. Works with either adapter. The point is read through the
- * recorded Inbox's adapter (`INBOX_ADAPTER` when none is recorded); `adapterFor` returns null when
- * that adapter can't be built, and nothing is deleted. Returns the process exit code.
+ * recorded Inbox's adapter; `adapterFor` returns null when that adapter can't be built, and
+ * nothing is deleted. With no Inbox recorded no adapter is needed. Returns the process exit code.
  */
 export async function runTicketsReset(deps: {
   args: readonly string[];
@@ -90,10 +90,9 @@ export async function runTicketsReset(deps: {
     return 1;
   }
   const [recorded] = await db.select({ adapter: inbox.adapter }).from(inbox);
-  const kind = recorded?.adapter ?? settings.INBOX_ADAPTER;
-  const adapter = deps.adapterFor(kind);
-  if (!adapter) {
-    err.write(`Can't read the ${kind} Inbox's current sync point, so nothing was deleted.\n`);
+  const adapter = recorded ? deps.adapterFor(recorded.adapter) : null;
+  if (recorded && !adapter) {
+    err.write(`Can't read the ${recorded.adapter} Inbox's current sync point, so nothing was deleted.\n`);
     return 1;
   }
   const deleted = await resetTicketData({ db, adapter, now: deps.now });
