@@ -26,12 +26,14 @@
     "seed": "tsx --env-file-if-exists=.env scripts/seed.ts",
     "seed:verify": "tsx --env-file-if-exists=.env scripts/seed-verify.ts",
     "seed:reset": "tsx --env-file-if-exists=.env scripts/seed-reset.ts",
-    "fixtures:record": "tsx --env-file-if-exists=.env scripts/fixtures-record.ts"
+    "fixtures:record": "tsx --env-file-if-exists=.env scripts/fixtures-record.ts",
+    "operator": "tsx --env-file-if-exists=.env scripts/operator.ts"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.134",
     "@lmnr-ai/lmnr": "^0.9.13",
     "ai": "^7.1.5",
+    "argon2": "^0.45.3",
     "drizzle-orm": "^0.45.4",
     "next": "^16.5.1",
     "pg": "^8.23.1",
@@ -40,6 +42,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
