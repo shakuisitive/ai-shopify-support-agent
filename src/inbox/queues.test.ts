@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { TicketStatus } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
 import { ingestMessage } from "./ingest";
-import { listTickets, queueCounts } from "./queries";
+import { listTickets, queueCounts, type Queue } from "./queries";
 import { closeTicket, transitionTicketStatus } from "./status";
 import { parsedMessage } from "./testing/parsed-message";
 import { createOperator } from "../operators/operators";
@@ -13,44 +13,54 @@ const inbox = { address: "support@demo-store.test" };
 const start = new Date("2026-12-26T08:00:00Z");
 const minutesLater = (n: number) => new Date(start.getTime() + n * 60_000);
 
-let count = 0;
+/** Numbers each Message and thread, so every ingested Message gets its own Gmail ids. */
+let nextNumber = 0;
 
 /** A Ticket opened by a customer email sent at `at`, still in `processing`. */
 async function newTicket(input: { at: Date; subject?: string; name?: string }): Promise<string> {
-  count += 1;
+  const n = (nextNumber += 1);
   const result = await ingestMessage({
     db: db(),
     inbox,
     bodyMaxChars: 8000,
     now: input.at,
     message: parsedMessage({
-      gmailMessageId: `msg-${count}`,
-      gmailThreadId: `thread-${count}`,
-      from: { address: `customer${count}@demo-store.test`, name: input.name ?? `Customer ${count}` },
+      gmailMessageId: `msg-${n}`,
+      gmailThreadId: `thread-${n}`,
+      from: { address: `customer${n}@demo-store.test`, name: input.name ?? `Customer ${n}` },
       internalDate: input.at,
-      rfcMessageId: `<msg-${count}@demo-store.test>`,
-      subject: input.subject ?? `Question ${count}`,
+      rfcMessageId: `<msg-${n}@demo-store.test>`,
+      subject: input.subject ?? `Question ${n}`,
     }),
   });
   if (result.kind !== "ingested") throw new Error(`expected a Ticket, got ${result.kind}`);
+  ticketThreads.set(result.ticketId, `thread-${n}`);
   return result.ticketId;
 }
 
+const ticketThreads = new Map<string, string>();
+
+function threadOf(ticketId: string): string {
+  const thread = ticketThreads.get(ticketId);
+  if (thread === undefined) throw new Error(`no thread for ${ticketId}`);
+  return thread;
+}
+
 /** An Operator's reply typed in Gmail, which answers the Ticket and ends its wait. */
-async function replyFromGmail(ticketId: string, threadNumber: number, at: Date) {
-  count += 1;
+async function replyFromGmail(ticketId: string, at: Date) {
+  const n = (nextNumber += 1);
   const result = await ingestMessage({
     db: db(),
     inbox,
     bodyMaxChars: 8000,
     now: at,
     message: parsedMessage({
-      gmailMessageId: `msg-${count}`,
-      gmailThreadId: `thread-${threadNumber}`,
+      gmailMessageId: `msg-${n}`,
+      gmailThreadId: threadOf(ticketId),
       labels: ["SENT"],
       from: { address: inbox.address, name: "Demo Store" },
       internalDate: at,
-      rfcMessageId: `<msg-${count}@demo-store.test>`,
+      rfcMessageId: `<msg-${n}@demo-store.test>`,
       subject: "Re: question",
       text: "Thanks, sorted.",
     }),
@@ -123,7 +133,7 @@ describe("listTickets", () => {
     const executing = await ticketIn("executing");
     const processing = await ticketIn("processing");
 
-    const ids = async (queue: "awaiting_approval" | "needs_operator" | "answered" | "all") =>
+    const ids = async (queue: Queue) =>
       (await listTickets({ db: db(), queue })).map((t) => t.id).sort();
 
     expect(await ids("awaiting_approval")).toEqual([awaiting]);
@@ -136,9 +146,9 @@ describe("listTickets", () => {
     await newTicket({ at: minutesLater(10), subject: "Waiting since 10" });
     await newTicket({ at: minutesLater(5), subject: "Waiting since 5" });
     const repliedEarly = await newTicket({ at: minutesLater(0), subject: "Replied at 20" });
-    await replyFromGmail(repliedEarly, count, minutesLater(20));
+    await replyFromGmail(repliedEarly, minutesLater(20));
     const repliedLate = await newTicket({ at: minutesLater(1), subject: "Replied at 30" });
-    await replyFromGmail(repliedLate, count, minutesLater(30));
+    await replyFromGmail(repliedLate, minutesLater(30));
 
     const rows = await listTickets({ db: db(), queue: "all" });
 

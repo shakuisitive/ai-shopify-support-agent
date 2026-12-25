@@ -1,12 +1,15 @@
 import { cn } from "cn";
 import Link from "next/link";
 import { ROUTES } from "../../../src/agent/result";
+import type { TicketStatus } from "../../../src/db/schema";
 import type { Queue, TicketListRow } from "../../../src/inbox/queries";
 import { formatStoreShortTime } from "../format-time";
 import { EMPTY_QUEUE_TEXT, ticketHref } from "./queues";
 import { ReasonChips } from "./reason-chips";
 import { ROUTE_STYLE, RoutePill } from "./route-pill";
 import { WaitTime } from "./wait-time";
+
+const SHOWS_LAST_TIME: readonly TicketStatus[] = ["answered", "executing", "closed"];
 
 /** The Ticket list column: Route chips on top, then the queue's Tickets, longest-waiting first. */
 export function TicketList({
@@ -41,6 +44,8 @@ export function TicketList({
       <ul className="flex-1 overflow-y-auto">
         {tickets.map((ticket) => {
           const selected = ticket.id === selectedTicketId;
+          // Once the store has answered, is sending, or the Ticket is closed, the row shows the last time instead of a wait.
+          const waitingSince = SHOWS_LAST_TIME.includes(ticket.status) ? null : ticket.waitingSince;
           return (
             <li key={ticket.id}>
               <Link
@@ -53,8 +58,8 @@ export function TicketList({
               >
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="truncate text-sm font-semibold">{ticket.customerName ?? ticket.customerEmail}</span>
-                  {ticket.waitingSince ? (
-                    <WaitTime since={ticket.waitingSince} now={now} className="shrink-0 text-xs" />
+                  {waitingSince ? (
+                    <WaitTime since={waitingSince} now={now} className="shrink-0 text-xs" />
                   ) : (
                     <span className="shrink-0 text-xs text-slate-500 tabular-nums">
                       {formatStoreShortTime(ticket.lastMessageAt, now)}
@@ -62,12 +67,13 @@ export function TicketList({
                   )}
                 </div>
                 <div className="truncate text-sm text-slate-700">{ticket.subject}</div>
-                {ticket.route || ticket.reasonCodes.length > 0 ? (
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                {/* The Route slot is kept even while empty, so rows don't change height once Runs fill it. */}
+                <div className="mt-1.5 flex min-h-5 flex-wrap items-center gap-1.5">
+                  <span data-slot="route" className="contents">
                     {ticket.route ? <RoutePill route={ticket.route} /> : null}
-                    <ReasonChips codes={ticket.reasonCodes} />
-                  </div>
-                ) : null}
+                  </span>
+                  <ReasonChips codes={ticket.reasonCodes} />
+                </div>
               </Link>
             </li>
           );

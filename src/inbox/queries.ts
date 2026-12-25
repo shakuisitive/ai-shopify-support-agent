@@ -1,5 +1,6 @@
 import { asc, count, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Route } from "../agent/result";
+import type { StatusReasonCode } from "./status";
 import type { Db } from "../db/db";
 import { messages, operators, tickets, type MessageDirection, type StatusActor, type TicketStatus } from "../db/schema";
 import { looksLikeTicketId } from "./ticket-id";
@@ -59,7 +60,7 @@ export interface TicketListRow extends TicketRow {
   /** The Route of the Ticket's latest Run; null until agent runs exist. */
   route: Route | null;
   /** Why the Ticket is where it is, as Reason codes for the plain-word mapping. */
-  reasonCodes: string[];
+  reasonCodes: StatusReasonCode[];
 }
 
 /**
@@ -82,7 +83,9 @@ export async function listTickets(input: {
     ...row,
     route: null,
     // Run-level codes join once Run data exists; until then the only reason is the Ticket's own.
-    reasonCodes: row.status === "needs_operator" && statusReasonCode !== null ? [statusReasonCode] : [],
+    // Only the status transition function writes this column, and it takes a typed code.
+    reasonCodes:
+      row.status === "needs_operator" && statusReasonCode !== null ? [statusReasonCode as StatusReasonCode] : [],
   }));
 }
 

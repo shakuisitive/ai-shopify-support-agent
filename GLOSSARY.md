@@ -55,3 +55,7 @@ _Avoid_: Outcome, disposition, result
 **Reason code**:
 A fixed code saying why a **Run** was not handled automatically or why a **Ticket** needs the **Operator** (e.g. `no_policy_match`, `action_failed`). It is shown to the Operator.
 _Avoid_: Reason (as free text), error code, tag
+
+**Queue**:
+A view of **Tickets** by status in the sidebar: **Awaiting approval**, **Needs you**, **Answered** (answered, or approved and sending) and **All tickets**. Each lists its Tickets longest-waiting first.
+_Avoid_: Folder, view, bucket
