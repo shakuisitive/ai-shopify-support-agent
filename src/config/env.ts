@@ -14,8 +14,35 @@ function isTimeZone(value: string): boolean {
 
 const nonEmpty = z.string().min(1);
 
-const envSchema = z.object({
-  DATABASE_URL: nonEmpty.refine((v) => URL.canParse(v), "must be a URL"),
+/** The one `DATABASE_URL` rule, shared by every loader that reads it. */
+export const databaseUrlSetting = nonEmpty.refine((v) => URL.canParse(v), "must be a URL");
+
+const wholeHours = z.coerce.number().int().positive();
+
+/** The two sign-in session lifetimes, shared by every loader that reads them. */
+export const signInSessionSettings = {
+  OPERATOR_SESSION_ABSOLUTE_HOURS: wholeHours.default(168),
+  OPERATOR_SESSION_IDLE_HOURS: wholeHours.default(24),
+};
+
+/** The idle lifetime can't outlast the absolute one. Names the idle setting when it does. */
+export function idleWithinAbsolute(
+  settings: { OPERATOR_SESSION_ABSOLUTE_HOURS: number; OPERATOR_SESSION_IDLE_HOURS: number },
+  ctx: z.RefinementCtx,
+): void {
+  // A bad absolute value is already named on its own; comparing against it would blame idle too.
+  if (!wholeHours.safeParse(settings.OPERATOR_SESSION_ABSOLUTE_HOURS).success) return;
+  if (settings.OPERATOR_SESSION_IDLE_HOURS > settings.OPERATOR_SESSION_ABSOLUTE_HOURS) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["OPERATOR_SESSION_IDLE_HOURS"],
+      message: "must be no more than OPERATOR_SESSION_ABSOLUTE_HOURS",
+    });
+  }
+}
+
+/** The Shopify store settings, shared by the app and seed loaders so each is checked one way. */
+export const shopifySettings = {
   SHOPIFY_STORE_DOMAIN: nonEmpty.regex(
     /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i,
     "must be a *.myshopify.com host",
@@ -27,8 +54,17 @@ const envSchema = z.object({
     .regex(/^\d{4}-\d{2}$/)
     .default("2026-10"),
   STORE_TIMEZONE: nonEmpty.refine(isTimeZone, "must be an IANA time zone").default(DEFAULT_STORE_TIMEZONE),
-  SEED_ALLOWED_STORE: nonEmpty.optional(),
-});
+};
+
+const envSchema = z
+  .object({
+    DATABASE_URL: databaseUrlSetting,
+    ...shopifySettings,
+    ...signInSessionSettings,
+    /** Only behind a reverse proxy that appends X-Forwarded-For; otherwise a client could pick its own IP. */
+    TRUST_PROXY: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
+  })
+  .superRefine(idleWithinAbsolute);
 
 export type Env = z.infer<typeof envSchema>;
 

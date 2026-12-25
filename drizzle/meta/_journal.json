@@ -1,5 +1,27 @@
 {
   "version": "7",
   "dialect": "postgresql",
-  "entries": []
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1798209222075,
+      "tag": "0000_create_operators",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798210490099,
+      "tag": "0001_create_operator_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798214202688,
+      "tag": "0002_create_operator_sign_in_failures",
+      "breakpoints": true
+    }
+  ]
 }

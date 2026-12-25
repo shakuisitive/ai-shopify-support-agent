@@ -7,13 +7,22 @@ FROM node:26-alpine AS build
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN npm run build:web
+RUN npm run build:web && npm run build:cli
 
 FROM node:26-alpine AS run
 WORKDIR /app
-ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0
+ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 NPM_CONFIG_UPDATE_NOTIFIER=false
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
+# Sets X-Forwarded-For on every request before Next.js sees it, so a client can't choose its IP.
+COPY --from=build /app/src/server/forwarded-for.mjs /app/src/server/forwarded-for-hook.mjs ./start-up/
+# The Operator CLI and the migration runner, bundled. They load argon2 and pg from the server's
+# own node_modules, which has both because sign-in uses them.
+COPY --from=build /app/dist/cli ./cli
+COPY --from=build /app/drizzle ./drizzle
+# `docker compose exec web npm run operator -- <cmd>` runs the bundled CLI, not the tsx entry.
+RUN npm pkg set scripts.operator="node cli/operator.mjs"
 USER node
 EXPOSE 3000
-CMD ["node", "server.js"]
+# Applies the committed migrations, then starts the server. A failed migration stops the start.
+CMD ["sh", "-c", "node cli/migrate.mjs && exec node --import ./start-up/forwarded-for-hook.mjs server.js"]

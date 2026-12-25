@@ -22,7 +22,6 @@ describe("loadEnv", () => {
     const env = loadEnv(valid);
     expect(env.SHOPIFY_API_VERSION).toBe("2026-10");
     expect(env.STORE_TIMEZONE).toBe("America/New_York");
-    expect(env.SEED_ALLOWED_STORE).toBeUndefined();
   });
 
   it("keeps explicit values", () => {
@@ -30,11 +29,19 @@ describe("loadEnv", () => {
       ...valid,
       SHOPIFY_API_VERSION: "2027-01",
       STORE_TIMEZONE: "Europe/Paris",
-      SEED_ALLOWED_STORE: "example-store.myshopify.com",
     });
     expect(env.SHOPIFY_API_VERSION).toBe("2027-01");
     expect(env.STORE_TIMEZONE).toBe("Europe/Paris");
-    expect(env.SEED_ALLOWED_STORE).toBe("example-store.myshopify.com");
+  });
+
+  it("ignores seed-only settings", () => {
+    const env = loadEnv({
+      ...valid,
+      SEED_ALLOWED_STORE: "example-store.myshopify.com",
+      SEED_CUSTOMER_EMAIL_BASE: "demo.shopper",
+    });
+    expect(env).not.toHaveProperty("SEED_ALLOWED_STORE");
+    expect(env).not.toHaveProperty("SEED_CUSTOMER_EMAIL_BASE");
   });
 
   it("names a missing variable", () => {
@@ -80,5 +87,65 @@ describe("loadEnv", () => {
     expect(err.message).toContain("DATABASE_URL");
     expect(err.message).toContain("SHOPIFY_STORE_DOMAIN");
     expect(err.message).toContain("SHOPIFY_API_VERSION");
+  });
+});
+
+describe("loadEnv sign-in session lifetimes", () => {
+  it("defaults to 7 days in total and 24 hours idle", () => {
+    const env = loadEnv(valid);
+    expect(env.OPERATOR_SESSION_ABSOLUTE_HOURS).toBe(168);
+    expect(env.OPERATOR_SESSION_IDLE_HOURS).toBe(24);
+  });
+
+  it("keeps explicit values", () => {
+    const env = loadEnv({ ...valid, OPERATOR_SESSION_ABSOLUTE_HOURS: "48", OPERATOR_SESSION_IDLE_HOURS: "8" });
+    expect(env.OPERATOR_SESSION_ABSOLUTE_HOURS).toBe(48);
+    expect(env.OPERATOR_SESSION_IDLE_HOURS).toBe(8);
+  });
+
+  it("allows idle equal to the absolute lifetime", () => {
+    expect(loadEnv({ ...valid, OPERATOR_SESSION_ABSOLUTE_HOURS: "12", OPERATOR_SESSION_IDLE_HOURS: "12" })
+      .OPERATOR_SESSION_IDLE_HOURS).toBe(12);
+  });
+
+  it.each([
+    ["OPERATOR_SESSION_ABSOLUTE_HOURS", "0"],
+    ["OPERATOR_SESSION_ABSOLUTE_HOURS", "-5"],
+    ["OPERATOR_SESSION_ABSOLUTE_HOURS", "1.5"],
+    ["OPERATOR_SESSION_ABSOLUTE_HOURS", "secret-looking-hours"],
+    ["OPERATOR_SESSION_IDLE_HOURS", "0"],
+    ["OPERATOR_SESSION_IDLE_HOURS", "secret-looking-hours"],
+  ])("names %s, never its value, when it is %j", (name, value) => {
+    const err = errorFor({ ...valid, [name]: value });
+    expect(err).toBeInstanceOf(EnvError);
+    expect(err.variables).toEqual([name]);
+    expect(err.message).not.toContain(value);
+  });
+
+  it("names the idle setting when it is longer than the absolute lifetime", () => {
+    const err = errorFor({ ...valid, OPERATOR_SESSION_ABSOLUTE_HOURS: "12", OPERATOR_SESSION_IDLE_HOURS: "13" });
+    expect(err.variables).toEqual(["OPERATOR_SESSION_IDLE_HOURS"]);
+    expect(errorFor({ ...valid, OPERATOR_SESSION_ABSOLUTE_HOURS: "12" }).variables).toEqual([
+      "OPERATOR_SESSION_IDLE_HOURS",
+    ]);
+  });
+});
+
+describe("loadEnv TRUST_PROXY", () => {
+  it("defaults to not trusting X-Forwarded-For", () => {
+    expect(loadEnv(valid).TRUST_PROXY).toBe(false);
+  });
+
+  it.each([
+    ["true", true],
+    ["false", false],
+  ])("reads %j as %s", (value, expected) => {
+    expect(loadEnv({ ...valid, TRUST_PROXY: value }).TRUST_PROXY).toBe(expected);
+  });
+
+  it("names TRUST_PROXY, never its value, when it isn't true or false", () => {
+    const err = errorFor({ ...valid, TRUST_PROXY: "secret-looking-yes" });
+    expect(err.variables).toEqual(["TRUST_PROXY"]);
+    expect(err.message).not.toContain("secret-looking-yes");
   });
 });
