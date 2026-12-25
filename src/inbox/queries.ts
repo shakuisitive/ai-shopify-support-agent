@@ -1,5 +1,5 @@
 import { asc, count, desc, eq, inArray, sql } from "drizzle-orm";
-import type { Route } from "../agent/result";
+import type { ReasonCode, Route } from "../agent/result";
 import type { StatusReasonCode } from "./status";
 import type { Db } from "../db/db";
 import { messages, operators, tickets, type MessageDirection, type StatusActor, type TicketStatus } from "../db/schema";
@@ -93,12 +93,19 @@ export interface TicketThread {
   ticket: TicketRow & {
     createdAt: Date;
     waitingSince: Date | null;
-    statusReasonCode: string | null;
+    /** Why the Ticket is in `needs_operator`; null in every other status. */
+    statusReasonCode: StatusReasonCode | null;
     statusChangedAt: Date;
     statusChangedBy: StatusActor;
     statusChangedByOperatorId: string | null;
     /** The Operator who made the last status change, or null for a system change. */
     statusChangedByOperatorName: string | null;
+    /** The Route of the Ticket's latest Run; null until agent runs exist. */
+    route: Route | null;
+    /** The latest Run's Reason codes; the Ticket's own reason is `statusReasonCode`. Empty until agent runs exist. */
+    reasonCodes: ReasonCode[];
+    /** The latest Run's one-line summary of what the customer wants; null until agent runs exist. */
+    summary: string | null;
   };
   /** Oldest first. */
   messages: {
@@ -155,7 +162,17 @@ export async function getTicketThread(input: { db: Db; ticketId: string }): Prom
     .from(messages)
     .where(eq(messages.ticketId, ticket.id))
     .orderBy(asc(messages.internalDate), asc(messages.id));
-  return { ticket, messages: rows };
+  return {
+    ticket: {
+      ...ticket,
+      // Only the status transition function writes this column, and it takes a typed code.
+      statusReasonCode: ticket.statusReasonCode as StatusReasonCode | null,
+      route: null,
+      reasonCodes: [],
+      summary: null,
+    },
+    messages: rows,
+  };
 }
 
 /** The latest Message's threading headers, for a reply in the same thread. */

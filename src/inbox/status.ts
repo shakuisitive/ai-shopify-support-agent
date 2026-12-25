@@ -81,42 +81,53 @@ export async function transitionTicketStatus(input: {
 export type CloseTicketResult =
   | { changed: true }
   /**
-   * `executing`: a reply or order change is going out, so Close waits. `stale`: someone else
-   * changed the Ticket between reading and writing, and the other change stands.
+   * `executing`: a reply or order change is going out, so Close waits. `changed_since_seen`: the
+   * Ticket isn't in the status the Operator saw any more (a customer wrote, or another Operator
+   * acted first), and the newer state stands.
    */
-  | { changed: false; why: "executing" | "already_closed" | "stale" | "unknown_ticket" };
+  | { changed: false; why: "executing" | "already_closed" | "changed_since_seen" | "unknown_ticket" };
 
-/** An Operator closes a Ticket. Allowed from every status except `executing`. */
+/**
+ * An Operator closes a Ticket. `from` is the status the Operator saw on the page, so the Close
+ * only applies while the Ticket is still in it. Allowed from every status except `executing`.
+ */
 export async function closeTicket(input: {
   db: Db;
   ticketId: string;
+  from: TicketStatus;
   operatorId: string;
   now: Date;
 }): Promise<CloseTicketResult> {
-  const current = await currentStatus(input.db, input.ticketId);
-  if (!current) return { changed: false, why: "unknown_ticket" };
-  if (current === "executing") return { changed: false, why: "executing" };
-  if (current === "closed") return { changed: false, why: "already_closed" };
+  if (input.from === "executing") return { changed: false, why: "executing" };
+  if (input.from === "closed") return { changed: false, why: "already_closed" };
   const result = await transitionTicketStatus({
     db: input.db,
     ticketId: input.ticketId,
-    from: current,
+    from: input.from,
     to: "closed",
     actor: { by: "operator", operatorId: input.operatorId },
     now: input.now,
   });
-  return result.changed ? result : { changed: false, why: "stale" };
+  if (result.changed) return result;
+  return { changed: false, why: await whyUnchanged(input.db, input.ticketId) };
 }
 
-export type ReopenTicketResult = { changed: true } | { changed: false; why: "not_closed" | "unknown_ticket" };
+export type ReopenTicketResult =
+  | { changed: true }
+  | { changed: false; why: "not_closed" | "changed_since_seen" | "unknown_ticket" };
 
-/** An Operator reopens a closed Ticket, which moves it to `needs_operator` with the `reopened` code. */
+/**
+ * An Operator reopens a Ticket they saw closed (`from`), which moves it to `needs_operator` with
+ * the `reopened` code. Nothing changes if it has left `closed` since.
+ */
 export async function reopenTicket(input: {
   db: Db;
   ticketId: string;
+  from: TicketStatus;
   operatorId: string;
   now: Date;
 }): Promise<ReopenTicketResult> {
+  if (input.from !== "closed") return { changed: false, why: "not_closed" };
   const result = await transitionTicketStatus({
     db: input.db,
     ticketId: input.ticketId,
@@ -127,11 +138,12 @@ export async function reopenTicket(input: {
     now: input.now,
   });
   if (result.changed) return result;
-  return { changed: false, why: (await currentStatus(input.db, input.ticketId)) ? "not_closed" : "unknown_ticket" };
+  return { changed: false, why: await whyUnchanged(input.db, input.ticketId) };
 }
 
-async function currentStatus(db: Db, ticketId: string): Promise<TicketStatus | null> {
-  if (!looksLikeTicketId(ticketId)) return null;
-  const [row] = await db.select({ status: tickets.status }).from(tickets).where(eq(tickets.id, ticketId));
-  return row?.status ?? null;
+/** After a status write matched no row: the Ticket is gone, or it moved on from the status seen. */
+async function whyUnchanged(db: Db, ticketId: string): Promise<"changed_since_seen" | "unknown_ticket"> {
+  if (!looksLikeTicketId(ticketId)) return "unknown_ticket";
+  const [row] = await db.select({ id: tickets.id }).from(tickets).where(eq(tickets.id, ticketId));
+  return row ? "changed_since_seen" : "unknown_ticket";
 }

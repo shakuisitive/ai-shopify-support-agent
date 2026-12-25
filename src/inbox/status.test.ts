@@ -13,6 +13,7 @@ const now = new Date("2026-12-26T09:00:00Z");
 const later = new Date("2026-12-26T09:30:00Z");
 
 let messageCount = 0;
+const threadOfTicket = new Map<string, string>();
 
 /** A Ticket in `processing`, opened by a customer email. */
 async function newTicket(): Promise<string> {
@@ -33,7 +34,30 @@ async function newTicket(): Promise<string> {
     }),
   });
   if (result.kind !== "ingested") throw new Error(`expected a Ticket, got ${result.kind}`);
+  threadOfTicket.set(result.ticketId, `thread-${messageCount}`);
   return result.ticketId;
+}
+
+/** The customer writes again in the Ticket's thread, a few minutes after it was opened. */
+async function customerWrites(ticketId: string, text: string): Promise<void> {
+  messageCount += 1;
+  const at = new Date(now.getTime() + 5 * 60_000);
+  const result = await ingestMessage({
+    db: db(),
+    inbox: { address: "support@demo-store.test" },
+    bodyMaxChars: 8000,
+    now: at,
+    message: parsedMessage({
+      gmailMessageId: `msg-${messageCount}`,
+      gmailThreadId: threadOfTicket.get(ticketId)!,
+      from: { address: "grace@demo-store.test", name: "Grace Lee" },
+      internalDate: at,
+      rfcMessageId: `<msg-${messageCount}@demo-store.test>`,
+      subject: "Re: Damaged mug",
+      text,
+    }),
+  });
+  if (result.kind !== "ingested" || result.ticketId !== ticketId) throw new Error("the follow-up didn't reach the Ticket");
 }
 
 async function statusOf(ticketId: string) {
@@ -229,7 +253,9 @@ describe("closeTicket", () => {
     const operatorId = await newOperator();
     const ticketId = await ticketIn("answered");
 
-    expect(await closeTicket({ db: db(), ticketId, operatorId, now: later })).toEqual({ changed: true });
+    expect(await closeTicket({ db: db(), ticketId, from: "answered", operatorId, now: later })).toEqual({
+      changed: true,
+    });
 
     expect(await statusOf(ticketId)).toEqual({
       status: "closed",
@@ -246,7 +272,7 @@ describe("closeTicket", () => {
     const operatorId = await newOperator();
     const ticketId = await ticketIn("executing");
 
-    expect(await closeTicket({ db: db(), ticketId, operatorId, now: later })).toEqual({
+    expect(await closeTicket({ db: db(), ticketId, from: "executing", operatorId, now: later })).toEqual({
       changed: false,
       why: "executing",
     });
@@ -259,12 +285,12 @@ describe("closeTicket", () => {
     const ticketId = await ticketIn("awaiting_approval");
 
     const results = await Promise.all([
-      closeTicket({ db: db(), ticketId, operatorId: first, now: later }),
-      closeTicket({ db: db(), ticketId, operatorId: second, now: later }),
+      closeTicket({ db: db(), ticketId, from: "awaiting_approval", operatorId: first, now: later }),
+      closeTicket({ db: db(), ticketId, from: "awaiting_approval", operatorId: second, now: later }),
     ]);
 
     expect(results.filter((r) => r.changed)).toHaveLength(1);
-    expect(results.filter((r) => !r.changed)).toHaveLength(1);
+    expect(results.filter((r) => !r.changed)).toEqual([{ changed: false, why: "changed_since_seen" }]);
     expect(await statusOf(ticketId)).toMatchObject({ status: "closed" });
   });
 
@@ -272,18 +298,39 @@ describe("closeTicket", () => {
     const operatorId = await newOperator();
     const ticketId = await ticketIn("closed");
 
-    expect(await closeTicket({ db: db(), ticketId, operatorId, now: later })).toEqual({
+    expect(await closeTicket({ db: db(), ticketId, from: "closed", operatorId, now: later })).toEqual({
       changed: false,
       why: "already_closed",
     });
     expect(await statusOf(ticketId)).toMatchObject({ changedBy: "routing_rules", operatorId: null });
   });
 
+  it("changes nothing when a customer wrote after the Operator saw the Ticket answered", async () => {
+    const operatorId = await newOperator();
+    const ticketId = await ticketIn("answered");
+    await customerWrites(ticketId, "Actually, one more question.");
+
+    expect(await closeTicket({ db: db(), ticketId, from: "answered", operatorId, now: later })).toEqual({
+      changed: false,
+      why: "changed_since_seen",
+    });
+
+    const thread = await getTicketThread({ db: db(), ticketId });
+    expect(thread?.ticket.status).toBe("processing");
+    expect(thread?.messages.at(-1)).toMatchObject({ newContent: "Actually, one more question.", processedAt: null });
+  });
+
   it("reports an unknown Ticket", async () => {
     const operatorId = await newOperator();
 
     expect(
-      await closeTicket({ db: db(), ticketId: "0190b4a0-0000-7000-8000-000000000000", operatorId, now: later }),
+      await closeTicket({
+        db: db(),
+        ticketId: "0190b4a0-0000-7000-8000-000000000000",
+        from: "answered",
+        operatorId,
+        now: later,
+      }),
     ).toEqual({ changed: false, why: "unknown_ticket" });
   });
 });
@@ -291,10 +338,11 @@ describe("closeTicket", () => {
 describe("reopenTicket", () => {
   it("puts a closed Ticket in needs_operator with the reopened code and the Operator who reopened it", async () => {
     const operatorId = await newOperator();
-    const ticketId = await newTicket();
-    await closeTicket({ db: db(), ticketId, operatorId, now });
+    const ticketId = await ticketIn("closed");
 
-    expect(await reopenTicket({ db: db(), ticketId, operatorId, now: later })).toEqual({ changed: true });
+    expect(await reopenTicket({ db: db(), ticketId, from: "closed", operatorId, now: later })).toEqual({
+      changed: true,
+    });
 
     expect(await statusOf(ticketId)).toEqual({
       status: "needs_operator",
@@ -305,15 +353,41 @@ describe("reopenTicket", () => {
     });
   });
 
-  it("does nothing to a Ticket that isn't closed", async () => {
+  it("does nothing to a Ticket the Operator didn't see closed", async () => {
     const operatorId = await newOperator();
     const ticketId = await newTicket();
 
-    expect(await reopenTicket({ db: db(), ticketId, operatorId, now: later })).toEqual({
+    expect(await reopenTicket({ db: db(), ticketId, from: "processing", operatorId, now: later })).toEqual({
       changed: false,
       why: "not_closed",
     });
     expect(await statusOf(ticketId)).toMatchObject({ status: "processing" });
+  });
+
+  it("changes nothing when a customer wrote after the Operator saw the Ticket closed", async () => {
+    const operatorId = await newOperator();
+    const ticketId = await ticketIn("closed");
+    await customerWrites(ticketId, "Sorry, it's broken again.");
+
+    expect(await reopenTicket({ db: db(), ticketId, from: "closed", operatorId, now: later })).toEqual({
+      changed: false,
+      why: "changed_since_seen",
+    });
+    expect(await statusOf(ticketId)).toMatchObject({ status: "processing", changedBy: "ingestion" });
+  });
+
+  it("reports an unknown Ticket", async () => {
+    const operatorId = await newOperator();
+
+    expect(
+      await reopenTicket({
+        db: db(),
+        ticketId: "0190b4a0-0000-7000-8000-000000000000",
+        from: "closed",
+        operatorId,
+        now: later,
+      }),
+    ).toEqual({ changed: false, why: "unknown_ticket" });
   });
 });
 
@@ -321,7 +395,7 @@ describe("a new customer Message", () => {
   it("moves a closed Ticket back to processing as an ingestion change", async () => {
     const operatorId = await newOperator();
     const ticketId = await newTicket();
-    await closeTicket({ db: db(), ticketId, operatorId, now });
+    await closeTicket({ db: db(), ticketId, from: "processing", operatorId, now });
     const thread = await getTicketThread({ db: db(), ticketId });
 
     const followUp = await ingestMessage({

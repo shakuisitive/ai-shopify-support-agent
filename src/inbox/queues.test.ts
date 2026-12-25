@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { TicketStatus } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
 import { ingestMessage } from "./ingest";
-import { listTickets, queueCounts, type Queue } from "./queries";
+import { getTicketThread, listTickets, queueCounts, type Queue } from "./queries";
 import { closeTicket, transitionTicketStatus } from "./status";
 import { parsedMessage } from "./testing/parsed-message";
 import { createOperator } from "../operators/operators";
@@ -114,7 +114,8 @@ describe("queueCounts", () => {
       now: start,
     });
     if (!operator.ok) throw new Error("could not create the Operator");
-    await closeTicket({ db: db(), ticketId: closed, operatorId: operator.operator.id, now: minutesLater(2) });
+    const operatorId = operator.operator.id;
+    await closeTicket({ db: db(), ticketId: closed, from: "processing", operatorId, now: minutesLater(2) });
 
     expect(await queueCounts({ db: db() })).toEqual({
       awaiting_approval: 2,
@@ -176,5 +177,68 @@ describe("listTickets", () => {
 
     expect(await listTickets({ db: db(), queue: "all", routeFilter: "all" })).toHaveLength(1);
     expect(await listTickets({ db: db(), queue: "all", routeFilter: "approval" })).toEqual([]);
+  });
+});
+
+describe("getTicketThread", () => {
+  it("returns the Ticket with its Messages oldest first, even when one arrived late", async () => {
+    const ticketId = await newTicket({ at: start, subject: "Mug arrived broken", name: "Grace Lee" });
+    await replyFromGmail(ticketId, minutesLater(20));
+    const late = await ingestMessage({
+      db: db(),
+      inbox,
+      bodyMaxChars: 40,
+      now: minutesLater(30),
+      message: parsedMessage({
+        gmailMessageId: "late-photo",
+        gmailThreadId: threadOf(ticketId),
+        from: { address: "grace@demo-store.test", name: "Grace Lee" },
+        internalDate: minutesLater(10),
+        rfcMessageId: "<late-photo@demo-store.test>",
+        subject: "Re: Mug arrived broken",
+        text: "Here are the photos of the broken handle and the box it came in.\n\n> My mug arrived broken.",
+        attachmentCount: 2,
+      }),
+    });
+    expect(late).toMatchObject({ kind: "ingested", ticketId });
+
+    const thread = await getTicketThread({ db: db(), ticketId });
+
+    expect(thread?.ticket).toMatchObject({ id: ticketId, subject: "Mug arrived broken", status: "processing" });
+    expect(thread?.messages.map((m) => [m.direction, m.internalDate])).toEqual([
+      ["inbound", start],
+      ["inbound", minutesLater(10)],
+      ["outbound", minutesLater(20)],
+    ]);
+    expect(thread?.messages[1]).toMatchObject({
+      fromAddress: "grace@demo-store.test",
+      fromName: "Grace Lee",
+      newContent: "Here are the photos of the broken handle",
+      fullText: "Here are the photos of the broken handle and the box it came in.\n\n> My mug arrived broken.",
+      bodyTruncated: true,
+      attachmentCount: 2,
+    });
+    expect(thread?.messages[2]).toMatchObject({
+      fromAddress: inbox.address,
+      newContent: "Thanks, sorted.",
+      bodyTruncated: false,
+      attachmentCount: 0,
+    });
+  });
+
+  it("leaves the Route, the Reason codes and the summary empty until agent runs exist", async () => {
+    const ticketId = await ticketIn("needs_operator");
+
+    const thread = await getTicketThread({ db: db(), ticketId });
+
+    expect(thread?.ticket).toMatchObject({ route: null, reasonCodes: [], summary: null });
+  });
+
+  it("is null for an unknown or malformed Ticket id", async () => {
+    await newTicket({ at: start });
+
+    for (const ticketId of ["0190b4a0-0000-7000-8000-000000000000", "not-a-ticket", "", "1; drop table tickets"]) {
+      expect(await getTicketThread({ db: db(), ticketId })).toBeNull();
+    }
   });
 });
