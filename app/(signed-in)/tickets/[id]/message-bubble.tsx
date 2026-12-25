@@ -17,9 +17,9 @@ export interface BubbleMessage {
 }
 
 /**
- * One Message: customer mail on the left in a grey bubble with an initials avatar, store mail on
- * the right in an indigo bubble. It shows the new content, with a toggle for the full email when
- * the full email holds more (quoted history, or the part past the cut).
+ * One Message: a customer Message on the left in a grey bubble with an initials avatar, a store
+ * Message on the right in an indigo bubble. It shows the new content, with a toggle for the full
+ * text when that holds more (quoted history, or the part past the cut).
  */
 export function MessageBubble({ message }: { message: BubbleMessage }) {
   const [showFull, setShowFull] = useState(false);

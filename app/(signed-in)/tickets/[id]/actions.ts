@@ -6,7 +6,8 @@ import { TICKET_STATUSES, type TicketStatus } from "../../../../src/db/schema";
 import { closeTicket, reopenTicket, type CloseTicketResult, type ReopenTicketResult } from "../../../../src/inbox/status";
 import { requireOperator } from "../../../../src/operators/require-operator";
 
-type Refusal = Extract<CloseTicketResult | ReopenTicketResult, { changed: false }>["why"];
+/** `unreadable_form`: the form didn't carry a status the page could have shown, so nothing was tried. */
+type Refusal = Extract<CloseTicketResult | ReopenTicketResult, { changed: false }>["why"] | "unreadable_form";
 
 /** Null after a change; otherwise why nothing changed, for a short note by the button. */
 export type StatusFormState = { refused: Refusal | null };
@@ -19,8 +20,7 @@ export type StatusFormState = { refused: Refusal | null };
 export async function changeTicketStatusAction(_previous: StatusFormState, form: FormData): Promise<StatusFormState> {
   const { operator } = await requireOperator({ onSignedOut: "unauthorized" });
   const seen = seenStatus(form.get("seenStatus"));
-  // A form without a status the page could have shown can't say what the Operator saw.
-  if (!seen) return { refused: "changed_since_seen" };
+  if (!seen) return { refused: "unreadable_form" };
   const change = seen === "closed" ? reopenTicket : closeTicket;
   const result = await change({
     db: appDb(),
