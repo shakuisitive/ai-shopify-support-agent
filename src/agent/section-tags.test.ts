@@ -1,0 +1,31 @@
+import { describe, expect, it } from "vitest";
+import { stripSectionTags } from "./section-tags";
+
+const TITLES = ["Returns", "Refunds", "Shipping", "Cancellation", "Address changes"];
+
+describe("stripSectionTags", () => {
+  it.each([
+    ["a tag after the last sentence", "It is outside the 30-day refund window. [Refunds]", "It is outside the 30-day refund window."],
+    ["a tag before a full stop", "It is outside the refund window [Refunds].", "It is outside the refund window."],
+    ["a tag in another case", "It ships in 2 business days [shipping].", "It ships in 2 business days."],
+    ["a title of two words", "We can change it before it ships. [Address changes]", "We can change it before it ships."],
+    ["two tags", "See below. [Returns] [Refunds]", "See below."],
+    ["a tag at the start of a line", "Hi Dan,\n[Refunds] The window has passed.", "Hi Dan,\nThe window has passed."],
+  ])("removes %s", (_name, reply, expected) => {
+    expect(stripSectionTags(reply, TITLES)).toBe(expected);
+  });
+
+  it.each([
+    ["a bracket that names no section", "Your code is [GIFT10]. [sic]"],
+    ["a title outside brackets", "Refunds are made to the original payment method."],
+    ["a bracket holding more than a title", "See [Refunds policy] for details."],
+    ["trailing whitespace on a reply with no tag", "Hi Carol, it will ship soon.  \n"],
+  ])("leaves %s untouched", (_name, reply) => {
+    expect(stripSectionTags(reply, TITLES)).toBe(reply);
+  });
+
+  it("treats a title as text, not a pattern", () => {
+    expect(stripSectionTags("Done [A.B]", ["A+B"])).toBe("Done [A.B]");
+    expect(stripSectionTags("Done [A+B]", ["A+B"])).toBe("Done");
+  });
+});

@@ -5,6 +5,7 @@ import type { StorePolicy } from "../store/policy/loader";
 import type { Snapshot } from "../store/snapshot";
 import type { AgentConfig } from "./config";
 import { DRAFT_SYSTEM_PROMPT, renderDraftPrompt } from "./prompts";
+import { stripSectionTags } from "./section-tags";
 import { telemetryOptions } from "./telemetry";
 import type { DraftResult, DraftToolCall, DraftToolResult, Intent, ModelCallRecord, ReasonCode, Route } from "./result";
 import type { DraftPlan, PlannedAction } from "./route";
@@ -53,7 +54,8 @@ const NEVER_DRAFT: readonly ReasonCode[] = ["prompt_injection", "abuse"];
 /**
  * The read-only tool loop that writes the reply. Tools are bound to the verified Snapshot and only
  * those the plan allows are registered; none takes an order id or email. Skipped for an Escalate
- * unless `draftOnEscalate`, and always for a suspected injection or abuse. Output that cannot be
+ * unless `draftOnEscalate`, and always for a suspected injection or abuse. A tag naming a Policy
+ * section is removed from the reply, since the cited sections are reported apart. Output that cannot be
  * parsed, or a loop that hits the step cap without answering, is retried once and then fails.
  * Other errors (network, auth) are thrown for the caller.
  */
@@ -88,7 +90,7 @@ export async function draft(input: DraftInput, deps: DraftDeps): Promise<DraftOu
         ...telemetryOptions("agent.draft", deps.sessionId),
       });
       for (const step of result.steps) record(step.usage);
-      const output = result.output;
+      const output = { ...result.output, reply: stripSectionTags(result.output.reply, deps.policy.index.map((s) => s.title)) };
       if (output.reply.trim() === "") continue;
       const toolCalls = result.steps.flatMap((s) => s.toolCalls.map((c) => ({ toolName: c.toolName, input: c.input })));
       const toolResults = result.steps.flatMap((s) => s.toolResults.map((r) => ({ toolName: r.toolName, input: r.input, output: r.output })));

@@ -122,6 +122,13 @@ describe("draft", () => {
     });
   });
 
+  it("removes a tag naming a Policy section from the reply, and leaves other brackets alone", async () => {
+    const model = mockModel(textStep({ ...validDraft, reply: "Hi Dana, returns are accepted within 30 days. [Returns] Your code is [GIFT10]." }));
+    const result = await draft(input(), deps(model));
+
+    expect(result).toMatchObject({ kind: "drafted", draft: { reply: "Hi Dana, returns are accepted within 30 days. Your code is [GIFT10]." } });
+  });
+
   it("runs the tools against the verified Snapshot and reports each call and every step's usage", async () => {
     const model = mockModel(
       toolStep("getTrackingHistory", {}),
