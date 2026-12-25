@@ -1,4 +1,5 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, count, desc, eq, inArray, sql } from "drizzle-orm";
+import type { Route } from "../agent/result";
 import type { Db } from "../db/db";
 import { messages, operators, tickets, type MessageDirection, type StatusActor, type TicketStatus } from "../db/schema";
 import { looksLikeTicketId } from "./ticket-id";
@@ -21,12 +22,68 @@ const ticketRowColumns = {
   lastMessageAt: tickets.lastMessageAt,
 };
 
-/** Every Ticket, whatever its status, latest Message first. */
-export async function listTickets(input: { db: Db }): Promise<TicketRow[]> {
-  return input.db
-    .select(ticketRowColumns)
+/** The queues in the sidebar, in the order they're shown. */
+export const QUEUES = ["awaiting_approval", "needs_operator", "answered", "all"] as const;
+export type Queue = (typeof QUEUES)[number];
+
+/** The statuses each queue holds; `all` holds every status, `processing` and `closed` included. */
+const QUEUE_STATUSES: Record<Exclude<Queue, "all">, readonly TicketStatus[]> = {
+  awaiting_approval: ["awaiting_approval"],
+  needs_operator: ["needs_operator"],
+  answered: ["answered", "executing"],
+};
+
+/** The queue a Ticket in this status shows up in, besides All tickets. */
+export function queueOfStatus(status: TicketStatus): Queue {
+  for (const queue of QUEUES) {
+    if (queue !== "all" && QUEUE_STATUSES[queue].includes(status)) return queue;
+  }
+  return "all";
+}
+
+/** How many Tickets each queue holds. */
+export async function queueCounts(input: { db: Db }): Promise<Record<Queue, number>> {
+  const rows = await input.db.select({ status: tickets.status, count: count() }).from(tickets).groupBy(tickets.status);
+  const counts: Record<Queue, number> = { awaiting_approval: 0, needs_operator: 0, answered: 0, all: 0 };
+  for (const row of rows) {
+    counts.all += row.count;
+    const queue = queueOfStatus(row.status);
+    if (queue !== "all") counts[queue] += row.count;
+  }
+  return counts;
+}
+
+export interface TicketListRow extends TicketRow {
+  /** When the oldest unanswered customer Message arrived; null once the store has replied. */
+  waitingSince: Date | null;
+  /** The Route of the Ticket's latest Run; null until agent runs exist. */
+  route: Route | null;
+  /** Why the Ticket is where it is, as Reason codes for the plain-word mapping. */
+  reasonCodes: string[];
+}
+
+/**
+ * The Tickets in a queue, longest-waiting first, then Tickets with nothing waiting, latest Message
+ * first. `routeFilter` narrows to one Route; no Ticket has a Route until agent runs exist.
+ */
+export async function listTickets(input: {
+  db: Db;
+  queue?: Queue;
+  routeFilter?: "all" | Route;
+}): Promise<TicketListRow[]> {
+  const queue = input.queue ?? "all";
+  if ((input.routeFilter ?? "all") !== "all") return [];
+  const rows = await input.db
+    .select({ ...ticketRowColumns, waitingSince: tickets.waitingSince, statusReasonCode: tickets.statusReasonCode })
     .from(tickets)
-    .orderBy(desc(tickets.lastMessageAt), desc(tickets.id));
+    .where(queue === "all" ? undefined : inArray(tickets.status, QUEUE_STATUSES[queue]))
+    .orderBy(sql`${tickets.waitingSince} asc nulls last`, desc(tickets.lastMessageAt), desc(tickets.id));
+  return rows.map(({ statusReasonCode, ...row }) => ({
+    ...row,
+    route: null,
+    // Run-level codes join once Run data exists; until then the only reason is the Ticket's own.
+    reasonCodes: row.status === "needs_operator" && statusReasonCode !== null ? [statusReasonCode] : [],
+  }));
 }
 
 export interface TicketThread {

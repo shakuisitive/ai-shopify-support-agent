@@ -52,6 +52,9 @@ describe("a simulated email", () => {
         subject: "Where is my order?",
         status: "processing",
         lastMessageAt: now,
+        waitingSince: now,
+        route: null,
+        reasonCodes: [],
       },
     ]);
     const thread = await getTicketThread({ db: db(), ticketId: result.ok ? result.ticketId : "" });
@@ -110,13 +113,6 @@ describe("a simulated reply", () => {
     expect(await simulate({ subject: "  " })).toEqual({ ok: false, error: "empty_subject" });
     expect(await simulate({ body: "\n" })).toEqual({ ok: false, error: "empty_body" });
     expect(await listTickets({ db: db() })).toEqual([]);
-  });
-
-  it("lists Tickets latest Message first", async () => {
-    await simulate({ subject: "First" });
-    await simulate({ fromAddress: "bob@demo-store.test", fromName: "Bob Turner", subject: "Second" }, minutesLater(5));
-
-    expect((await listTickets({ db: db() })).map((t) => t.subject)).toEqual(["Second", "First"]);
   });
 });
 
@@ -243,8 +239,8 @@ describe("syncInbox with the local adapter", () => {
       ingested: 0,
     });
     expect((await listTickets({ db: db() })).map((t) => t.customerEmail)).toEqual([
-      "frank@demo-store.test",
       "erin@demo-store.test",
+      "frank@demo-store.test",
     ]);
   });
 });

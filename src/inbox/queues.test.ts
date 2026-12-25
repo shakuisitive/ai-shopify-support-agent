@@ -1,0 +1,170 @@
+import { describe, expect, it } from "vitest";
+import type { TicketStatus } from "../db/schema";
+import { useTestDb } from "../db/testing/test-db";
+import { ingestMessage } from "./ingest";
+import { listTickets, queueCounts } from "./queries";
+import { closeTicket, transitionTicketStatus } from "./status";
+import { parsedMessage } from "./testing/parsed-message";
+import { createOperator } from "../operators/operators";
+import { TEST_PASSWORD_HASHING } from "../operators/testing";
+
+const db = useTestDb();
+const inbox = { address: "support@demo-store.test" };
+const start = new Date("2026-12-26T08:00:00Z");
+const minutesLater = (n: number) => new Date(start.getTime() + n * 60_000);
+
+let count = 0;
+
+/** A Ticket opened by a customer email sent at `at`, still in `processing`. */
+async function newTicket(input: { at: Date; subject?: string; name?: string }): Promise<string> {
+  count += 1;
+  const result = await ingestMessage({
+    db: db(),
+    inbox,
+    bodyMaxChars: 8000,
+    now: input.at,
+    message: parsedMessage({
+      gmailMessageId: `msg-${count}`,
+      gmailThreadId: `thread-${count}`,
+      from: { address: `customer${count}@demo-store.test`, name: input.name ?? `Customer ${count}` },
+      internalDate: input.at,
+      rfcMessageId: `<msg-${count}@demo-store.test>`,
+      subject: input.subject ?? `Question ${count}`,
+    }),
+  });
+  if (result.kind !== "ingested") throw new Error(`expected a Ticket, got ${result.kind}`);
+  return result.ticketId;
+}
+
+/** An Operator's reply typed in Gmail, which answers the Ticket and ends its wait. */
+async function replyFromGmail(ticketId: string, threadNumber: number, at: Date) {
+  count += 1;
+  const result = await ingestMessage({
+    db: db(),
+    inbox,
+    bodyMaxChars: 8000,
+    now: at,
+    message: parsedMessage({
+      gmailMessageId: `msg-${count}`,
+      gmailThreadId: `thread-${threadNumber}`,
+      labels: ["SENT"],
+      from: { address: inbox.address, name: "Demo Store" },
+      internalDate: at,
+      rfcMessageId: `<msg-${count}@demo-store.test>`,
+      subject: "Re: question",
+      text: "Thanks, sorted.",
+    }),
+  });
+  if (result.kind !== "ingested" || result.ticketId !== ticketId) throw new Error(`expected a reply on ${ticketId}`);
+}
+
+async function moveTo(ticketId: string, to: TicketStatus, reasonCode?: "legal_threat" | "has_attachment") {
+  const moved = await transitionTicketStatus({
+    db: db(),
+    ticketId,
+    from: "processing",
+    to,
+    reasonCode: to === "needs_operator" ? (reasonCode ?? "legal_threat") : undefined,
+    actor: { by: "routing_rules" },
+    now: minutesLater(1),
+  });
+  if (!moved.changed) throw new Error(`could not move the Ticket to ${to}`);
+}
+
+async function ticketIn(status: TicketStatus, at = start): Promise<string> {
+  const id = await newTicket({ at });
+  if (status !== "processing") await moveTo(id, status);
+  return id;
+}
+
+describe("queueCounts", () => {
+  it("is zero everywhere with no Tickets", async () => {
+    expect(await queueCounts({ db: db() })).toEqual({
+      awaiting_approval: 0,
+      needs_operator: 0,
+      answered: 0,
+      all: 0,
+    });
+  });
+
+  it("counts each status in its queue, Answered including executing and All including processing and closed", async () => {
+    await ticketIn("processing");
+    await ticketIn("awaiting_approval");
+    await ticketIn("awaiting_approval");
+    await ticketIn("needs_operator");
+    await ticketIn("answered");
+    await ticketIn("executing");
+    const closed = await ticketIn("processing");
+    const operator = await createOperator({
+      db: db(),
+      email: "dana@demo-store.test",
+      name: "Dana",
+      password: "a long enough password",
+      hashing: TEST_PASSWORD_HASHING,
+      now: start,
+    });
+    if (!operator.ok) throw new Error("could not create the Operator");
+    await closeTicket({ db: db(), ticketId: closed, operatorId: operator.operator.id, now: minutesLater(2) });
+
+    expect(await queueCounts({ db: db() })).toEqual({
+      awaiting_approval: 2,
+      needs_operator: 1,
+      answered: 2,
+      all: 7,
+    });
+  });
+});
+
+describe("listTickets", () => {
+  it("lists only the queue's Tickets", async () => {
+    const awaiting = await ticketIn("awaiting_approval");
+    const needsYou = await ticketIn("needs_operator");
+    const answered = await ticketIn("answered");
+    const executing = await ticketIn("executing");
+    const processing = await ticketIn("processing");
+
+    const ids = async (queue: "awaiting_approval" | "needs_operator" | "answered" | "all") =>
+      (await listTickets({ db: db(), queue })).map((t) => t.id).sort();
+
+    expect(await ids("awaiting_approval")).toEqual([awaiting]);
+    expect(await ids("needs_operator")).toEqual([needsYou]);
+    expect(await ids("answered")).toEqual([answered, executing].sort());
+    expect(await ids("all")).toEqual([awaiting, needsYou, answered, executing, processing].sort());
+  });
+
+  it("puts the longest-waiting Ticket first, then Tickets with nothing waiting, latest Message first", async () => {
+    await newTicket({ at: minutesLater(10), subject: "Waiting since 10" });
+    await newTicket({ at: minutesLater(5), subject: "Waiting since 5" });
+    const repliedEarly = await newTicket({ at: minutesLater(0), subject: "Replied at 20" });
+    await replyFromGmail(repliedEarly, count, minutesLater(20));
+    const repliedLate = await newTicket({ at: minutesLater(1), subject: "Replied at 30" });
+    await replyFromGmail(repliedLate, count, minutesLater(30));
+
+    const rows = await listTickets({ db: db(), queue: "all" });
+
+    expect(rows.map((t) => t.subject)).toEqual(["Waiting since 5", "Waiting since 10", "Replied at 30", "Replied at 20"]);
+    expect(rows.map((t) => t.waitingSince)).toEqual([minutesLater(5), minutesLater(10), null, null]);
+  });
+
+  it("leaves the Route slot empty and carries no Run reason codes until agent runs exist", async () => {
+    await ticketIn("awaiting_approval");
+
+    expect(await listTickets({ db: db(), queue: "awaiting_approval" })).toMatchObject([{ route: null, reasonCodes: [] }]);
+  });
+
+  it("shows why a Ticket needs the Operator", async () => {
+    const id = await newTicket({ at: start });
+    await moveTo(id, "needs_operator", "has_attachment");
+
+    expect(await listTickets({ db: db(), queue: "needs_operator" })).toMatchObject([
+      { id, route: null, reasonCodes: ["has_attachment"] },
+    ]);
+  });
+
+  it("finds nothing for a single Route, since no Ticket has a Route before agent runs exist", async () => {
+    await ticketIn("awaiting_approval");
+
+    expect(await listTickets({ db: db(), queue: "all", routeFilter: "all" })).toHaveLength(1);
+    expect(await listTickets({ db: db(), queue: "all", routeFilter: "approval" })).toEqual([]);
+  });
+});
