@@ -35,7 +35,7 @@ docker compose exec web npm run operator -- create <email> <name>
 For a dev Operator, set `DEV_OPERATOR_PASSWORD` in your gitignored `.env` and pipe it in:
 
 ```sh
-. ./.env && printf '%s\n' "$DEV_OPERATOR_PASSWORD" | docker compose exec -T web npm run operator -- create <email> <name> --password-stdin
+grep '^DEV_OPERATOR_PASSWORD=' .env | cut -d= -f2- | docker compose exec -T web npm run operator -- create <email> <name> --password-stdin
 ```
 
 `npm run operator -- list`, `reset-password`, `deactivate` and `reactivate` work the same way. Outside Docker, drop the `docker compose exec web` part.
