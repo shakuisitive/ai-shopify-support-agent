@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { cn } from "cn";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { signInAction, type SignInFormState } from "./actions";
@@ -10,7 +10,7 @@ const initialState: SignInFormState = { failed: false, email: "" };
 
 export function SignInForm() {
   const [state, action, pending] = useActionState(signInAction, initialState);
-  const fieldError = cn(state.failed && "border-red-300");
+  const failedFieldClass = cn(state.failed && "border-red-300");
 
   return (
     <>
@@ -29,7 +29,7 @@ export function SignInForm() {
             type="email"
             autoComplete="username"
             defaultValue={state.email}
-            className={cn("h-10", fieldError)}
+            className={cn("h-10", failedFieldClass)}
             required
           />
         </label>
@@ -39,7 +39,7 @@ export function SignInForm() {
             name="password"
             type="password"
             autoComplete="current-password"
-            className={cn("h-10", fieldError)}
+            className={cn("h-10", failedFieldClass)}
             required
           />
         </label>

@@ -1,6 +1,6 @@
 "use server";
 
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { appDb } from "../../src/db/app-db";
 import { SIGN_IN_SESSION_LIFETIME_MS, signIn } from "../../src/operators/sign-in";
@@ -12,10 +12,9 @@ export type SignInFormState = { failed: boolean; email: string };
 export async function signInAction(_previous: SignInFormState, form: FormData): Promise<SignInFormState> {
   const email = String(form.get("email") ?? "");
   const password = String(form.get("password") ?? "");
-  const forwardedFor = (await headers()).get("x-forwarded-for");
-  const ip = forwardedFor?.split(",").at(-1)?.trim() || "unknown";
-
-  const result = await signIn({ db: appDb(), email, password, ip, now: new Date() });
+  // The client IP isn't read yet: nothing in sign-in uses it. X-Forwarded-For can be faked by the
+  // client, so it must not be trusted unless the app sits behind a proxy that appends it.
+  const result = await signIn({ db: appDb(), email, password, ip: "unknown", now: new Date() });
   if (!result.ok) return { failed: true, email };
 
   (await cookies()).set(

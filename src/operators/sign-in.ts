@@ -20,10 +20,15 @@ function dummyHash(hashing: PasswordHashing = {}): Promise<string> {
   const key = JSON.stringify(hashing);
   let hash = dummyHashes.get(key);
   if (!hash) {
-    hash = hashPassword(randomBytes(32).toString("base64url"), hashing);
+    hash = hashPassword(randomSecret(), hashing);
     dummyHashes.set(key, hash);
   }
   return hash;
+}
+
+/** 32 bytes from the platform CSPRNG, base64url encoded. */
+function randomSecret(): string {
+  return randomBytes(32).toString("base64url");
 }
 
 function hashToken(token: string): Buffer {
@@ -56,7 +61,7 @@ export async function signIn(input: {
   }
   if (!(await verifyPassword(operator.passwordHash, input.password))) return { ok: false };
 
-  const token = randomBytes(32).toString("base64url");
+  const token = randomSecret();
   const expiresAt = new Date(now.getTime() + SIGN_IN_SESSION_LIFETIME_MS);
   await db.transaction(async (tx) => {
     await tx.insert(operatorSessions).values({
