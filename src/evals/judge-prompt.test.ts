@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildCancelOrder, buildRefundOrder, buildSendReply, buildUpdateShippingAddress } from "../store/actions";
 import type { Snapshot } from "../store/snapshot";
-import { describePlannedActions, renderJudgePrompt, type JudgeInput } from "./judge-prompt";
+import { describePlannedActions, renderJudgePrompt, renderOrderFacts, type JudgeInput } from "./judge-prompt";
 
 const INPUT: JudgeInput = {
   messages: [{ direction: "inbound", newContent: "Where is my order?", hasAttachment: false, bodyTruncated: false }],
@@ -97,5 +97,68 @@ describe("describePlannedActions", () => {
 
     expect(describePlannedActions([reply], snapshot())).toEqual([]);
     expect(describePlannedActions([], null)).toEqual([]);
+  });
+});
+
+const ZONE = "America/New_York";
+
+const order = (over: Partial<Snapshot> = {}): Snapshot => ({
+  schemaVersion: 1,
+  orderId: ORDER_ID,
+  name: "#1001",
+  email: "dana.example@example.com",
+  customerFirstName: "Dana",
+  processedAt: "2026-11-01T15:00:00Z",
+  currency: "USD",
+  fulfillmentStatus: "FULFILLED",
+  financialStatus: "PARTIALLY_REFUNDED",
+  returnStatus: "NO_RETURN",
+  cancelledAt: null,
+  cancelReason: null,
+  lineItems: [{ id: "gid://shopify/LineItem/1", title: "Canvas Tote", quantity: 1, fulfilledQuantity: 1, refundedQuantity: 0, unfulfilledQuantity: 0 }],
+  totals: { orderTotal: { amount: "24.0", currencyCode: "USD" }, totalRefunded: { amount: "5.0", currencyCode: "USD" } },
+  refunds: [{ id: "gid://shopify/Refund/1", amount: { amount: "5.0", currencyCode: "USD" }, createdAt: "2026-12-18T15:00:00Z", note: null }],
+  shippingAddress: null,
+  fulfillments: [
+    {
+      id: "gid://shopify/Fulfillment/1",
+      createdAt: "2026-11-03T15:00:00Z",
+      status: "SUCCESS",
+      displayStatus: "DELIVERED",
+      carrier: "Parcelway",
+      trackingNumber: "PW1",
+      trackingUrl: null,
+      estimatedDeliveryAt: null,
+      deliveredAt: "2026-11-09T19:05:00Z",
+      events: [],
+    },
+  ],
+  ...over,
+});
+
+describe("renderOrderFacts", () => {
+  const today = "2026-12-19T15:00:00Z";
+
+  it("gives the calendar days before today, in the store's zone, next to placed, shipped, delivered and refund dates", () => {
+    const facts = renderOrderFacts({ today, orders: [order()], timeZone: ZONE });
+
+    expect(facts).toContain("- placed: 2026-11-01 10:00 -05:00 (48 days before today)");
+    expect(facts).toContain("- refund of 5.00 USD on 2026-12-18 10:00 -05:00 (1 day before today)");
+    expect(facts).toContain("shipped: 2026-11-03 10:00 -05:00 (46 days before today)");
+    expect(facts).toContain("delivered: 2026-11-09 14:05 -05:00 (40 days before today)");
+    expect(facts).toContain("estimated delivery: none;");
+  });
+
+  it("says today for a date on today, and counts a cancel date too", () => {
+    const facts = renderOrderFacts({ today, orders: [order({ cancelledAt: "2026-12-19T13:00:00Z", cancelReason: "CUSTOMER" })], timeZone: ZONE });
+
+    expect(facts).toContain("- cancelled: 2026-12-19 08:00 -05:00 (today) (CUSTOMER)");
+  });
+
+  it("counts by the store's calendar day, not by 24-hour periods", () => {
+    // 23:30 the evening before is one calendar day back, though only 15.5 hours earlier.
+    const facts = renderOrderFacts({ today, orders: [order({ processedAt: "2026-12-19T04:30:00Z" })], timeZone: ZONE });
+
+    expect(facts).toContain("- placed: 2026-12-18 23:30 -05:00 (1 day before today)");
   });
 });

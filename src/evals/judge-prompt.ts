@@ -9,6 +9,7 @@ import type { TicketMessage } from "../agent/ticket-input";
 import type { ActionPayload, CancelOrderVariables, RefundOrderVariables, UpdateShippingAddressVariables } from "../store/actions";
 import type { PolicySection } from "../store/policy";
 import type { Snapshot, SnapshotAddress } from "../store/snapshot";
+import { calendarDaysBetween, inStoreZone } from "../agent/dates";
 import { formatInZone } from "../store/time";
 
 /** Everything the judge is given, and nothing else. */
@@ -108,10 +109,13 @@ export function renderPolicyText(sections: readonly PolicySection[]): string {
 
 /**
  * The facts of the case's orders as plain lines, with every date-time in the store's zone. The
- * customer's email and the Shopify ids are left out: a reply never needs them.
+ * placed, cancelled, refund, shipped and delivered dates also carry their calendar days before
+ * today, counted in the store's zone as the date rules count them, so the reviewer need not count
+ * across months. The customer's email and the Shopify ids are left out: a reply never needs them.
  */
 export function renderOrderFacts({ today, orders, timeZone }: { today: string; orders: readonly Snapshot[]; timeZone: string }): string {
   const when = (iso: string | null) => (iso === null ? "none" : formatInZone(iso, timeZone));
+  const dated = (iso: string | null) => (iso === null ? "none" : `${formatInZone(iso, timeZone)} (${relativeDays(iso, today, timeZone)})`);
   const money = (m: { amount: string; currencyCode: string }) => `${Number(m.amount).toFixed(2)} ${m.currencyCode}`;
   const lines = [`Today: ${formatInZone(today, timeZone)}`];
   if (orders.length === 0) lines.push("No order is involved.");
@@ -121,28 +125,36 @@ export function renderOrderFacts({ today, orders, timeZone }: { today: string; o
       "",
       `Order ${o.name}`,
       `- customer first name: ${o.customerFirstName ?? "unknown"}`,
-      `- placed: ${when(o.processedAt)}`,
+      `- placed: ${dated(o.processedAt)}`,
       `- fulfillment status: ${o.fulfillmentStatus}`,
       `- payment status: ${o.financialStatus ?? "unknown"}`,
-      `- cancelled: ${o.cancelledAt === null ? "no" : `${when(o.cancelledAt)}${o.cancelReason === null ? "" : ` (${o.cancelReason})`}`}`,
+      `- cancelled: ${o.cancelledAt === null ? "no" : `${dated(o.cancelledAt)}${o.cancelReason === null ? "" : ` (${o.cancelReason})`}`}`,
       "- items:",
       ...o.lineItems.map(
         (l) => `  - ${l.quantity} x ${l.title}: ${l.fulfilledQuantity} fulfilled, ${l.unfulfilledQuantity} unfulfilled, ${l.refundedQuantity} refunded`,
       ),
       `- order total: ${money(o.totals.orderTotal)}`,
       `- total refunded: ${money(o.totals.totalRefunded)}`,
-      ...o.refunds.map((r) => `- refund of ${money(r.amount)} on ${when(r.createdAt)}`),
+      ...o.refunds.map((r) => `- refund of ${money(r.amount)} on ${dated(r.createdAt)}`),
       `- shipping address: ${o.shippingAddress === null ? "none" : addressText(o.shippingAddress)}`,
     );
     for (const f of o.fulfillments) {
       lines.push(
         `- shipment: ${f.displayStatus ?? f.status}, carrier ${f.carrier ?? "unknown"}, tracking ${f.trackingUrl ?? f.trackingNumber ?? "none"}`,
-        `  - shipped: ${when(f.createdAt)}; estimated delivery: ${when(f.estimatedDeliveryAt)}; delivered: ${when(f.deliveredAt)}`,
+        `  - shipped: ${dated(f.createdAt)}; estimated delivery: ${when(f.estimatedDeliveryAt)}; delivered: ${dated(f.deliveredAt)}`,
         ...f.events.map((e) => `  - ${when(e.happenedAt)} ${e.status}${e.message === null ? "" : `: ${e.message}`}`),
       );
     }
   }
   return lines.join("\n");
+}
+
+/** How many of the store's calendar days `iso` falls before (or after) `today`. */
+function relativeDays(iso: string, today: string, timeZone: string): string {
+  const days = calendarDaysBetween(inStoreZone(iso, timeZone), inStoreZone(today, timeZone));
+  if (days === 0) return "today";
+  const count = Math.abs(days);
+  return `${count} day${count === 1 ? "" : "s"} ${days > 0 ? "before" : "after"} today`;
 }
 
 function addressText(a: SnapshotAddress): string {
