@@ -183,6 +183,13 @@ describe("renderReport", () => {
     expect(text).toMatch(/\b3 eval cases\b/);
   });
 
+  it("points to the hand-written findings, which every run leaves in place", () => {
+    const lines = render().split("\n");
+    const gate = lines.findIndex((l) => l.startsWith("**Gate:"));
+
+    expect(lines[gate + 2]).toBe("What these numbers mean, and the findings and fixes behind them, are in [FINDINGS.md](FINDINGS.md).");
+  });
+
   it("puts every gated metric beside its target and says which missed", () => {
     const text = render();
     const row = (name: string) => text.split("\n").find((l) => l.toLowerCase().includes(name)) ?? "";

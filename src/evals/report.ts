@@ -22,6 +22,8 @@ export const EVAL_RESULTS_FILE = "evals/results.json";
 
 /** The committed report of the latest full backtest, relative to the repo root. */
 export const EVAL_REPORT_FILE = "evals/REPORT.md";
+/** The hand-written account of the backtest that REPORT.md links to; no run writes it. */
+export const EVAL_FINDINGS_FILE = "evals/FINDINGS.md";
 
 const route = z.enum(ROUTES);
 const micros = z.number().nonnegative();
@@ -172,7 +174,10 @@ const day = (iso: string | Date) => (typeof iso === "string" ? iso : iso.toISOSt
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const ids = (list: readonly string[]) => list.map((id) => `\`${id}\``).join(", ");
 
-/** REPORT.md for a full backtest. */
+/**
+ * REPORT.md for a full backtest. It is rewritten on every run, so the hand-written account of what
+ * the numbers mean lives beside it in FINDINGS.md, which it links to.
+ */
 export function renderReport(input: ReportInput): string {
   const { report, scored } = input;
   const { metrics } = scored;
@@ -184,6 +189,8 @@ export function renderReport(input: ReportInput): string {
     `Run on ${day(input.ranAt)} with \`${report.modelId}\` over ${plural(input.cases.length, "eval case")}.`,
     "",
     gateLine,
+    "",
+    "What these numbers mean, and the findings and fixes behind them, are in [FINDINGS.md](FINDINGS.md).",
     "",
     "## Metrics",
     "",

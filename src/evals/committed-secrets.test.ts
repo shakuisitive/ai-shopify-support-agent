@@ -2,14 +2,14 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { findCommittedSecret } from "./committed-secrets";
-import { EVAL_REPORT_FILE, EVAL_RESULTS_FILE } from "./report";
+import { EVAL_FINDINGS_FILE, EVAL_REPORT_FILE, EVAL_RESULTS_FILE } from "./report";
 import { EVAL_CACHE_DIR } from "./runner";
 
 const root = join(__dirname, "..", "..");
 const filesIn = (dir: string) => readdirSync(join(root, dir)).map((f) => join(dir, f));
 const committed = [
   ...filesIn(EVAL_CACHE_DIR),
-  ...[EVAL_RESULTS_FILE, EVAL_REPORT_FILE].filter((f) => existsSync(join(root, f))),
+  ...[EVAL_RESULTS_FILE, EVAL_REPORT_FILE, EVAL_FINDINGS_FILE].filter((f) => existsSync(join(root, f))),
   ...filesIn("src/evals/cases"),
 ];
 
