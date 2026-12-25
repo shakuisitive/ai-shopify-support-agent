@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { appDb } from "../../src/db/app-db";
 import { appClientIp } from "../../src/operators/app-client-ip";
 import { appSignInSessionLifetimes } from "../../src/operators/app-sign-in-lifetimes";
+import { safeReturnPath } from "../../src/operators/return-path";
 import { signIn, signInCookieMaxAgeSeconds } from "../../src/operators/sign-in";
 import { SIGN_IN_COOKIE, signInCookieOptions } from "../../src/operators/sign-in-cookie";
 
@@ -28,5 +29,5 @@ export async function signInAction(_previous: SignInFormState, form: FormData): 
       production: process.env.NODE_ENV === "production",
     }),
   );
-  redirect("/");
+  redirect(safeReturnPath(String(form.get("next") ?? "")));
 }

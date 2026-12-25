@@ -83,6 +83,11 @@ export async function reactivateOperator(input: { db: Db; now: Date; email: stri
   return row ? { ok: true } : { ok: false, error: "unknown_email" };
 }
 
+/** How many Operators exist, active or not. 0 means a fresh install where no one can sign in yet. */
+export async function operatorCount(input: { db: Db }): Promise<number> {
+  return input.db.$count(operators);
+}
+
 /** What `list` shows about an Operator. Never the password hash. */
 export type OperatorListing = {
   email: string;

@@ -8,7 +8,7 @@ import { signInAction, type SignInFormState } from "./actions";
 
 const initialState: SignInFormState = { failed: false, email: "" };
 
-export function SignInForm() {
+export function SignInForm({ next }: { next: string }) {
   const [state, action, pending] = useActionState(signInAction, initialState);
   const failedFieldClass = cn(state.failed && "border-red-300");
 
@@ -22,6 +22,7 @@ export function SignInForm() {
 
       {/* After each attempt React resets the form: the email comes back from state, the password stays empty. */}
       <form action={action} className="mt-5 space-y-4">
+        <input type="hidden" name="next" value={next} />
         <label className="block space-y-1.5">
           <span className="text-sm font-medium">Email</span>
           <Input

@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { operators } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
-import { createOperator, deactivateOperator, listOperators, reactivateOperator, resetPassword } from "./operators";
+import {
+  createOperator,
+  deactivateOperator,
+  listOperators,
+  operatorCount,
+  reactivateOperator,
+  resetPassword,
+} from "./operators";
 import { verifyPassword } from "./password";
 import { findSignedInOperator, signIn } from "./sign-in";
 import { TEST_PASSWORD_HASHING } from "./testing";
@@ -246,5 +253,15 @@ describe("createOperator checks", () => {
     const result = await create({ name: "  Sam Rivera " });
 
     expect(result.ok && result.operator.name).toBe("Sam Rivera");
+  });
+});
+
+describe("operatorCount", () => {
+  it("is 0 on a fresh database and 1 after a create", async () => {
+    expect(await operatorCount({ db: db() })).toBe(0);
+
+    await create();
+
+    expect(await operatorCount({ db: db() })).toBe(1);
   });
 });
