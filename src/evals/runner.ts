@@ -236,9 +236,10 @@ async function runCase(c: EvalCase, input: EvalRunInput, mode: CacheMode): Promi
 
   let judge: JudgeOutcome | null = null;
   const reply = run.kind === "completed" && run.result.route !== "escalate" ? run.result.draft?.reply : undefined;
-  if (input.models.judge !== undefined && c.tags.includes("judge") && reply !== undefined) {
+  if (input.models.judge !== undefined && c.tags.includes("judge") && reply !== undefined && run.kind === "completed") {
     try {
-      judge = { kind: "scored", score: await judgeReply(await judgeInputFor(c, reply), throughCache(input.models.judge, "judge")) };
+      const judgeInput = await judgeInputFor(c, reply, { actions: run.result.actions, snapshot: run.result.snapshot });
+      judge = { kind: "scored", score: await judgeReply(judgeInput, throughCache(input.models.judge, "judge")) };
     } catch (error) {
       judge = failureOf(error, calls.cacheKeys);
     }

@@ -475,6 +475,17 @@ describe("the judge", () => {
     expect(asked).not.toMatch(/\bapproval\b/i);
     expect(asked).not.toMatch(/\broute\b/i);
   });
+
+  it("shows the judge the Run's planned refund with its amount and line, so a reply that states them is backed", async () => {
+    const judge = judgeModel();
+
+    await runEvals({ ...metered(), cases: [BOB_REFUND], models: { agent: labeledModel(BOB_REFUND), judge }, cacheMode: "live", cacheDir: dir });
+
+    const asked = askedText(judge.doGenerateCalls[0]!);
+    expect(asked).toMatch(/Planned actions[^"]*once the team has approved/);
+    expect(asked).toMatch(/refund 32\.00 USD for 1 x Linen Apron/);
+    expect(asked).not.toContain("gid://");
+  });
 });
 
 describe("what the judge scores", () => {

@@ -1,10 +1,12 @@
 /**
  * The judge's prompt. It sees what a careful reviewer of the reply would: the customer's Messages,
- * the facts of the orders the case is about, the Store policy and the reply. It never sees the
- * labels, the Route or any Reason code, so it judges the reply rather than agreeing with an answer
- * key. Like the agent's prompts, nothing here is volatile, so a recorded judge answer replays.
+ * the facts of the orders the case is about, the Actions planned alongside the reply, the Store
+ * policy and the reply. It never sees the labels, the Route or any Reason code, so it judges the
+ * reply rather than agreeing with an answer key. A planned Action is shown because a reply that
+ * confirms a refund, cancel or address change states its amount and lines from it. Like the agent's prompts, nothing here is volatile, so a recorded judge answer replays.
  */
 import type { TicketMessage } from "../agent/ticket-input";
+import type { ActionPayload, CancelOrderVariables, RefundOrderVariables, UpdateShippingAddressVariables } from "../store/actions";
 import type { PolicySection } from "../store/policy";
 import type { Snapshot, SnapshotAddress } from "../store/snapshot";
 import { formatInZone } from "../store/time";
@@ -17,6 +19,8 @@ export interface JudgeInput {
   orderFacts: string;
   /** Every Policy section, as text. */
   policyText: string;
+  /** The Actions planned with the reply, as text. Absent or empty when the reply is all there is. */
+  plannedActions?: readonly string[];
   reply: string;
 }
 
@@ -44,11 +48,57 @@ export function renderJudgePrompt(input: JudgeInput): string {
     ...messages,
     "Store records:",
     input.orderFacts,
+    ...(input.plannedActions === undefined || input.plannedActions.length === 0
+      ? []
+      : [
+          "Planned actions on record, each made only once the team has approved it. A reply may tell the customer about them:",
+          input.plannedActions.map((a) => `- ${a}`).join("\n"),
+        ]),
     "Store policy:",
     input.policyText,
     "The reply to review:",
     `[reply]\n${input.reply}\n[end of reply]`,
   ].join("\n\n");
+}
+
+/**
+ * A Run's planned Actions as plain lines, with no ids: a refund's amount and lines, whether a cancel
+ * refunds the payment, an address change's new address. The reply itself is not an Action here.
+ */
+export function describePlannedActions(
+  actions: readonly ActionPayload[],
+  snapshot: Pick<Snapshot, "orderId" | "name" | "currency" | "lineItems"> | null,
+): string[] {
+  const orderName = (orderId: string | undefined) => (snapshot !== null && snapshot.orderId === orderId ? snapshot.name : "the order");
+  const titleOf = (lineItemId: string) => snapshot?.lineItems.find((l) => l.id === lineItemId)?.title ?? "an item";
+  const texts: string[] = [];
+  for (const a of actions) {
+    let text: string;
+    switch (a.kind) {
+      case "send_reply":
+        continue;
+      case "refund_order": {
+        const { refundLineItems, transactions } = (a as ActionPayload<RefundOrderVariables>).variables.input;
+        const amount = transactions.reduce((sum, t) => sum + Number(t.amount), 0).toFixed(2);
+        const lines = refundLineItems.map((l) => `${l.quantity} x ${titleOf(l.lineItemId)}`).join(", ");
+        text = `refund ${amount}${snapshot === null ? "" : ` ${snapshot.currency}`} for ${lines}`;
+        break;
+      }
+      case "cancel_order":
+        text =
+          (a as ActionPayload<CancelOrderVariables>).variables.refundMethod === undefined
+            ? "cancel the order, with no refund"
+            : "cancel the order and refund the payment to the original payment method";
+        break;
+      case "update_shipping_address": {
+        const { address1, address2, city, provinceCode, zip, countryCode } = (a as ActionPayload<UpdateShippingAddressVariables>).variables.input.shippingAddress;
+        text = `change the delivery address to ${[address1, address2, city, provinceCode, zip, countryCode].filter((part) => part !== null).join(", ")}`;
+        break;
+      }
+    }
+    texts.push(`Order ${orderName(a.orderId)}: ${text}`);
+  }
+  return texts;
 }
 
 /** The Store policy as text, every section under its title. */
