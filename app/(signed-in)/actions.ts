@@ -9,7 +9,7 @@ import { SIGN_IN_COOKIE, SIGN_IN_PATH } from "../../src/operators/sign-in-cookie
 
 /** Ends this browser's sign-in session on the server, so the cookie is useless even if copied. */
 export async function signOutAction(): Promise<void> {
-  await requireOperator();
+  await requireOperator({ onSignedOut: "unauthorized" });
   const cookieStore = await cookies();
   const token = cookieStore.get(SIGN_IN_COOKIE)?.value;
   if (token) await signOut({ db: appDb(), token });

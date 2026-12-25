@@ -15,3 +15,9 @@ export function signInCookieOptions(input: { maxAgeSeconds: number; production: 
     maxAge: input.maxAgeSeconds,
   } as const;
 }
+
+/**
+ * The path and query a request asked for, set by the Proxy so a page's guard can send an Operator
+ * whose sign-in session has ended to sign-in with the right return page.
+ */
+export const REQUESTED_PATH_HEADER = "x-requested-path";

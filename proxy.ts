@@ -1,16 +1,20 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { SIGN_IN_COOKIE, SIGN_IN_PATH } from "./src/operators/sign-in-cookie";
+import { signInPathFor } from "./src/operators/return-path";
+import { REQUESTED_PATH_HEADER, SIGN_IN_COOKIE } from "./src/operators/sign-in-cookie";
 
 /**
  * Sends visitors with no sign-in cookie to sign-in. This is only a shortcut: it never opens the
- * database and never decides access. Every page still calls requireOperator().
+ * database and never decides access. Every page still calls requireOperator(), which reads the
+ * asked-for path from the header set here when the cookie's sign-in session has ended.
  */
 export function proxy(request: NextRequest) {
-  if (request.cookies.has(SIGN_IN_COOKIE)) return NextResponse.next();
-  const signIn = new URL(SIGN_IN_PATH, request.url);
   const asked = request.nextUrl.pathname + request.nextUrl.search;
-  if (asked !== "/") signIn.searchParams.set("next", asked);
-  return NextResponse.redirect(signIn);
+  if (!request.cookies.has(SIGN_IN_COOKIE)) {
+    return NextResponse.redirect(new URL(signInPathFor(asked), request.url));
+  }
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set(REQUESTED_PATH_HEADER, asked);
+  return NextResponse.next({ request: { headers: requestHeaders } });
 }
 
 export const config = {

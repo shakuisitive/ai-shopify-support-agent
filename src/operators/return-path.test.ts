@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { safeReturnPath } from "./return-path";
+import { safeReturnPath, signInPathFor } from "./return-path";
 
 describe("safeReturnPath", () => {
   it("keeps a path on this site, with its query", () => {
@@ -16,5 +16,20 @@ describe("safeReturnPath", () => {
     ["empty input", ""],
   ])("sends %s home", (_case, raw) => {
     expect(safeReturnPath(raw)).toBe("/");
+  });
+});
+
+describe("signInPathFor", () => {
+  it("carries the asked-for path, with its query, as next", () => {
+    expect(signInPathFor("/tickets/42?x=1")).toBe("/sign-in?next=%2Ftickets%2F42%3Fx%3D1");
+  });
+
+  it("leaves next off for home", () => {
+    expect(signInPathFor("/")).toBe("/sign-in");
+  });
+
+  it("leaves next off for a path that would leave this site", () => {
+    expect(signInPathFor("//evil.example")).toBe("/sign-in");
+    expect(signInPathFor("")).toBe("/sign-in");
   });
 });

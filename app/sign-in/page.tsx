@@ -28,9 +28,12 @@ export default async function SignInPage({
         </div>
         <Card className="gap-0 p-6">
           <h1 className="text-xl font-semibold">Sign in</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            For store staff. Ask the person who set up the app for an account.
-          </p>
+          {/* On a fresh install only the create-command message shows. */}
+          {freshInstall ? null : (
+            <p className="mt-1 text-sm text-slate-500">
+              For store staff. Ask the person who set up the app for an account.
+            </p>
+          )}
           {freshInstall ? (
             <p className="mt-5 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
               No Operators yet. Run{" "}
@@ -40,9 +43,11 @@ export default async function SignInPage({
           ) : (
             <SignInForm next={typeof next === "string" ? next : ""} />
           )}
-          <p className="mt-4 text-center text-xs text-slate-400">
-            Forgot your password? Ask the person who set up the app to reset it.
-          </p>
+          {freshInstall ? null : (
+            <p className="mt-4 text-center text-xs text-slate-400">
+              Forgot your password? Ask the person who set up the app to reset it.
+            </p>
+          )}
         </Card>
       </div>
     </div>
