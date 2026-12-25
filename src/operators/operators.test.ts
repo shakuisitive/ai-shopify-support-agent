@@ -212,13 +212,12 @@ describe("listOperators", () => {
     await deactivateOperator({ db: db(), now: later, email: "kim@store.example" });
 
     expect(await listOperators({ db: db(), now })).toEqual([
-      { email: "sam@store.example", name: "Sam Rivera", active: true, createdAt: now, deactivatedAt: null, lastSignInAt: now },
+      { email: "sam@store.example", name: "Sam Rivera", active: true, createdAt: now, lastSignInAt: now },
       {
         email: "kim@store.example",
         name: "Kim Lee",
         active: false,
         createdAt: later,
-        deactivatedAt: later,
         lastSignInAt: null,
       },
     ]);

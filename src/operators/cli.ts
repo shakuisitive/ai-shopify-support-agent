@@ -4,6 +4,7 @@ import {
   createOperator,
   deactivateOperator,
   listOperators,
+  looksLikeEmail,
   normaliseEmail,
   reactivateOperator,
   resetPassword,
@@ -52,7 +53,7 @@ export async function runOperatorCli(deps: OperatorCliDeps): Promise<number> {
       case "create":
         return await create(deps, rest);
       case "reset-password":
-        return await reset(deps, rest);
+        return await resetPasswordCommand(deps, rest);
       case "deactivate":
         return await deactivate(deps, rest);
       case "reactivate":
@@ -68,6 +69,7 @@ export async function runOperatorCli(deps: OperatorCliDeps): Promise<number> {
   }
 }
 
+
 /**
  * Splits a command's arguments into exactly `names.length` positionals and whether
  * --password-stdin was given. An extra argument may be a password typed by mistake, so it is
@@ -77,25 +79,40 @@ function parseArgs(
   command: string,
   rest: readonly string[],
   names: readonly string[],
-  options: { takesPassword: boolean },
+  options: { takesPassword: boolean; extraHint?: string },
 ): { positional: string[]; fromStdin: boolean } {
   const fromStdin = options.takesPassword && rest.includes(PASSWORD_STDIN);
   const positional = options.takesPassword ? rest.filter((a) => a !== PASSWORD_STDIN) : [...rest];
   if (positional.length < names.length) throw new CliFailure(USAGE);
   if (positional.length > names.length) {
     const takes = names.length === 0 ? "takes no arguments" : `takes only ${names.join(" ")}`;
-    const hint = names.includes("<name>") ? " (quote a name with spaces)" : "";
     const where = options.takesPassword
       ? `type it at the prompt or use ${PASSWORD_STDIN}`
-      : `create and reset-password read it from a hidden prompt or ${PASSWORD_STDIN}`;
-    throw new CliFailure(`${command} ${takes}${hint}; a password is never an argument, ${where}`);
+      : `passwords are read from a hidden prompt or ${PASSWORD_STDIN}`;
+    throw new CliFailure(`${command} ${takes}${options.extraHint ?? ""}; a password is never an argument, ${where}`);
   }
   return { positional, fromStdin };
 }
 
+/**
+ * The email argument, normalised. Checked before any prompt so a typo fails at once. Something
+ * not shaped like an email may be a password typed in the wrong place, so it is never repeated back.
+ */
+function emailArg(raw: string): string {
+  const email = normaliseEmail(raw);
+  if (!looksLikeEmail(email)) {
+    throw new CliFailure("the email isn't shaped like an email address (it isn't repeated here in case it was a password)");
+  }
+  return email;
+}
+
 async function create(deps: OperatorCliDeps, rest: readonly string[]): Promise<number> {
-  const { positional, fromStdin } = parseArgs("create", rest, ["<email>", "<name>"], { takesPassword: true });
-  const [email, name] = positional as [string, string];
+  const { positional, fromStdin } = parseArgs("create", rest, ["<email>", "<name>"], {
+    takesPassword: true,
+    extraHint: " (quote a name with spaces)",
+  });
+  const email = emailArg(positional[0]!);
+  const name = positional[1]!;
 
   const password = await readNewPassword(deps, fromStdin);
 
@@ -105,33 +122,33 @@ async function create(deps: OperatorCliDeps, rest: readonly string[]): Promise<n
   return 0;
 }
 
-async function reset(deps: OperatorCliDeps, rest: readonly string[]): Promise<number> {
+async function resetPasswordCommand(deps: OperatorCliDeps, rest: readonly string[]): Promise<number> {
   const { positional, fromStdin } = parseArgs("reset-password", rest, ["<email>"], { takesPassword: true });
-  const [email] = positional as [string];
+  const email = emailArg(positional[0]!);
 
   const password = await readNewPassword(deps, fromStdin);
 
   const result = await resetPassword({ db: deps.db, now: deps.now, email, password, hashing: deps.hashing });
   if (!result.ok) throw new CliFailure(errorMessage(result.error, email));
-  deps.out.write(`Reset the password for ${normaliseEmail(email)} and ended all of their sign-in sessions\n`);
+  deps.out.write(`Reset the password for ${email} and ended all of their sign-in sessions\n`);
   return 0;
 }
 
 async function deactivate(deps: OperatorCliDeps, rest: readonly string[]): Promise<number> {
-  const [email] = parseArgs("deactivate", rest, ["<email>"], { takesPassword: false }).positional as [string];
+  const email = emailArg(parseArgs("deactivate", rest, ["<email>"], { takesPassword: false }).positional[0]!);
 
   const result = await deactivateOperator({ db: deps.db, now: deps.now, email });
   if (!result.ok) throw new CliFailure(errorMessage(result.error, email));
-  deps.out.write(`Deactivated ${normaliseEmail(email)} and ended all of their sign-in sessions\n`);
+  deps.out.write(`Deactivated ${email} and ended all of their sign-in sessions\n`);
   return 0;
 }
 
 async function reactivate(deps: OperatorCliDeps, rest: readonly string[]): Promise<number> {
-  const [email] = parseArgs("reactivate", rest, ["<email>"], { takesPassword: false }).positional as [string];
+  const email = emailArg(parseArgs("reactivate", rest, ["<email>"], { takesPassword: false }).positional[0]!);
 
   const result = await reactivateOperator({ db: deps.db, now: deps.now, email });
   if (!result.ok) throw new CliFailure(errorMessage(result.error, email));
-  deps.out.write(`Reactivated ${normaliseEmail(email)}; they can sign in with their existing password\n`);
+  deps.out.write(`Reactivated ${email}; they can sign in with their existing password\n`);
   return 0;
 }
 
@@ -167,11 +184,11 @@ function formatTable(header: string[], rows: string[][]): string {
 function errorMessage(error: CreateOperatorError | ResetPasswordError, email: string): string {
   switch (error) {
     case "duplicate_email":
-      return `an Operator with the email ${normaliseEmail(email)} already exists`;
+      return `an Operator with the email ${email} already exists`;
     case "unknown_email":
-      return `no Operator has the email ${normaliseEmail(email)}`;
+      return `no Operator has the email ${email}`;
     case "invalid_email":
-      return `${normaliseEmail(email)} doesn't look like an email address`;
+      return "the email isn't shaped like an email address";
     case "empty_name":
       return "the name can't be empty";
     case "password_length":

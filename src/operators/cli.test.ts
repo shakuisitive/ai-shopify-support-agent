@@ -197,7 +197,7 @@ async function stillSignedIn(token: string): Promise<boolean> {
   return (await findSignedInOperator({ db: db(), token, now, lifetimes })) !== null;
 }
 
-function oneLine(text: string): string[] {
+function lines(text: string): string[] {
   return text.trimEnd().split("\n");
 }
 
@@ -206,15 +206,15 @@ describe("operator create checks", () => {
     const result = await run(["create", "sam@store.example", "  ", "--password-stdin"], { stdin: `${password}\n` });
 
     expect(result.code).toBe(1);
-    expect(oneLine(result.err)).toEqual([expect.stringMatching(/name/i)]);
+    expect(lines(result.err)).toEqual([expect.stringMatching(/name/i)]);
     expect(await storedHash("sam@store.example")).toBeUndefined();
   });
 
-  it("refuses an email that isn't shaped like an email, naming it", async () => {
+  it("refuses an email that isn't shaped like an email with a one-line reason", async () => {
     const result = await run(["create", "sam-at-store", "Sam Rivera", "--password-stdin"], { stdin: `${password}\n` });
 
     expect(result.code).toBe(1);
-    expect(oneLine(result.err)).toEqual([expect.stringContaining("sam-at-store")]);
+    expect(lines(result.err)).toEqual([expect.stringMatching(/email/i)]);
   });
 });
 
@@ -227,7 +227,7 @@ describe("operator reset-password", () => {
 
     expect(result.code).toBe(0);
     expect(result.asked).toHaveLength(2);
-    expect(oneLine(result.out)).toEqual([expect.stringContaining("sam@store.example")]);
+    expect(lines(result.out)).toEqual([expect.stringContaining("sam@store.example")]);
     for (const token of tokens) expect(await stillSignedIn(token)).toBe(false);
     expect((await signInAs(password)).ok).toBe(false);
     expect((await signInAs(newPassword)).ok).toBe(true);
@@ -249,7 +249,7 @@ describe("operator reset-password", () => {
     const result = await run(["reset-password", "sam@store.example"], { prompts: [newPassword, `${newPassword}!`] });
 
     expect(result.code).toBe(1);
-    expect(oneLine(result.err)).toEqual([expect.stringMatching(/match/i)]);
+    expect(lines(result.err)).toEqual([expect.stringMatching(/match/i)]);
     expect((await signInAs(password)).ok).toBe(true);
   });
 
@@ -259,7 +259,7 @@ describe("operator reset-password", () => {
     const result = await run(["reset-password", "sam@store.example"], { prompts: ["elevenchars", "elevenchars"] });
 
     expect(result.code).toBe(1);
-    expect(oneLine(result.err)).toEqual([expect.stringMatching(/12.*128/)]);
+    expect(lines(result.err)).toEqual([expect.stringMatching(/12.*128/)]);
     expect((await signInAs(password)).ok).toBe(true);
   });
 });
@@ -272,7 +272,7 @@ describe("operator deactivate", () => {
     const result = await run(["deactivate", "sam@store.example"]);
 
     expect(result.code).toBe(0);
-    expect(oneLine(result.out)).toEqual([expect.stringContaining("sam@store.example")]);
+    expect(lines(result.out)).toEqual([expect.stringContaining("sam@store.example")]);
     for (const token of tokens) expect(await stillSignedIn(token)).toBe(false);
     expect(await signInAs(password)).toEqual({ ok: false });
   });
@@ -286,7 +286,7 @@ describe("operator reactivate", () => {
     const result = await run(["reactivate", "sam@store.example"]);
 
     expect(result.code).toBe(0);
-    expect(oneLine(result.out)).toEqual([expect.stringContaining("sam@store.example")]);
+    expect(lines(result.out)).toEqual([expect.stringContaining("sam@store.example")]);
     expect((await signInAs(password)).ok).toBe(true);
   });
 });
@@ -302,7 +302,7 @@ describe("operator commands given an unknown email", () => {
     const result = await run(args, { stdin: `${newPassword}\n` });
 
     expect(result.code).toBe(1);
-    expect(oneLine(result.err)).toEqual([expect.stringContaining("kim@store.example")]);
+    expect(lines(result.err)).toEqual([expect.stringContaining("kim@store.example")]);
     expect(result.out).toBe("");
   });
 });
@@ -321,7 +321,7 @@ describe("operator commands given a password as an argument", () => {
     const result = await run(args, { prompts: [newPassword] });
 
     expect(result.code).toBe(1);
-    expect(oneLine(result.err)).toEqual([expect.stringContaining("--password-stdin")]);
+    expect(lines(result.err)).toEqual([expect.stringContaining("--password-stdin")]);
     expect(result.err).toMatch(/prompt/i);
     expect(result.err).not.toContain(newPassword);
     expect(result.asked).toEqual([]);
@@ -340,9 +340,9 @@ describe("operator list", () => {
 
     expect(result.code).toBe(0);
     expect(result.err).toBe("");
-    const lines = oneLine(result.out);
-    const sam = lines.find((l) => l.includes("sam@store.example"));
-    const kim = lines.find((l) => l.includes("kim@store.example"));
+    const listed = lines(result.out);
+    const sam = listed.find((l) => l.includes("sam@store.example"));
+    const kim = listed.find((l) => l.includes("kim@store.example"));
     expect(sam).toMatch(/Sam Rivera.*\bactive\b.*2026-12-25.*2026-12-26 09:30/);
     expect(kim).toMatch(/Kim Lee.*deactivated.*2026-12-25.*never/);
     const rows = await db().select().from(operators);
@@ -382,7 +382,25 @@ describe("operator commands when the database can't be reached", () => {
     });
 
     expect(code).toBe(1);
-    expect(oneLine(err)).toEqual([expect.stringMatching(/database/i)]);
+    expect(lines(err)).toEqual([expect.stringMatching(/database/i)]);
     expect(err).not.toContain(newPassword);
+  });
+});
+
+describe("operator commands given a password where the email goes", () => {
+  it.each([
+    [["create", "Correct Horse Battery", "Sam Rivera"]],
+    [["reset-password", "Correct Horse Battery"]],
+    [["deactivate", "Correct Horse Battery"]],
+    [["reactivate", "Correct Horse Battery"]],
+  ])("%j refuses it before any prompt, without repeating it", async (args) => {
+    await createSam();
+
+    const result = await run(args, { prompts: [newPassword, newPassword] });
+
+    expect(result.code).toBe(1);
+    expect(lines(result.err)).toEqual([expect.stringMatching(/email/i)]);
+    expect(result.err.toLowerCase()).not.toContain("correct horse battery");
+    expect(result.asked).toEqual([]);
   });
 });

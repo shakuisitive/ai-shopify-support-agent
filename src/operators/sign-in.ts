@@ -148,9 +148,8 @@ export async function findSignedInOperator(input: {
     .innerJoin(operators, eq(operators.id, operatorSessions.operatorId))
     .where(eq(operatorSessions.tokenHash, hashToken(input.token)));
   if (!row) return null;
-  // Deactivating deletes the sign-in sessions too; this keeps a row that survived from counting.
-  if (!row.active) return null;
-  if (input.now >= row.absoluteExpiresAt || input.now >= row.idleExpiresAt) {
+  // Deactivating deletes the sign-in sessions too; the active check keeps a row that survived from counting.
+  if (!row.active || input.now >= row.absoluteExpiresAt || input.now >= row.idleExpiresAt) {
     await input.db.delete(operatorSessions).where(eq(operatorSessions.id, row.signInSessionId));
     return null;
   }

@@ -15,7 +15,7 @@ export function normaliseEmail(email: string): string {
 }
 
 /** Shaped like an email: one @, no spaces, and a dot in the domain. Whether it receives mail is never checked. */
-function looksLikeEmail(normalised: string): boolean {
+export function looksLikeEmail(normalised: string): boolean {
   return /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(normalised);
 }
 
@@ -64,16 +64,7 @@ export async function resetPassword(input: {
   if (!passwordLengthOk(input.password)) return { ok: false, error: "password_length" };
 
   const passwordHash = await hashPassword(input.password, input.hashing);
-  return inTransaction(input.db, async (tx) => {
-    const [row] = await tx
-      .update(operators)
-      .set({ passwordHash })
-      .where(eq(operators.email, normaliseEmail(input.email)))
-      .returning({ id: operators.id });
-    if (!row) return { ok: false, error: "unknown_email" } as const;
-    await tx.delete(operatorSessions).where(eq(operatorSessions.operatorId, row.id));
-    return { ok: true } as const;
-  });
+  return updateAndEndSignInSessions(input.db, input.email, { passwordHash });
 }
 
 export type ChangeOperatorResult = { ok: true } | { ok: false; error: "unknown_email" };
@@ -83,25 +74,12 @@ export type ChangeOperatorResult = { ok: true } | { ok: false; error: "unknown_e
  * browser is signed out on its next request. The row stays: Operators are never deleted.
  */
 export async function deactivateOperator(input: { db: Db; now: Date; email: string }): Promise<ChangeOperatorResult> {
-  return inTransaction(input.db, async (tx) => {
-    const [row] = await tx
-      .update(operators)
-      .set({ active: false, deactivatedAt: input.now })
-      .where(eq(operators.email, normaliseEmail(input.email)))
-      .returning({ id: operators.id });
-    if (!row) return { ok: false, error: "unknown_email" } as const;
-    await tx.delete(operatorSessions).where(eq(operatorSessions.operatorId, row.id));
-    return { ok: true } as const;
-  });
+  return updateAndEndSignInSessions(input.db, input.email, { active: false, deactivatedAt: input.now });
 }
 
 /** Lets a deactivated Operator sign in again. Only the active flag changes; their old password still works. */
 export async function reactivateOperator(input: { db: Db; now: Date; email: string }): Promise<ChangeOperatorResult> {
-  const [row] = await input.db
-    .update(operators)
-    .set({ active: true })
-    .where(eq(operators.email, normaliseEmail(input.email)))
-    .returning({ id: operators.id });
+  const [row] = await updateByEmail(input.db, input.email, { active: true });
   return row ? { ok: true } : { ok: false, error: "unknown_email" };
 }
 
@@ -111,7 +89,6 @@ export type OperatorListing = {
   name: string;
   active: boolean;
   createdAt: Date;
-  deactivatedAt: Date | null;
   lastSignInAt: Date | null;
 };
 
@@ -123,11 +100,30 @@ export async function listOperators(input: { db: Db; now: Date }): Promise<Opera
       name: operators.name,
       active: operators.active,
       createdAt: operators.createdAt,
-      deactivatedAt: operators.deactivatedAt,
       lastSignInAt: operators.lastSignInAt,
     })
     .from(operators)
     .orderBy(asc(operators.createdAt), asc(operators.email));
+}
+
+type OperatorChange = Partial<Pick<typeof operators.$inferInsert, "passwordHash" | "active" | "deactivatedAt">>;
+
+function updateByEmail(db: Db | Transaction, email: string, change: OperatorChange) {
+  return db
+    .update(operators)
+    .set(change)
+    .where(eq(operators.email, normaliseEmail(email)))
+    .returning({ id: operators.id });
+}
+
+/** Changes the Operator and deletes all of their sign-in sessions in the same transaction. */
+function updateAndEndSignInSessions(db: Db, email: string, change: OperatorChange): Promise<ChangeOperatorResult> {
+  return inTransaction(db, async (tx) => {
+    const [row] = await updateByEmail(tx, email, change);
+    if (!row) return { ok: false, error: "unknown_email" } as const;
+    await tx.delete(operatorSessions).where(eq(operatorSessions.operatorId, row.id));
+    return { ok: true } as const;
+  });
 }
 
 type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];

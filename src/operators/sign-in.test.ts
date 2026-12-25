@@ -128,13 +128,14 @@ describe("findSignedInOperator", () => {
     expect(await findSignedInOperator({ db: db(), lifetimes, token: "not-a-real-token", now })).toBeNull();
   });
 
-  it("finds no one when the Operator was deactivated, even if their sign-in session row survived", async () => {
+  it("finds no one when the Operator was deactivated, even if their sign-in session row survived, and deletes that row", async () => {
     const sam = await createSam();
     const signedIn = await attempt();
     if (!signedIn.ok) throw new Error("sign-in should succeed");
     await db().update(operators).set({ active: false, deactivatedAt: now }).where(eq(operators.id, sam.id));
 
     expect(await findSignedInOperator({ db: db(), lifetimes, token: signedIn.token, now })).toBeNull();
+    expect(await db().select().from(operatorSessions)).toHaveLength(0);
   });
 });
 
