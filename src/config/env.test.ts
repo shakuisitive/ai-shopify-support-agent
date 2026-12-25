@@ -82,3 +82,44 @@ describe("loadEnv", () => {
     expect(err.message).toContain("SHOPIFY_API_VERSION");
   });
 });
+
+describe("loadEnv sign-in session lifetimes", () => {
+  it("defaults to 7 days in total and 24 hours idle", () => {
+    const env = loadEnv(valid);
+    expect(env.OPERATOR_SESSION_ABSOLUTE_HOURS).toBe(168);
+    expect(env.OPERATOR_SESSION_IDLE_HOURS).toBe(24);
+  });
+
+  it("keeps explicit values", () => {
+    const env = loadEnv({ ...valid, OPERATOR_SESSION_ABSOLUTE_HOURS: "48", OPERATOR_SESSION_IDLE_HOURS: "8" });
+    expect(env.OPERATOR_SESSION_ABSOLUTE_HOURS).toBe(48);
+    expect(env.OPERATOR_SESSION_IDLE_HOURS).toBe(8);
+  });
+
+  it("allows idle equal to the absolute lifetime", () => {
+    expect(loadEnv({ ...valid, OPERATOR_SESSION_ABSOLUTE_HOURS: "12", OPERATOR_SESSION_IDLE_HOURS: "12" })
+      .OPERATOR_SESSION_IDLE_HOURS).toBe(12);
+  });
+
+  it.each([
+    ["OPERATOR_SESSION_ABSOLUTE_HOURS", "0"],
+    ["OPERATOR_SESSION_ABSOLUTE_HOURS", "-5"],
+    ["OPERATOR_SESSION_ABSOLUTE_HOURS", "1.5"],
+    ["OPERATOR_SESSION_ABSOLUTE_HOURS", "secret-looking-hours"],
+    ["OPERATOR_SESSION_IDLE_HOURS", "0"],
+    ["OPERATOR_SESSION_IDLE_HOURS", "secret-looking-hours"],
+  ])("names %s, never its value, when it is %j", (name, value) => {
+    const err = errorFor({ ...valid, [name]: value });
+    expect(err).toBeInstanceOf(EnvError);
+    expect(err.variables).toEqual([name]);
+    expect(err.message).not.toContain(value);
+  });
+
+  it("names the idle setting when it is longer than the absolute lifetime", () => {
+    const err = errorFor({ ...valid, OPERATOR_SESSION_ABSOLUTE_HOURS: "12", OPERATOR_SESSION_IDLE_HOURS: "13" });
+    expect(err.variables).toEqual(["OPERATOR_SESSION_IDLE_HOURS"]);
+    expect(errorFor({ ...valid, OPERATOR_SESSION_ABSOLUTE_HOURS: "12" }).variables).toEqual([
+      "OPERATOR_SESSION_IDLE_HOURS",
+    ]);
+  });
+});

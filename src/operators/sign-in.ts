@@ -1,12 +1,19 @@
 import { createHash, randomBytes } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, lte, or } from "drizzle-orm";
 import type { Db } from "../db/db";
 import { operators, operatorSessions } from "../db/schema";
 import { normaliseEmail } from "./operators";
 import { hashPassword, verifyPassword, type PasswordHashing } from "./password";
 
-/** How long a sign-in session lasts from the moment of sign-in. */
-export const SIGN_IN_SESSION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const IDLE_WRITE_INTERVAL_MS = 60 * 1000;
+
+/** How long a sign-in session lasts in total from sign-in, and without any request. */
+export type SignInSessionLifetimes = { absoluteHours: number; idleHours: number };
+
+function hoursAfter(from: Date, hours: number): Date {
+  return new Date(from.getTime() + hours * HOUR_MS);
+}
 
 export type SignedInOperator = { id: string; name: string; email: string };
 
@@ -41,9 +48,14 @@ export async function signIn(input: {
   password: string;
   ip: string;
   now: Date;
+  lifetimes: SignInSessionLifetimes;
   hashing?: PasswordHashing;
 }): Promise<SignInResult> {
   const { db, now } = input;
+  // Pruned here rather than by a scheduler: every attempt clears out sign-in sessions that already ended.
+  await db
+    .delete(operatorSessions)
+    .where(or(lte(operatorSessions.absoluteExpiresAt, now), lte(operatorSessions.idleExpiresAt, now)));
   const [operator] = await db
     .select({
       id: operators.id,
@@ -62,14 +74,14 @@ export async function signIn(input: {
   if (!(await verifyPassword(operator.passwordHash, input.password))) return { ok: false };
 
   const token = randomSecret();
-  const expiresAt = new Date(now.getTime() + SIGN_IN_SESSION_LIFETIME_MS);
+  const expiresAt = hoursAfter(now, input.lifetimes.absoluteHours);
   await db.transaction(async (tx) => {
     await tx.insert(operatorSessions).values({
       operatorId: operator.id,
       tokenHash: hashToken(token),
       createdAt: now,
       absoluteExpiresAt: expiresAt,
-      idleExpiresAt: expiresAt,
+      idleExpiresAt: hoursAfter(now, input.lifetimes.idleHours),
       lastSeenAt: now,
     });
     await tx.update(operators).set({ lastSignInAt: now }).where(eq(operators.id, operator.id));
@@ -80,7 +92,12 @@ export async function signIn(input: {
 export type SignedInLookup = { operator: SignedInOperator; signInSessionId: string };
 
 /** Who a sign-in session token belongs to, or null when it belongs to no one. */
-export async function findSignedInOperator(input: { db: Db; token: string; now: Date }): Promise<SignedInLookup | null> {
+export async function findSignedInOperator(input: {
+  db: Db;
+  token: string;
+  now: Date;
+  lifetimes: SignInSessionLifetimes;
+}): Promise<SignedInLookup | null> {
   const [row] = await input.db
     .select({
       signInSessionId: operatorSessions.id,
@@ -89,6 +106,7 @@ export async function findSignedInOperator(input: { db: Db; token: string; now: 
       email: operators.email,
       absoluteExpiresAt: operatorSessions.absoluteExpiresAt,
       idleExpiresAt: operatorSessions.idleExpiresAt,
+      lastSeenAt: operatorSessions.lastSeenAt,
     })
     .from(operatorSessions)
     .innerJoin(operators, eq(operators.id, operatorSessions.operatorId))
@@ -98,5 +116,17 @@ export async function findSignedInOperator(input: { db: Db; token: string; now: 
     await input.db.delete(operatorSessions).where(eq(operatorSessions.id, row.signInSessionId));
     return null;
   }
+  // At most one write a minute, so a busy Operator doesn't write on every click.
+  if (input.now.getTime() - row.lastSeenAt.getTime() >= IDLE_WRITE_INTERVAL_MS) {
+    await input.db
+      .update(operatorSessions)
+      .set({ lastSeenAt: input.now, idleExpiresAt: hoursAfter(input.now, input.lifetimes.idleHours) })
+      .where(eq(operatorSessions.id, row.signInSessionId));
+  }
   return { operator: { id: row.id, name: row.name, email: row.email }, signInSessionId: row.signInSessionId };
+}
+
+/** Ends the sign-in session behind a token. An unknown or already ended token changes nothing. */
+export async function signOut(input: { db: Db; token: string }): Promise<void> {
+  await input.db.delete(operatorSessions).where(eq(operatorSessions.tokenHash, hashToken(input.token)));
 }

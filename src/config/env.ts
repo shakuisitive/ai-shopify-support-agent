@@ -17,21 +17,48 @@ const nonEmpty = z.string().min(1);
 /** The one `DATABASE_URL` rule, shared by every loader that reads it. */
 export const databaseUrlSetting = nonEmpty.refine((v) => URL.canParse(v), "must be a URL");
 
-const envSchema = z.object({
-  DATABASE_URL: databaseUrlSetting,
-  SHOPIFY_STORE_DOMAIN: nonEmpty.regex(
-    /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i,
-    "must be a *.myshopify.com host",
-  ),
-  SHOPIFY_CLIENT_ID: nonEmpty,
-  SHOPIFY_CLIENT_SECRET: nonEmpty,
-  SHOPIFY_API_VERSION: z
-    .string()
-    .regex(/^\d{4}-\d{2}$/)
-    .default("2026-10"),
-  STORE_TIMEZONE: nonEmpty.refine(isTimeZone, "must be an IANA time zone").default(DEFAULT_STORE_TIMEZONE),
-  SEED_ALLOWED_STORE: nonEmpty.optional(),
-});
+const wholeHours = z.coerce.number().int().positive();
+
+/** The two sign-in session lifetimes, shared by every loader that reads them. */
+export const signInSessionSettings = {
+  OPERATOR_SESSION_ABSOLUTE_HOURS: wholeHours.default(168),
+  OPERATOR_SESSION_IDLE_HOURS: wholeHours.default(24),
+};
+
+/** The idle lifetime can't outlast the absolute one. Names the idle setting when it does. */
+export function idleWithinAbsolute(
+  settings: { OPERATOR_SESSION_ABSOLUTE_HOURS: number; OPERATOR_SESSION_IDLE_HOURS: number },
+  ctx: z.RefinementCtx,
+): void {
+  // A bad absolute value is already named on its own; comparing against it would blame idle too.
+  if (!wholeHours.safeParse(settings.OPERATOR_SESSION_ABSOLUTE_HOURS).success) return;
+  if (settings.OPERATOR_SESSION_IDLE_HOURS > settings.OPERATOR_SESSION_ABSOLUTE_HOURS) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["OPERATOR_SESSION_IDLE_HOURS"],
+      message: "must be no more than OPERATOR_SESSION_ABSOLUTE_HOURS",
+    });
+  }
+}
+
+const envSchema = z
+  .object({
+    DATABASE_URL: databaseUrlSetting,
+    SHOPIFY_STORE_DOMAIN: nonEmpty.regex(
+      /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i,
+      "must be a *.myshopify.com host",
+    ),
+    SHOPIFY_CLIENT_ID: nonEmpty,
+    SHOPIFY_CLIENT_SECRET: nonEmpty,
+    SHOPIFY_API_VERSION: z
+      .string()
+      .regex(/^\d{4}-\d{2}$/)
+      .default("2026-10"),
+    STORE_TIMEZONE: nonEmpty.refine(isTimeZone, "must be an IANA time zone").default(DEFAULT_STORE_TIMEZONE),
+    SEED_ALLOWED_STORE: nonEmpty.optional(),
+    ...signInSessionSettings,
+  })
+  .superRefine(idleWithinAbsolute);
 
 export type Env = z.infer<typeof envSchema>;
 

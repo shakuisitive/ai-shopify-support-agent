@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { requireOperator } from "../../src/operators/require-operator";
+import { signOutAction } from "./actions";
 
 export default async function SignedInLayout({ children }: { children: ReactNode }) {
   const { operator } = await requireOperator();
@@ -19,6 +20,11 @@ export default async function SignedInLayout({ children }: { children: ReactNode
             <span className="truncate text-white" title={operator.name}>
               {operator.name}
             </span>
+            <form action={signOutAction}>
+              <button type="submit" className="shrink-0 cursor-pointer text-slate-400 hover:text-white">
+                Sign out
+              </button>
+            </form>
           </div>
         </div>
       </aside>
