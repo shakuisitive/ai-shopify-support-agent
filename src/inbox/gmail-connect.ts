@@ -1,90 +1,13 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, isNull, lt, or, isNotNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lt, or } from "drizzle-orm";
 import type { Db } from "../db/db";
 import { gmailOauthStates, inbox } from "../db/schema";
 import { normaliseAddress } from "./adapter";
+import type { GmailOAuthClient } from "./google-oauth-client";
 import { encryptRefreshToken } from "./token-crypto";
-
-/** Read and send access to the one mailbox, and nothing else. */
-export const GMAIL_MODIFY_SCOPE = "https://www.googleapis.com/auth/gmail.modify";
 
 /** How long a Connect Gmail click stays good for. */
 export const OAUTH_STATE_LIFETIME_MS = 10 * 60_000;
-
-const AUTHORIZATION_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
-const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
-const PROFILE_ENDPOINT = "https://gmail.googleapis.com/gmail/v1/users/me/profile";
-
-/** The Google calls connecting needs. Tests build the real one over a fake `fetch`. */
-export interface GmailOAuthClient {
-  /** Google's consent screen for this `state`. */
-  authorizationUrl(state: string): string;
-  /** Trades the code Google sent back for tokens. Never throws; failures carry no detail. */
-  exchangeCode(code: string): Promise<{ ok: true; accessToken: string; refreshToken: string } | { ok: false }>;
-  /** The mailbox the access token opens, and its current history point. */
-  readProfile(accessToken: string): Promise<{ ok: true; address: string; historyId: string } | { ok: false }>;
-}
-
-/** The Google OAuth client over an injected `fetch`. The client secret only ever goes to the token endpoint. */
-export function googleOAuthClient(input: {
-  clientId: string;
-  clientSecret: string;
-  redirectUri: string;
-  fetch: typeof fetch;
-}): GmailOAuthClient {
-  async function json(url: string, init: RequestInit): Promise<Record<string, unknown> | null> {
-    try {
-      const response = await input.fetch(url, init);
-      if (!response.ok) return null;
-      const body: unknown = await response.json();
-      return typeof body === "object" && body !== null ? (body as Record<string, unknown>) : null;
-    } catch {
-      return null;
-    }
-  }
-
-  return {
-    authorizationUrl(state) {
-      const url = new URL(AUTHORIZATION_ENDPOINT);
-      url.search = new URLSearchParams({
-        client_id: input.clientId,
-        redirect_uri: input.redirectUri,
-        response_type: "code",
-        scope: GMAIL_MODIFY_SCOPE,
-        access_type: "offline",
-        prompt: "consent",
-        state,
-      }).toString();
-      return url.toString();
-    },
-
-    async exchangeCode(code) {
-      const body = await json(TOKEN_ENDPOINT, {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          grant_type: "authorization_code",
-          code,
-          client_id: input.clientId,
-          client_secret: input.clientSecret,
-          redirect_uri: input.redirectUri,
-        }).toString(),
-      });
-      const accessToken = body?.access_token;
-      const refreshToken = body?.refresh_token;
-      if (typeof accessToken !== "string" || typeof refreshToken !== "string" || refreshToken === "") return { ok: false };
-      return { ok: true, accessToken, refreshToken };
-    },
-
-    async readProfile(accessToken) {
-      const body = await json(PROFILE_ENDPOINT, { headers: { authorization: `Bearer ${accessToken}` } });
-      const address = body?.emailAddress;
-      const historyId = body?.historyId;
-      if (typeof address !== "string" || (typeof historyId !== "string" && typeof historyId !== "number")) return { ok: false };
-      return { ok: true, address, historyId: String(historyId) };
-    },
-  };
-}
 
 function hashState(state: string): Buffer {
   return createHash("sha256").update(state, "utf8").digest();
@@ -140,7 +63,7 @@ export type ConnectResult = { ok: true } | { ok: false; reason: ConnectFailure }
 /**
  * Finishes a Connect Gmail click on Google's callback. Checks the state is one this sign-in
  * session started less than 10 minutes ago and never used, and consumes it. Then exchanges the
- * code, reads the mailbox address, and in one transaction stores the encrypted refresh token, the
+ * code, reads the Gmail account's address, and in one transaction stores the encrypted refresh token, the
  * address and Gmail's current history point, so only mail after this moment is ingested.
  * Reconnecting the same account keeps the stored history point, so mail that arrived while it was
  * down is still read. Every failure stores nothing.

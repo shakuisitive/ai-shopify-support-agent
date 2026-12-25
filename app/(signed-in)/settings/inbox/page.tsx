@@ -4,6 +4,7 @@ import { appDb } from "../../../../src/db/app-db";
 import type { ConnectFailure } from "../../../../src/inbox/gmail-connect";
 import { inboxStatus } from "../../../../src/inbox/inbox-status";
 import { requireOperator } from "../../../../src/operators/require-operator";
+import { INBOX_STATE_LOOK, InboxStateDot } from "../../_workspace/inbox-status-link";
 import { Workspace } from "../../_workspace/workspace";
 import { formatStoreTime } from "../../format-time";
 import { connectGmailAction } from "./actions";
@@ -53,7 +54,10 @@ export default async function InboxSettingsPage({
         <div className="mt-6 rounded-lg border border-slate-200 p-4">
           {status.kind === "local" ? (
             <>
-              <p className="font-medium">Local test inbox</p>
+              <p className="flex items-center gap-2 font-medium">
+                <InboxStateDot status={status} />
+                {INBOX_STATE_LOOK.local.word}
+              </p>
               <p className="mt-1 text-sm text-slate-500">
                 Mail comes from a table of fake emails for development. There is nothing to connect.
               </p>
@@ -61,11 +65,8 @@ export default async function InboxSettingsPage({
           ) : (
             <>
               <p className="flex items-center gap-2 font-medium">
-                <span
-                  aria-hidden
-                  className={status.kind === "connected" ? "size-2 rounded-full bg-emerald-500" : "size-2 rounded-full bg-rose-500"}
-                />
-                {status.kind === "connected" ? "Connected" : "Disconnected"}
+                <InboxStateDot status={status} />
+                {INBOX_STATE_LOOK[status.kind].word}
               </p>
               <dl className="mt-3 grid grid-cols-[8rem_1fr] gap-y-1 text-sm">
                 <dt className="text-slate-500">Address</dt>

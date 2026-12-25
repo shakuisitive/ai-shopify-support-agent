@@ -1,9 +1,10 @@
 import type { Env } from "../config/env";
-import { googleOAuthClient, type GmailOAuthClient } from "./gmail-connect";
+import { googleOAuthClient, type GmailOAuthClient } from "./google-oauth-client";
 
 /**
  * The Google OAuth client and token key from settings, or null with the local adapter, which
- * has nothing to connect. The env loader already requires every Gmail setting for the Gmail adapter.
+ * has nothing to connect. The env loader already requires every Gmail setting for the Gmail adapter;
+ * the check here only narrows their optional types.
  */
 export function appGmailConnection(env: Env): { oauthClient: GmailOAuthClient; tokenKey: Buffer } | null {
   if (env.INBOX_ADAPTER !== "gmail") return null;

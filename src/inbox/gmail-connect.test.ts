@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { useTestDb } from "../db/testing/test-db";
 import { inbox, operators } from "../db/schema";
-import { finishGmailConnect, googleOAuthClient, startGmailConnect, type ConnectQuery } from "./gmail-connect";
+import { finishGmailConnect, startGmailConnect, type ConnectQuery } from "./gmail-connect";
+import { googleOAuthClient } from "./google-oauth-client";
 import { inboxStatus } from "./inbox-status";
 import { decryptRefreshToken } from "./token-crypto";
 

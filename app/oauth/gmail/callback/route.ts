@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import type { NextRequest } from "next/server";
 import { loadEnv } from "../../../../src/config/env";
 import { appDb } from "../../../../src/db/app-db";
-import { appGmailConnection } from "../../../../src/inbox/app-gmail-oauth";
+import { appGmailConnection } from "../../../../src/inbox/app-gmail-connection";
 import { finishGmailConnect } from "../../../../src/inbox/gmail-connect";
 import { requireOperator } from "../../../../src/operators/require-operator";
 
