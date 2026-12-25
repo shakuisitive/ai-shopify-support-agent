@@ -62,7 +62,7 @@ export async function ingestMessage(input: {
           })
           .returning({ id: tickets.id, status: tickets.status });
       }
-      const ticketId = ticket!.id;
+      const { id: ticketId, status: statusBefore } = ticket!;
 
       const [inserted] = await tx
         .insert(messages)
@@ -100,17 +100,17 @@ export async function ingestMessage(input: {
         })
         .where(eq(tickets.id, ticketId));
 
-      if (direction === "inbound" && ticket!.status !== "processing") {
+      if (direction === "inbound" && statusBefore !== "processing") {
         const moved = await transitionTicketStatus({
           db: tx,
           ticketId,
-          from: ticket!.status,
+          from: statusBefore,
           to: "processing",
           actor: { by: "ingestion" },
           now,
         });
         // The row is locked, so this only fails if the transition table stops allowing it.
-        if (!moved.changed) throw new Error(`could not move a Ticket from ${ticket!.status} to processing`);
+        if (!moved.changed) throw new Error(`could not move a Ticket from ${statusBefore} to processing`);
       }
 
       return { kind: "ingested", ticketId, messageId: inserted.id, newTicket } as const;

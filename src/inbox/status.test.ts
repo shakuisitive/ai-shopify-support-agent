@@ -50,6 +50,23 @@ async function statusOf(ticketId: string) {
   };
 }
 
+/** A Ticket moved from `processing` to `status` by the routing rules. */
+async function ticketIn(status: TicketStatus): Promise<string> {
+  const ticketId = await newTicket();
+  if (status === "processing") return ticketId;
+  const moved = await transitionTicketStatus({
+    db: db(),
+    ticketId,
+    from: "processing",
+    to: status,
+    reasonCode: status === "needs_operator" ? "legal_threat" : undefined,
+    actor: { by: "routing_rules" },
+    now,
+  });
+  if (!moved.changed) throw new Error(`could not move a new Ticket to ${status}`);
+  return ticketId;
+}
+
 describe("transitionTicketStatus", () => {
   it("moves a Ticket from the expected status and records who changed it and when", async () => {
     const ticketId = await newTicket();
@@ -73,24 +90,7 @@ describe("transitionTicketStatus", () => {
     });
   });
 
-  /** A Ticket moved from `processing` to `status` by the routing rules. */
-  async function ticketIn(status: TicketStatus): Promise<string> {
-    const ticketId = await newTicket();
-    if (status === "processing") return ticketId;
-    const moved = await transitionTicketStatus({
-      db: db(),
-      ticketId,
-      from: "processing",
-      to: status,
-      reasonCode: status === "needs_operator" ? "legal_threat" : undefined,
-      actor: { by: "routing_rules" },
-      now,
-    });
-    if (!moved.changed) throw new Error(`could not move a new Ticket to ${status}`);
-    return ticketId;
-  }
-
-  // The allowed table, written out from the spec.
+  // The allowed moves, written out by hand rather than read from the code under test.
   const allowed: [TicketStatus, TicketStatus][] = [
     ["awaiting_approval", "processing"],
     ["needs_operator", "processing"],
@@ -225,24 +225,10 @@ async function newOperator(email = "hana@demo-store.test", name = "Hana Kim"): P
   return created.operator.id;
 }
 
-async function moveTo(ticketId: string, to: TicketStatus) {
-  const moved = await transitionTicketStatus({
-    db: db(),
-    ticketId,
-    from: "processing",
-    to,
-    reasonCode: to === "needs_operator" ? "legal_threat" : undefined,
-    actor: { by: "routing_rules" },
-    now,
-  });
-  if (!moved.changed) throw new Error(`could not move a new Ticket to ${to}`);
-}
-
 describe("closeTicket", () => {
   it("closes the Ticket and stores the Operator who closed it and when", async () => {
     const operatorId = await newOperator();
-    const ticketId = await newTicket();
-    await moveTo(ticketId, "answered");
+    const ticketId = await ticketIn("answered");
 
     expect(await closeTicket({ db: db(), ticketId, operatorId, now: later })).toEqual({ changed: true });
 
@@ -259,8 +245,7 @@ describe("closeTicket", () => {
 
   it("is refused while the Ticket is executing", async () => {
     const operatorId = await newOperator();
-    const ticketId = await newTicket();
-    await moveTo(ticketId, "executing");
+    const ticketId = await ticketIn("executing");
 
     expect(await closeTicket({ db: db(), ticketId, operatorId, now: later })).toEqual({
       changed: false,
@@ -269,11 +254,10 @@ describe("closeTicket", () => {
     expect(await statusOf(ticketId)).toMatchObject({ status: "executing", changedBy: "routing_rules" });
   });
 
-  it("gives one change and one no-op when two Operators close the same Ticket at once", async () => {
+  it("gives one change and one no-op when two Operators both close the same Ticket", async () => {
     const first = await newOperator();
     const second = await newOperator("ivan@demo-store.test", "Ivan Petrov");
-    const ticketId = await newTicket();
-    await moveTo(ticketId, "awaiting_approval");
+    const ticketId = await ticketIn("awaiting_approval");
 
     const results = await Promise.all([
       closeTicket({ db: db(), ticketId, operatorId: first, now: later }),
@@ -287,8 +271,7 @@ describe("closeTicket", () => {
 
   it("does nothing to a Ticket that is already closed", async () => {
     const operatorId = await newOperator();
-    const ticketId = await newTicket();
-    await moveTo(ticketId, "closed");
+    const ticketId = await ticketIn("closed");
 
     expect(await closeTicket({ db: db(), ticketId, operatorId, now: later })).toEqual({
       changed: false,

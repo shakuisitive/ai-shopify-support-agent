@@ -1,6 +1,7 @@
 import { asc, desc, eq } from "drizzle-orm";
 import type { Db } from "../db/db";
 import { messages, operators, tickets, type MessageDirection, type StatusActor, type TicketStatus } from "../db/schema";
+import { looksLikeTicketId } from "./ticket-id";
 
 export interface TicketRow {
   id: string;
@@ -51,14 +52,9 @@ export interface TicketThread {
   }[];
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** Whether a string can be a Ticket id, so a malformed id never reaches a uuid column. */
-export const looksLikeTicketId = (id: string): boolean => UUID.test(id);
-
 /** A Ticket and its Messages, or null for an unknown or malformed id. */
 export async function getTicketThread(input: { db: Db; ticketId: string }): Promise<TicketThread | null> {
-  if (!UUID.test(input.ticketId)) return null;
+  if (!looksLikeTicketId(input.ticketId)) return null;
   const [ticket] = await input.db
     .select({
       ...ticketRowColumns,
@@ -96,7 +92,7 @@ export async function latestThreadingHeaders(input: { db: Db; ticketId: string }
   rfcMessageId: string | null;
   references: string | null;
 } | null> {
-  if (!UUID.test(input.ticketId)) return null;
+  if (!looksLikeTicketId(input.ticketId)) return null;
   const [row] = await input.db
     .select({
       gmailThreadId: tickets.gmailThreadId,

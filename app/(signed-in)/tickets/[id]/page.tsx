@@ -4,7 +4,7 @@ import { appDb } from "../../../../src/db/app-db";
 import { getTicketThread } from "../../../../src/inbox/queries";
 import { requireOperator } from "../../../../src/operators/require-operator";
 import { formatStoreTime } from "../../format-time";
-import { ticketReasonText } from "../../ticket-reason-text";
+import { reasonText } from "../../reason-text";
 import { StatusButton } from "./status-button";
 
 export default async function TicketPage({ params }: { params: Promise<{ id: string }> }) {
@@ -12,7 +12,7 @@ export default async function TicketPage({ params }: { params: Promise<{ id: str
   const thread = await getTicketThread({ db: appDb(), ticketId: (await params).id });
   if (!thread) notFound();
   const { ticket, messages } = thread;
-  const reason = ticket.status === "needs_operator" ? ticketReasonText(ticket.statusReasonCode) : null;
+  const reason = ticket.status === "needs_operator" ? reasonText(ticket.statusReasonCode) : null;
 
   return (
     <div className="mx-auto max-w-3xl p-6">
@@ -26,7 +26,8 @@ export default async function TicketPage({ params }: { params: Promise<{ id: str
             <div className="font-medium">{ticket.customerName ?? ticket.customerEmail}</div>
             <div className="text-slate-500">{ticket.customerEmail}</div>
           </div>
-          <StatusButton ticketId={ticket.id} status={ticket.status} />
+          {/* Keyed on the status, so a note left from Close doesn't linger once the button turns into Reopen. */}
+          <StatusButton key={ticket.status} ticketId={ticket.id} status={ticket.status} />
         </div>
       </div>
       {ticket.status === "closed" ? (

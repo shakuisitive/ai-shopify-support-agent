@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { ReasonCode } from "../agent/result";
 import type { Db } from "../db/db";
 import { tickets, type StatusActor, type TicketStatus } from "../db/schema";
-import { looksLikeTicketId } from "./queries";
+import { looksLikeTicketId } from "./ticket-id";
 
 /** Reason codes that belong to the Ticket rather than to a Run. */
 export const TICKET_REASON_CODES = ["rejected", "action_failed", "order_changed", "reopened"] as const;
@@ -110,7 +110,7 @@ export async function closeTicket(input: {
 
 export type ReopenTicketResult = { changed: true } | { changed: false; why: "not_closed" | "unknown_ticket" };
 
-/** An Operator reopens a closed Ticket, which puts it in Needs you with the `reopened` code. */
+/** An Operator reopens a closed Ticket, which moves it to `needs_operator` with the `reopened` code. */
 export async function reopenTicket(input: {
   db: Db;
   ticketId: string;

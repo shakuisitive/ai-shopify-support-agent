@@ -13,25 +13,21 @@ export type StatusFormState = { refused: Refusal | null };
 /** Closes the Ticket named in the form as the signed-in Operator. */
 export async function closeTicketAction(_previous: StatusFormState, form: FormData): Promise<StatusFormState> {
   const { operator } = await requireOperator({ onSignedOut: "unauthorized" });
-  const result = await closeTicket({
-    db: appDb(),
-    ticketId: String(form.get("ticketId") ?? ""),
-    operatorId: operator.id,
-    now: new Date(),
-  });
-  refresh();
-  return { refused: result.changed ? null : result.why };
+  return changeStatus(closeTicket, operator.id, form);
 }
 
-/** Reopens the closed Ticket named in the form, putting it in Needs you. */
+/** Reopens the closed Ticket named in the form, putting it in needs_operator. */
 export async function reopenTicketAction(_previous: StatusFormState, form: FormData): Promise<StatusFormState> {
   const { operator } = await requireOperator({ onSignedOut: "unauthorized" });
-  const result = await reopenTicket({
-    db: appDb(),
-    ticketId: String(form.get("ticketId") ?? ""),
-    operatorId: operator.id,
-    now: new Date(),
-  });
+  return changeStatus(reopenTicket, operator.id, form);
+}
+
+async function changeStatus(
+  change: typeof closeTicket | typeof reopenTicket,
+  operatorId: string,
+  form: FormData,
+): Promise<StatusFormState> {
+  const result = await change({ db: appDb(), ticketId: String(form.get("ticketId") ?? ""), operatorId, now: new Date() });
   refresh();
   return { refused: result.changed ? null : result.why };
 }
