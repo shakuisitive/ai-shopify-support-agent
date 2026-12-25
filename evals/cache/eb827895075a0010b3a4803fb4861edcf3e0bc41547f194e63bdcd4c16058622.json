@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Erin, I’m sorry the delay caused you to miss the birthday. The latest tracking update for your Canvas Tote is “Arrived at regional hub” on Dec 7, and there are no later tracking events or delivery confirmation. I can’t tell from the available information whether it’s lost. The carrier provides tracking updates, and delivery times depend on the carrier and your location. You can check the tracking link here: https://example.com/track/PW501101.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking records show the item was fulfilled but has no delivery confirmation; the latest event is arrival at a regional hub on Dec 7. The Shipping policy says carrier updates provide tracking and delivery times depend on carrier and location.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0bb177f26e28f60d006b2da837089887d0883cd7a27c339770",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Erin, I’m sorry the delay caused you to miss the birthday. The latest tracking update for your Canvas Tote is “Arrived at regional hub” on Dec 7, and there are no later tracking events or delivery confirmation. I can’t tell from the available information whether it’s lost. The carrier provides tracking updates, and delivery times depend on the carrier and your location. You can check the tracking link here: https://example.com/track/PW501101.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking records show the item was fulfilled but has no delivery confirmation; the latest event is arrival at a regional hub on Dec 7. The Shipping policy says carrier updates provide tracking and delivery times depend on carrier and location.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1098,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1095
+    },
+    "outputTokens": {
+      "total": 164,
+      "text": 164,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1098,
+      "input_tokens_details": {
+        "cache_write_tokens": 1095,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1095
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 164,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1262
+    }
+  }
+}

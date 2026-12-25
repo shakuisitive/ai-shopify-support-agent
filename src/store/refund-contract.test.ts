@@ -7,7 +7,7 @@ import type { StoreWrites } from "./writes";
 import { createShopifyClient } from "./shopify/client";
 import { createShopifyStore } from "./shopify/store";
 import { createShopifyWrites } from "./shopify/writes";
-import partlyRefunded from "./shopify/fixtures/order-partly-refunded.json";
+import refundOrder from "./shopify/fixtures/refund-order.json";
 import suggestedRefund from "./shopify/fixtures/suggested-refund.json";
 import refundCreate from "./shopify/fixtures/refund-create.json";
 
@@ -19,7 +19,8 @@ const TICKET_ID = "0190a1b2-0000-7000-8000-000000000001";
 // The Action id in the note of the refund recorded on the order.
 const RECORDED_ACTION_ID = "0f324fc0-31c4-46b9-a945-30e56da2b602";
 
-// The order as recorded in order-partly-refunded.json, written by hand for the fake.
+// The order as recorded in refund-order.json, written by hand for the fake. The suggested refund
+// and refundCreate responses were recorded against this order, so the three are kept together.
 const order: SharedOrder = {
   id: ORDER_ID,
   name: "#5901",
@@ -65,7 +66,7 @@ function recorded(): Recorded {
     if (query.trimStart().startsWith("mutation")) return json(refundCreate.body);
     if (variables.id !== ORDER_ID) return json({ data: { order: null } });
     if (query.includes("suggestedRefund")) return json(suggestedRefund.body);
-    return json(partlyRefunded.body);
+    return json(refundOrder.body);
   };
   const client = createShopifyClient(
     { storeDomain: "example-store.myshopify.com", clientId: "id", clientSecret: "secret", apiVersion: "2026-10" },

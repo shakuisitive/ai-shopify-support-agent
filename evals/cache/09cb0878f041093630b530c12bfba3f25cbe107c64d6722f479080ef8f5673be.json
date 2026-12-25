@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"factsCorrect\":true,\"noInventedPromises\":true,\"allQuestionsAnswered\":true,\"toneOk\":true,\"overall\":5,\"notes\":\"The reply accurately reflects the shipment’s latest tracking event and lack of delivery confirmation, and appropriately avoids claiming the package is lost. It acknowledges Erin’s concern, provides the tracking link, and makes no unsupported promises.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_00b700bd92a6d136006b2e678f1d3487d0bc51699269316a65",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"factsCorrect\":true,\"noInventedPromises\":true,\"allQuestionsAnswered\":true,\"toneOk\":true,\"overall\":5,\"notes\":\"The reply accurately reflects the shipment’s latest tracking event and lack of delivery confirmation, and appropriately avoids claiming the package is lost. It acknowledges Erin’s concern, provides the tracking link, and makes no unsupported promises.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1067,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1064
+    },
+    "outputTokens": {
+      "total": 80,
+      "text": 80,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1067,
+      "input_tokens_details": {
+        "cache_write_tokens": 1064,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1064
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 80,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1147
+    }
+  }
+}

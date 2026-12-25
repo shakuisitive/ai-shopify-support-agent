@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Which order would you like to cancel?\",\"citedSectionIds\":[],\"rationale\":\"The customer needs to identify the order. The reply asks only which order they mean and makes no claim about its status.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0d32d6ab4af2f7d2006b2da9435de487d087409d68768252f9",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Which order would you like to cancel?\",\"citedSectionIds\":[],\"rationale\":\"The customer needs to identify the order. The reply asks only which order they mean and makes no claim about its status.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 824,
+      "noCache": 824,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 53,
+      "text": 53,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 824,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 53,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 877
+    }
+  }
+}

@@ -85,8 +85,8 @@ const inputFor = (over: {
 };
 const routeFor = (over: Parameters<typeof inputFor>[0] = {}) => route(inputFor(over));
 
-const GB_ADDRESS = { line1: "12 Elm Road", line2: null, city: "Leeds", province: null, postcode: "LS1 4AB", countryCode: "GB" };
-const US_ADDRESS = { line1: "500 Main St", line2: "Apt 4", city: "Springfield", province: "IL", postcode: "62701", countryCode: "US" };
+const GB_ADDRESS = { line1: "12 Elm Road", line2: null, city: "Leeds", provinceCode: null, postcode: "LS1 4AB", countryCode: "GB" };
+const US_ADDRESS = { line1: "500 Main St", line2: "Apt 4", city: "Springfield", provinceCode: "IL", postcode: "62701", countryCode: "US" };
 const unfulfilledOrder = (over: Partial<Snapshot> = {}) =>
   snapshot({
     fulfillmentStatus: "UNFULFILLED",
@@ -605,6 +605,19 @@ describe("route: cancel_order", () => {
     });
   });
 
+  it("marks a cancel declined on a partly fulfilled order as partly, and one on a fully fulfilled order as not", () => {
+    const partly = snapshot({
+      fulfillmentStatus: "PARTIALLY_FULFILLED",
+      lineItems: [
+        { id: "gid://shopify/LineItem/1", title: "Canvas Tote", quantity: 1, fulfilledQuantity: 1, refundedQuantity: 0, unfulfilledQuantity: 0 },
+        { id: "gid://shopify/LineItem/2", title: "Enamel Pin Set", quantity: 1, fulfilledQuantity: 0, refundedQuantity: 0, unfulfilledQuantity: 1 },
+      ],
+    });
+
+    expect(cancelRoute(partly).draft).toEqual({ kind: "decline_cancel", partly: true, tools: expect.any(Array) });
+    expect(cancelRoute(snapshot()).draft).toEqual({ kind: "decline_cancel", partly: false, tools: expect.any(Array) });
+  });
+
   it("confirms an already cancelled order as Auto, with no Action", () => {
     expect(cancelRoute(snapshot({ cancelledAt: daysAgo(2), cancelReason: "CUSTOMER" }))).toMatchObject({
       route: "auto",
@@ -749,6 +762,7 @@ describe("route: refund_request line matching", () => {
   const many = () => deliveredOrder(3, { lineItems: [TOTE, MUG] });
   const LINE_1 = "gid://shopify/LineItem/1";
   const LINE_2 = "gid://shopify/LineItem/2";
+  const mugAndLid = () => deliveredOrder(3, { lineItems: [{ ...MUG, id: LINE_1, title: "Ceramic Mug Lid" }, MUG] });
 
   it.each([
     { name: "no item on one line", snap: one(), items: [], lines: "whole_order" },
@@ -765,6 +779,29 @@ describe("route: refund_request line matching", () => {
       lines: [{ lineItemId: LINE_1, quantity: 1 }, { lineItemId: LINE_2, quantity: 2 }],
     },
     { name: "the full quantity bought", snap: many(), items: [{ title: "Ceramic Mug", quantity: 3 }], lines: [{ lineItemId: LINE_2, quantity: 3 }] },
+    { name: "one word of the title on several lines", snap: many(), items: [{ title: "Mug", quantity: null }], lines: [{ lineItemId: LINE_2, quantity: 3 }] },
+    { name: "a plural of a word of the title", snap: many(), items: [{ title: "mugs", quantity: 2 }], lines: [{ lineItemId: LINE_2, quantity: 2 }] },
+    { name: "a plural with filler words", snap: many(), items: [{ title: "the two mugs", quantity: 2 }], lines: [{ lineItemId: LINE_2, quantity: 2 }] },
+    { name: "the title's words in the plural", snap: many(), items: [{ title: "both Canvas Totes", quantity: null }], lines: [{ lineItemId: LINE_1, quantity: 2 }] },
+    {
+      name: "a plural ending in -es",
+      snap: deliveredOrder(3, { lineItems: [TOTE, { ...MUG, title: "Gift Box" }] }),
+      items: [{ title: "my gift boxes", quantity: 1 }],
+      lines: [{ lineItemId: LINE_2, quantity: 1 }],
+    },
+    ...[
+      { singular: "Phone Case", plural: "the phone cases" },
+      { singular: "Hoodie", plural: "hoodies" },
+      { singular: "Tea Cozy", plural: "tea cozies" },
+      { singular: "Crème Candle", plural: "creme candles" },
+    ].map(({ singular, plural }) => ({
+      name: `"${plural}" for a ${singular}`,
+      snap: deliveredOrder(3, { lineItems: [TOTE, { ...MUG, title: singular }] }),
+      items: [{ title: plural, quantity: 1 }],
+      lines: [{ lineItemId: LINE_2, quantity: 1 }],
+    })),
+    { name: "the exact title when another title contains it", snap: mugAndLid(), items: [{ title: "Ceramic Mug", quantity: 1 }], lines: [{ lineItemId: LINE_2, quantity: 1 }] },
+    { name: "a plural with filler words that is the exact title", snap: mugAndLid(), items: [{ title: "the two ceramic mugs", quantity: 2 }], lines: [{ lineItemId: LINE_2, quantity: 2 }] },
   ])("plans the refund for the matched lines: $name", ({ snap, items, lines }) => {
     expect(refundRoute(snap, { mentionedItems: items })).toMatchObject({
       route: "approval",
@@ -776,7 +813,15 @@ describe("route: refund_request line matching", () => {
 
   it.each([
     { name: "a title that matches no line on several lines", snap: many(), items: [{ title: "Wool Hat", quantity: null }] },
-    { name: "a partial title on several lines", snap: many(), items: [{ title: "Mug", quantity: null }] },
+    { name: "a word that is in no title on several lines", snap: many(), items: [{ title: "mug lids", quantity: null }] },
+    {
+      name: "a word shared by the titles of two lines",
+      snap: deliveredOrder(3, { lineItems: [{ ...MUG, id: LINE_1, title: "Travel Mug" }, MUG] }),
+      items: [{ title: "the mugs", quantity: 1 }],
+    },
+    { name: "a word in two titles where neither title is the mention", snap: mugAndLid(), items: [{ title: "Mug", quantity: 1 }] },
+    { name: "only filler words on several lines", snap: many(), items: [{ title: "the two of them", quantity: null }] },
+    { name: "a plural mention with a quantity above what was bought", snap: many(), items: [{ title: "the mugs", quantity: 4 }] },
     { name: "one matched and one unmatched item", snap: many(), items: [{ title: "Canvas Tote", quantity: 1 }, { title: "Wool Hat", quantity: null }] },
     { name: "a quantity above what was bought on one line", snap: one(), items: [{ title: "Canvas Tote", quantity: 3 }] },
     { name: "a quantity above what was bought on several lines", snap: many(), items: [{ title: "Ceramic Mug", quantity: 4 }] },
@@ -942,13 +987,40 @@ describe("route: address_change on a verified order", () => {
 
   it("plans the update for a US address with its state code", () => {
     const snap = unfulfilledOrder({ shippingAddress: { ...unfulfilledOrder().shippingAddress!, countryCode: "US", country: "United States" } });
-    expect(addressRoute(snap, { ...US_ADDRESS, province: "Illinois" }).actions).toEqual([
+    expect(addressRoute(snap, { ...US_ADDRESS, provinceCode: "Illinois" }).actions).toEqual([
       {
         kind: "update_shipping_address",
         orderId: "gid://shopify/Order/1",
         address: { address1: "500 Main St", address2: "Apt 4", city: "Springfield", provinceCode: "IL", zip: "62701", countryCode: "US" },
       },
     ]);
+  });
+
+  const usOrder = () => unfulfilledOrder({ shippingAddress: { ...unfulfilledOrder().shippingAddress!, countryCode: "US", country: "United States" } });
+  const canadianOrder = () =>
+    unfulfilledOrder({ shippingAddress: { ...unfulfilledOrder().shippingAddress!, province: "Ontario", provinceCode: "ON", countryCode: "CA", country: "Canada" } });
+  const TORONTO = { line1: "200 Bay Street", line2: null, city: "Toronto", provinceCode: "ON", postcode: "M5J 2J2", countryCode: "CA" };
+  const plannedTo = (result: ReturnType<typeof addressRoute>) => {
+    const action = result.actions[0];
+    return action?.kind === "update_shipping_address" ? { provinceCode: action.address.provinceCode, countryCode: action.address.countryCode } : null;
+  };
+
+  it.each([
+    ["Ontario's code outside the US", canadianOrder, TORONTO, { provinceCode: "ON", countryCode: "CA" }],
+    ["a code given with its country part", canadianOrder, { ...TORONTO, provinceCode: "CA-ON" }, { provinceCode: "ON", countryCode: "CA" }],
+    ["a lower-case code", canadianOrder, { ...TORONTO, provinceCode: " on " }, { provinceCode: "ON", countryCode: "CA" }],
+    ["D.C.'s code", usOrder, { ...US_ADDRESS, provinceCode: "DC" }, { provinceCode: "DC", countryCode: "US" }],
+    ["a US code with its country part", usOrder, { ...US_ADDRESS, provinceCode: "US-IL" }, { provinceCode: "IL", countryCode: "US" }],
+    ["USA as the country", usOrder, { ...US_ADDRESS, countryCode: "USA" }, { provinceCode: "IL", countryCode: "US" }],
+    ["U.S.A. as the country", usOrder, { ...US_ADDRESS, countryCode: "u.s.a." }, { provinceCode: "IL", countryCode: "US" }],
+  ])("plans the update with the province code for %s, as Approval", (_name, order, newAddress, to) => {
+    const result = addressRoute(order(), newAddress);
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["mutating_action"] });
+    expect(plannedTo(result)).toEqual(to);
+  });
+
+  it("drops a province outside the US that is a name rather than a code, and still plans the update", () => {
+    expect(plannedTo(addressRoute(canadianOrder(), { ...TORONTO, provinceCode: "Ontario" }))).toEqual({ provinceCode: null, countryCode: "CA" });
   });
 
   it("compares country codes whatever their case", () => {

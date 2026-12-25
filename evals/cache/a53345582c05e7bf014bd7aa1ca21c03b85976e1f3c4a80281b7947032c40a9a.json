@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Alice, I can’t confirm it will arrive by Monday. The tote is in transit, but the carrier hasn’t provided an estimated delivery date. You can check for updates using the tracking link: https://example.com/track/PW500101.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data show the tote is in transit with no estimated delivery date. The Shipping policy says delivery times depend on the carrier and location.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0f8574968dd362dc006b2dacc429ac87d09af4f32bb8a1b2aa",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Alice, I can’t confirm it will arrive by Monday. The tote is in transit, but the carrier hasn’t provided an estimated delivery date. You can check for updates using the tracking link: https://example.com/track/PW500101.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data show the tote is in transit with no estimated delivery date. The Shipping policy says delivery times depend on the carrier and location.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1096,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1093
+    },
+    "outputTokens": {
+      "total": 102,
+      "text": 102,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1096,
+      "input_tokens_details": {
+        "cache_write_tokens": 1093,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1093
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 102,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1198
+    }
+  }
+}

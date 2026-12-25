@@ -22,7 +22,7 @@ const fulfillmentEvent = z.strictObject({
   message: nullableString,
 });
 
-const fulfillment = z.strictObject({
+export const fulfillment = z.strictObject({
   id: z.string(),
   /** When Shopify created the fulfillment. Ages one that has no tracking events yet. */
   createdAt: z.string(),

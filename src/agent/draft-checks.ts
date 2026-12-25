@@ -42,6 +42,8 @@ const GAP_PATTERNS_ANYWHERE: readonly RegExp[] = [
   /\bno\s+mention\b/i,
   /\bmakes?\s+no\s+mention\b/i,
   /\b(?:unable\s+to|(?:can't|cannot|couldn't|could\s+not))\s+find\b/i,
+  // The hand-off the Draft prompt asks for when the sections read do not answer the question.
+  /\b(?:(?:a\s+)?member\s+of\s+(?:our|the)\s+team|(?:our|the|a)\s+team(?:\s+member)?)\s+will\s+confirm\b/i,
 ];
 
 /** True when the reply says the Store policy does not cover, specify or mention something. */

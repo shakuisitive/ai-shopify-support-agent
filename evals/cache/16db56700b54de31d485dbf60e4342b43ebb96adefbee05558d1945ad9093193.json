@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Hana, I checked the tracking for your Enamel Pin Set. The latest carrier update shows it was picked up by Parcelway and is in transit; I don’t see a Delivered scan or delivery date in the tracking details. You can check for further carrier updates here: https://example.com/track/PW510201. Delivery timing depends on the carrier and your location. Since you don’t have the order, a member of our team will look into it.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data show one fulfilled item, but the available tracking event is only an in-transit pickup with no delivery date. The Shipping policy says tracking updates come from the carrier and delivery times depend on carrier and location.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0ef3f077d1ec88e1006b2da84ae33c87d09d01bf179006bbae",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Hana, I checked the tracking for your Enamel Pin Set. The latest carrier update shows it was picked up by Parcelway and is in transit; I don’t see a Delivered scan or delivery date in the tracking details. You can check for further carrier updates here: https://example.com/track/PW510201. Delivery timing depends on the carrier and your location. Since you don’t have the order, a member of our team will look into it.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data show one fulfilled item, but the available tracking event is only an in-transit pickup with no delivery date. The Shipping policy says tracking updates come from the carrier and delivery times depend on carrier and location.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1057,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1054
+    },
+    "outputTokens": {
+      "total": 161,
+      "text": 161,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1057,
+      "input_tokens_details": {
+        "cache_write_tokens": 1054,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1054
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 161,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1218
+    }
+  }
+}

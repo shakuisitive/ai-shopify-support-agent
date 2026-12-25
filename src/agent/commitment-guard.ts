@@ -68,8 +68,11 @@ const ISO_DATE = /\b(\d{4})-(\d{2})-(\d{2})\b/g;
 const MONTH_DAY = new RegExp(String.raw`\b${MONTH_NAME}\.?\s+(?<day>\d{1,2})(?:st|nd|rd|th)?\b`, "gi");
 const DAY_MONTH = new RegExp(String.raw`\b(?<day>\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?${MONTH_NAME}\b`, "gi");
 const WEEKDAY_PROMISE = /\b(?:by|on|before|until|next|this|no\s+later\s+than)\s+(?<wd>sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi;
+// A weekday right after an arrival word, with no "by" or "on": "it should be there Monday".
+const WEEKDAY_ARRIVAL =
+  /\b(?:arrive|arrives|arrival|delivered|delivery|be\s+there|be\s+with\s+you|ship|shipped|dispatched)\b[^.!?;]{0,30}?\b(?<wd>sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi;
 const RELATIVE_PROMISE = [
-  /\b(?:by|before|until)\s+(?:tomorrow|tonight|today|next\s+week|the\s+end\s+of\s+(?:the\s+)?(?:day|week))\b/i,
+  /\b(?:by|before|until)\s+(?:tomorrow|tonight|today|next\s+week|(?:the|this)\s+weekend|the\s+end\s+of\s+(?:the\s+)?(?:day|week))\b/i,
   /\b(?:arrive|arrives|arrival|delivered|delivery|be\s+there|be\s+with\s+you|ship|shipped|dispatched)\b[^.!?]{0,30}\b(?:tomorrow|tonight|today|next\s+week|this\s+week|this\s+weekend)\b/i,
 ];
 const SPAN_VALUES = /(?<a>\d+)(?:\s*(?:-|to)\s*(?<b>\d+))?\s+(?:business\s+|working\s+)?(?:days?|hours?|weeks?)\b/gi;
@@ -164,14 +167,31 @@ function offersDiscount(text: string): boolean {
   return false;
 }
 
+// A clause that refuses to promise: "I can't confirm whether…", "I'm unable to promise…", "there's no guarantee…".
+const REFUSAL =
+  /\b(?:can(?:'t|not)|could(?:n't|\s+not)|unable\s+to|not\s+able\s+to|won't\s+be\s+able\s+to)\s+(?:\w+\s+){0,2}?(?:confirm|promise|guarantee|commit\s+to|say\s+for\s+sure)\b|\bno\s+guarantee\b|\bnot\s+guaranteed\b/i;
+// Where one clause ends and the next begins. A refusal covers only its own clause, so in
+// "I can't confirm the exact date, but it will arrive by Friday" the promise after "but" still counts.
+const CLAUSE_BREAK = /(?<=[.!?;])\s+|,\s*(?=(?:but|and|so|though|although|however|yet)\b)|\s+(?=but\b)/gi;
+
+/** Dates the reply states or promises without backing, leaving out any clause that refuses to promise. */
 function hasUnbackedDate(text: string, backing: string): boolean {
+  return text
+    .split(CLAUSE_BREAK)
+    .filter((clause) => !REFUSAL.test(clause))
+    .some((clause) => clauseHasUnbackedDate(clause, backing));
+}
+
+function clauseHasUnbackedDate(text: string, backing: string): boolean {
   const facts = datesIn(backing);
   const known = spansIn(backing);
   for (const m of text.matchAll(ISO_DATE)) if (!facts.isoDates.has(m[0])) return true;
   for (const re of [MONTH_DAY, DAY_MONTH]) {
     for (const m of text.matchAll(re)) if (!facts.monthDays.has(monthDayKey(m))) return true;
   }
-  for (const m of text.matchAll(WEEKDAY_PROMISE)) if (!facts.weekdays.has((m.groups?.wd ?? "").toLowerCase())) return true;
+  for (const re of [WEEKDAY_PROMISE, WEEKDAY_ARRIVAL]) {
+    for (const m of text.matchAll(re)) if (!facts.weekdays.has((m.groups?.wd ?? "").toLowerCase())) return true;
+  }
   if (anyMatch(RELATIVE_PROMISE, text)) return true;
   for (const m of text.matchAll(SPAN)) {
     const values = [m.groups?.a, m.groups?.b].filter((v): v is string => v !== undefined).map(Number);

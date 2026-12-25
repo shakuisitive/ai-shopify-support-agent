@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Bob, I’m sorry you haven’t been able to find the package. Parcelway’s tracking shows it was marked delivered at your front door on December 14. You can view the tracking details here: https://example.com/track/PW500201. I’m unable to contact the carrier on your behalf, but the tracking updates come from Parcelway, so please reach out to them about the missing delivery.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The order and tracking records show Parcelway marked the package delivered at the front door on December 14. The Shipping policy says tracking updates come from the carrier.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_02f488422c34b9ac006b2da87965d887d09ec2a43681263af8",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Bob, I’m sorry you haven’t been able to find the package. Parcelway’s tracking shows it was marked delivered at your front door on December 14. You can view the tracking details here: https://example.com/track/PW500201. I’m unable to contact the carrier on your behalf, but the tracking updates come from Parcelway, so please reach out to them about the missing delivery.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The order and tracking records show Parcelway marked the package delivered at the front door on December 14. The Shipping policy says tracking updates come from the carrier.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1168,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1165
+    },
+    "outputTokens": {
+      "total": 138,
+      "text": 138,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1168,
+      "input_tokens_details": {
+        "cache_write_tokens": 1165,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1165
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 138,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1306
+    }
+  }
+}

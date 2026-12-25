@@ -1,0 +1,22 @@
+{
+  "alice-where-is-my-order": 4,
+  "erin-stale-tracking": 3,
+  "bob-delivered-status": 5,
+  "carol-unfulfilled-status": 3,
+  "frank-cancelled-status": 4,
+  "bob-torn-apron": 5,
+  "dan-refund-outside-window": 4,
+  "erin-refund-tote-partly-refunded": 4,
+  "dan-refund-already-refunded": 4,
+  "carol-cancel-unfulfilled": 5,
+  "frank-cancel-partly-fulfilled": 5,
+  "frank-cancel-already-cancelled": 4,
+  "carol-address-complete": 5,
+  "carol-address-missing-postcode": 5,
+  "frank-address-cancelled-order": 3,
+  "refund-time-question": 5,
+  "cancel-before-shipping-question": 3,
+  "packing-time-question": 5,
+  "damaged-item-return-question": 5,
+  "moving-abroad-address-question": 5
+}

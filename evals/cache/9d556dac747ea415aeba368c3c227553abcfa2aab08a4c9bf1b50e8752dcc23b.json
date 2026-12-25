@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"intents\":[\"address_change\"],\"confidence\":0.99,\"extracted\":{\"orderNumbers\":[\"#5014\"],\"lineItems\":[],\"newAddress\":{\"line1\":\"45 Beacon Street\",\"line2\":null,\"city\":\"Boston\",\"provinceCode\":\"MA\",\"postcode\":\"02108\",\"countryCode\":\"US\"}},\"flags\":[]}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0a5599da12b493b6006b2da93310d887d096c6be104d5d2ba8",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"intents\":[\"address_change\"],\"confidence\":0.99,\"extracted\":{\"orderNumbers\":[\"#5014\"],\"lineItems\":[],\"newAddress\":{\"line1\":\"45 Beacon Street\",\"line2\":null,\"city\":\"Boston\",\"provinceCode\":\"MA\",\"postcode\":\"02108\",\"countryCode\":\"US\"}},\"flags\":[]}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 726,
+      "noCache": 726,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 74,
+      "text": 74,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 726,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 74,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 800
+    }
+  }
+}

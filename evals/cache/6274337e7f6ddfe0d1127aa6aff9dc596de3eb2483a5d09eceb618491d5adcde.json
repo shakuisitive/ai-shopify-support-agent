@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Frank, I’m sorry for the confusion. Order #5014 hasn’t shipped, so there’s no tracking information available. The order record shows the tote was canceled and fully refunded, rather than being sent. Shipping details: orders are packed within 2 business days, and tracking is provided once an order ships.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Based on the verified order record, which shows no fulfilled quantity and a cancellation with a full refund, and the Shipping policy section.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0323c8d176bf8b6f006b2da85aa3f087d0971ea883b55d1ef1",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Frank, I’m sorry for the confusion. Order #5014 hasn’t shipped, so there’s no tracking information available. The order record shows the tote was canceled and fully refunded, rather than being sent. Shipping details: orders are packed within 2 business days, and tracking is provided once an order ships.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Based on the verified order record, which shows no fulfilled quantity and a cancellation with a full refund, and the Shipping policy section.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1037,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1034
+    },
+    "outputTokens": {
+      "total": 112,
+      "text": 112,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1037,
+      "input_tokens_details": {
+        "cache_write_tokens": 1034,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1034
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 112,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1149
+    }
+  }
+}

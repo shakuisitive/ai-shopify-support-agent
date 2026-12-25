@@ -1,7 +1,8 @@
 import type { Snapshot } from "../snapshot";
 import orderUnfulfilled from "../shopify/fixtures/order-unfulfilled.json";
 import orderFulfilled from "../shopify/fixtures/order-fulfilled.json";
-import orderPartlyFulfilled from "../shopify/fixtures/order-partly-fulfilled.synthetic.json";
+import orderPartlyFulfilled from "../shopify/fixtures/order-partly-fulfilled.json";
+import orderTwoFulfillments from "../shopify/fixtures/order-partly-fulfilled.synthetic.json";
 import orderPartlyRefunded from "../shopify/fixtures/order-partly-refunded.json";
 import orderCancelled from "../shopify/fixtures/order-cancelled.json";
 
@@ -24,6 +25,29 @@ const addressAna = {
 const addressNewRoad = { ...addressAna, address1: "22 New Road", zip: "00001" };
 
 const pkr = (amount: string) => ({ amount, currencyCode: "PKR" });
+const usd = (amount: string) => ({ amount, currencyCode: "USD" });
+
+/** The seeded demo orders read back live. Their fulfillment and refund times are when the seed ran. */
+const live = {
+  schemaVersion: 1 as const,
+  currency: "USD",
+  returnStatus: "NO_RETURN",
+  cancelledAt: null,
+  cancelReason: null,
+};
+
+const usAddress = (
+  firstName: string, lastName: string, address1: string, address2: string | null,
+  city: string, province: string, provinceCode: string, zip: string,
+) => ({ firstName, lastName, address1, address2, city, province, provinceCode, zip, country: "United States", countryCode: "US" });
+
+const tracked = (
+  id: string, createdAt: string, displayStatus: string, number: string, deliveredAt: string | null,
+  events: { status: string; happenedAt: string; message: string }[],
+) => ({
+  id, createdAt, status: "SUCCESS", displayStatus, carrier: "Parcelway", trackingNumber: number,
+  trackingUrl: `https://example.com/track/${number}`, estimatedDeliveryAt: null, deliveredAt, events,
+});
 
 const base = {
   schemaVersion: 1 as const,
@@ -106,21 +130,59 @@ export const states: State[] = [
     label: "fulfilled with tracking events",
     fixture: orderFulfilled,
     expected: {
-      ...base,
-      orderId: "gid://shopify/Order/19092573192379",
-      name: "#5901",
-      processedAt: "2026-12-14T00:03:44Z",
+      ...live,
+      email: "shopper+dan@example.test",
+      customerFirstName: "Dan",
+      shippingAddress: usAddress("Dan", "Reyes", "1530 Cedar Ridge Drive", null, "Austin", "Texas", "TX", "78745"),
+      orderId: "gid://shopify/Order/19127587340475",
+      name: "#5009",
+      processedAt: "2026-12-21T13:50:00Z",
       fulfillmentStatus: "FULFILLED",
       financialStatus: "PAID",
-      lineItems: [line(tote, "Canvas Tote", 1, 1, 0), line(mug, "Ceramic Mug", 2, 2, 0)],
-      totals: { orderTotal: pkr("61.0"), totalRefunded: pkr("0.0") },
+      lineItems: [
+        line("gid://shopify/LineItem/51198869012667", "Enamel Pin Set", 1, 1, 0),
+        line("gid://shopify/LineItem/51198869045435", "Canvas Tote", 1, 1, 0),
+      ],
+      totals: { orderTotal: usd("36.0"), totalRefunded: usd("0.0") },
       refunds: [],
-      fulfillments: [parcelway1],
+      fulfillments: [
+        tracked("gid://shopify/Fulfillment/7479537238203", "2026-12-24T20:27:04Z", "OUT_FOR_DELIVERY", "PW500901", null, [
+          { status: "IN_TRANSIT", happenedAt: "2026-12-22T22:00:00Z", message: "Picked up by Parcelway" },
+          { status: "OUT_FOR_DELIVERY", happenedAt: "2026-12-23T12:30:00Z", message: "Out for delivery" },
+        ]),
+      ],
+    },
+  },
+  {
+    label: "partly fulfilled",
+    fixture: orderPartlyFulfilled,
+    expected: {
+      ...live,
+      email: "shopper+frank@example.test",
+      customerFirstName: "Frank",
+      shippingAddress: usAddress("Frank", "Okafor", "31 Pemberton Street", null, "Cambridge", "Massachusetts", "MA", "02139"),
+      orderId: "gid://shopify/Order/19127589142715",
+      name: "#5013",
+      processedAt: "2026-12-14T19:50:00Z",
+      fulfillmentStatus: "PARTIALLY_FULFILLED",
+      financialStatus: "PAID",
+      lineItems: [
+        line("gid://shopify/LineItem/51198872879291", "Linen Apron", 1, 1, 0),
+        line("gid://shopify/LineItem/51198872912059", "Enamel Pin Set", 1, 0, 0),
+      ],
+      totals: { orderTotal: usd("44.0"), totalRefunded: usd("0.0") },
+      refunds: [],
+      fulfillments: [
+        tracked("gid://shopify/Fulfillment/7479538581691", "2026-12-24T20:28:00Z", "IN_TRANSIT", "PW501301", null, [
+          { status: "IN_TRANSIT", happenedAt: "2026-12-15T23:10:00Z", message: "Picked up by Parcelway" },
+          { status: "IN_TRANSIT", happenedAt: "2026-12-21T12:40:00Z", message: "Arrived at sorting center" },
+        ]),
+      ],
     },
   },
   {
     label: "partly fulfilled with two fulfillments",
-    fixture: orderPartlyFulfilled,
+    fixture: orderTwoFulfillments,
     expected: {
       ...base,
       orderId: "gid://shopify/Order/19092573199999",
@@ -138,23 +200,34 @@ export const states: State[] = [
     label: "partly refunded",
     fixture: orderPartlyRefunded,
     expected: {
-      ...base,
-      orderId: "gid://shopify/Order/19092573192379",
-      name: "#5901",
-      processedAt: "2026-12-14T00:03:44Z",
+      ...live,
+      email: "shopper+erin@example.test",
+      customerFirstName: "Erin",
+      shippingAddress: usAddress("Erin", "Walsh", "960 Harbor View Road", "Unit 12", "Tacoma", "Washington", "WA", "98403"),
+      orderId: "gid://shopify/Order/19127588749499",
+      name: "#5012",
+      processedAt: "2026-11-26T22:20:00Z",
       fulfillmentStatus: "FULFILLED",
       financialStatus: "PARTIALLY_REFUNDED",
-      lineItems: [line(tote, "Canvas Tote", 1, 1, 0), line(mug, "Ceramic Mug", 2, 2, 1)],
-      totals: { orderTotal: pkr("61.0"), totalRefunded: pkr("18.0") },
+      lineItems: [
+        line("gid://shopify/LineItem/51198872027323", "Ceramic Mug", 1, 1, 1),
+        line("gid://shopify/LineItem/51198872060091", "Canvas Tote", 1, 1, 0),
+      ],
+      totals: { orderTotal: usd("42.0"), totalRefunded: usd("18.0") },
       refunds: [
         {
-          id: "gid://shopify/Refund/1121274167483",
-          createdAt: "2026-12-14T00:04:04Z",
-          amount: pkr("18.0"),
-          note: "spike: ticket T-001 action 0f324fc0-31c4-46b9-a945-30e56da2b602",
+          id: "gid://shopify/Refund/1126094962875",
+          createdAt: "2026-12-24T20:27:57Z",
+          amount: usd("18.0"),
+          note: "Mug handle chipped",
         },
       ],
-      fulfillments: [parcelway1],
+      fulfillments: [
+        tracked("gid://shopify/Fulfillment/7479538286779", "2026-12-24T20:27:53Z", "DELIVERED", "PW501201", "2026-11-30T17:40:00Z", [
+          { status: "IN_TRANSIT", happenedAt: "2026-11-27T21:30:00Z", message: "Picked up by Parcelway" },
+          { status: "DELIVERED", happenedAt: "2026-11-30T17:40:00Z", message: "Left at front door" },
+        ]),
+      ],
     },
   },
   {

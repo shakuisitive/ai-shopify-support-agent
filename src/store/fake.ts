@@ -1,4 +1,12 @@
-import { sharedOrders, type DayOffset, type SharedOrder, type SharedRefund } from "../evals/orders";
+import {
+  evalEmailOf,
+  sharedOrderSchema,
+  sharedOrders,
+  type DayOffset,
+  type EmailedOrder,
+  type SharedOrder,
+  type SharedRefund,
+} from "../evals/orders";
 import { DEFAULT_STORE_TIMEZONE } from "../config/env";
 import { instantDaysAgo } from "./fake-dates";
 import { StoreError } from "./errors";
@@ -21,7 +29,12 @@ export interface FakeStoreOptions {
 }
 
 export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
-  const orders = [...sharedOrders, ...(opts.extraOrders ?? [])].map((o) => structuredClone(o));
+  // Parsing checks each order and gives the fake its own copy. A tag becomes the eval stand-in address.
+  const orders: EmailedOrder[] = [...sharedOrders, ...(opts.extraOrders ?? [])].map((o) => {
+    const parsed = sharedOrderSchema.parse(o);
+    const { emailTag: _tag, ...order } = parsed;
+    return { ...order, email: evalEmailOf(parsed) };
+  });
   const timeZone = opts.timeZone ?? DEFAULT_STORE_TIMEZONE;
   const at = (offset: DayOffset) => instantDaysAgo(opts.now, timeZone, offset);
   const refundOf = ({ at: when, ...r }: SharedRefund) => ({ ...r, createdAt: at(when) });
@@ -73,7 +86,7 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
         fulfillmentStatus: o.fulfillmentStatus ?? "UNFULFILLED",
         financialStatus: o.financialStatus === undefined ? "PAID" : o.financialStatus,
         returnStatus: o.returnStatus ?? "NO_RETURN",
-        cancelledAt: o.cancelledAt ?? null,
+        cancelledAt: o.cancelled ? at(o.cancelled) : null,
         cancelReason: o.cancelReason ?? null,
         lineItems: o.lineItems.map((l) => {
           const fulfilled = l.fulfilledQuantity ?? 0;
@@ -196,7 +209,7 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
       if (!job.applied) {
         job.applied = true;
         const o = orders.find((x) => x.id === job.orderId)!;
-        o.cancelledAt = opts.now.toISOString().replace(".000Z", "Z");
+        o.cancelled = { daysAgo: 0 };
         o.cancelReason = "CUSTOMER";
         if (job.refund) {
           // The whole remaining balance goes back to the original payment methods.
@@ -212,6 +225,13 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
           ];
           o.totalRefunded = o.total;
           o.financialStatus = "REFUNDED";
+          // As Shopify records it: every unshipped unit is refunded and nothing is left to fulfill.
+          o.lineItems = o.lineItems.map((l) => ({
+            ...l,
+            unfulfilledQuantity: l.unfulfilledQuantity ?? l.quantity - (l.fulfilledQuantity ?? 0),
+            refundedQuantity: Math.max(l.refundedQuantity ?? 0, l.quantity - (l.fulfilledQuantity ?? 0)),
+          }));
+          o.fulfillmentStatus = "FULFILLMENT_NOT_REQUIRED";
         }
       }
       return { done: true };
@@ -220,7 +240,7 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
       guard("readCancelState");
       const o = orders.find((x) => x.id === orderId);
       if (!o) throw new StoreError({ kind: "not_found", what: "order" });
-      return { cancelledAt: o.cancelledAt ?? null };
+      return { cancelledAt: o.cancelled ? at(o.cancelled) : null };
     },
 
     async updateShippingAddress(payload) {

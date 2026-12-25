@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "tool-call",
+      "toolCallId": "call_1d67581fd5574c9b99459cf3d0204d8a",
+      "toolName": "getPolicySection",
+      "input": "{\"id\":\"refunds\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_0265d608552ad3b8006b2da8d45d8087d0b169cbbb4a9e134f"
+        }
+      }
+    }
+  ],
+  "finishReason": {
+    "unified": "tool-calls"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 737,
+      "noCache": 737,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 20,
+      "text": 20,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 737,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 20,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 757
+    }
+  }
+}

@@ -23,14 +23,18 @@ const clean = (value: string | null): string | null => {
   return trimmed === "" ? null : trimmed;
 };
 
-/** The upper-case two-letter country code, or null when the text is anything else. */
+/** Ways of writing the United States that are not its two-letter code, upper-cased without dots. */
+const US_NAMES = new Set(["USA", "UNITED STATES", "UNITED STATES OF AMERICA"]);
+
+/** The upper-case two-letter country code, or null when the text is anything else. "USA" and the like count as US. */
 export function normaliseCountryCode(value: string | null): string | null {
-  const code = clean(value)?.toUpperCase() ?? null;
+  const code = clean(value)?.toUpperCase().replaceAll(".", "") ?? null;
+  if (code !== null && US_NAMES.has(code)) return "US";
   return code !== null && /^[A-Z]{2}$/.test(code) ? code : null;
 }
 
 /** A US state as its code, from the code or the full name. */
-function usStateCode(province: string | null): string | null {
+export function usStateCode(province: string | null): string | null {
   const text = clean(province);
   if (text === null) return null;
   const upper = text.toUpperCase();
@@ -38,9 +42,21 @@ function usStateCode(province: string | null): string | null {
 }
 
 /**
+ * The province code as Shopify takes it: the ISO 3166-2 subdivision code without its country part.
+ * A US state may also be given by name. Elsewhere anything but a short code is dropped, since Shopify
+ * cannot place a free-text name as a code.
+ */
+function provinceCodeIn(countryCode: string, value: string | null): string | null {
+  const text = clean(value)?.toUpperCase() ?? null;
+  if (text === null) return null;
+  const code = text.startsWith(`${countryCode}-`) ? text.slice(countryCode.length + 1) : text;
+  if (countryCode === "US") return usStateCode(code);
+  return /^[A-Z0-9]{1,3}$/.test(code) ? code : null;
+}
+
+/**
  * Whether the customer gave a full new address: line 1, city, postcode and a two-letter country code,
- * plus the state for a US address. The recipient name is not needed. Outside the US the province is
- * kept only when it is already a short code, since Shopify cannot place a free-text name as a code.
+ * plus the state for a US address. The recipient name is not needed.
  */
 export function completeAddress(newAddress: Extracted["newAddress"]): AddressCompleteness {
   if (newAddress === null) return { kind: "incomplete" };
@@ -50,13 +66,7 @@ export function completeAddress(newAddress: Extracted["newAddress"]): AddressCom
   const countryCode = normaliseCountryCode(newAddress.countryCode);
   if (address1 === null || city === null || zip === null || countryCode === null) return { kind: "incomplete" };
 
-  let provinceCode: string | null;
-  if (countryCode === "US") {
-    provinceCode = usStateCode(newAddress.province);
-    if (provinceCode === null) return { kind: "incomplete" };
-  } else {
-    const province = clean(newAddress.province)?.toUpperCase() ?? null;
-    provinceCode = province !== null && /^[A-Z0-9]{1,3}$/.test(province) ? province : null;
-  }
+  const provinceCode = provinceCodeIn(countryCode, newAddress.provinceCode);
+  if (countryCode === "US" && provinceCode === null) return { kind: "incomplete" };
   return { kind: "complete", address: { address1, address2: clean(newAddress.line2), city, provinceCode, zip, countryCode } };
 }

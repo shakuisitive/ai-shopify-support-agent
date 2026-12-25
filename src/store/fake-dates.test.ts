@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SharedOrder } from "../evals/orders";
 import { createFakeStore } from "./fake";
+import { placeholderOrders } from "./testing/placeholder-orders";
 
 const ZONE = "America/New_York";
 
@@ -92,7 +93,7 @@ describe("fake store dates are calendar-day offsets in the store timezone", () =
   });
 
   it("still serves the placeholder orders by whole-day age", async () => {
-    const store = createFakeStore({ now: new Date("2026-12-14T00:00:00Z") });
+    const store = createFakeStore({ now: new Date("2026-12-14T00:00:00Z"), extraOrders: placeholderOrders });
     expect((await store.findOrdersByNumber("#1001"))[0]!.processedAt).toBe("2026-12-09T00:00:00Z");
   });
 });

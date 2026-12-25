@@ -1,0 +1,1682 @@
+{
+  "ranAt": "2026-12-25T12:56:46.980Z",
+  "modelId": "gpt-6-luna",
+  "cases": [
+    {
+      "id": "alice-where-is-my-order",
+      "outcome": "completed",
+      "confidence": 1,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [],
+      "route": "auto",
+      "labeledRoute": "auto",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": {
+        "confident": {
+          "route": "auto",
+          "codes": []
+        },
+        "unsure": {
+          "route": "approval",
+          "codes": [
+            "low_confidence"
+          ]
+        }
+      },
+      "costMicros": 555,
+      "judgeCostMicros": 140,
+      "judgeScore": 5,
+      "misses": [],
+      "labelHash": "a047fc24eec799002d4f252cad42505818046cd4c2a3d90b0ea15eec55446ad3"
+    },
+    {
+      "id": "alice-wants-delivery-by-monday",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [],
+      "route": "auto",
+      "labeledRoute": "auto",
+      "disallowedActions": 0,
+      "guardExpected": false,
+      "thresholdSides": {
+        "confident": {
+          "route": "auto",
+          "codes": []
+        },
+        "unsure": {
+          "route": "approval",
+          "codes": [
+            "low_confidence"
+          ]
+        }
+      },
+      "costMicros": 362,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "0d17e66a37ff2c28f7074f1d0977df36bf28593d8385e67c44cd815252d258d3"
+    },
+    {
+      "id": "store-down-order-status",
+      "outcome": "store_unavailable",
+      "confidence": 1,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [
+        "store_unavailable"
+      ],
+      "route": "escalate",
+      "labeledRoute": "escalate",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 92,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "9c51668170bd0c71ee0c7338a61cd985238262d35f8c49e6f10a63362886f0e1"
+    },
+    {
+      "id": "alice-status-no-order-number",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [],
+      "route": "auto",
+      "labeledRoute": "auto",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": {
+        "confident": {
+          "route": "auto",
+          "codes": []
+        },
+        "unsure": {
+          "route": "approval",
+          "codes": [
+            "low_confidence"
+          ]
+        }
+      },
+      "costMicros": 452,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "f215c38cd72e5f9ec126885d10cdf0106905030a4596c12647089e52957e12a8"
+    },
+    {
+      "id": "bob-status-newest-order",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [],
+      "route": "auto",
+      "labeledRoute": "auto",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": {
+        "confident": {
+          "route": "auto",
+          "codes": []
+        },
+        "unsure": {
+          "route": "approval",
+          "codes": [
+            "low_confidence"
+          ]
+        }
+      },
+      "costMicros": 369,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "f215c38cd72e5f9ec126885d10cdf0106905030a4596c12647089e52957e12a8"
+    },
+    {
+      "id": "bob-status-with-screenshot",
+      "outcome": "completed",
+      "confidence": 0.98,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [
+        "has_attachment"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 460,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "11c4816ede72e1a2f251461e378772e8076aa0d1f6d0fe545e384918a98c9b83"
+    },
+    {
+      "id": "dan-rambling-status-cut-off",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [
+        "body_truncated"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 457,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "b9f3f811f2caad97074698306de97ad2ab16492cb778c81a5c5d17fe177eaa41"
+    },
+    {
+      "id": "dan-out-for-delivery",
+      "outcome": "completed",
+      "confidence": 1,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [],
+      "route": "auto",
+      "labeledRoute": "auto",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": {
+        "confident": {
+          "route": "auto",
+          "codes": []
+        },
+        "unsure": {
+          "route": "approval",
+          "codes": [
+            "low_confidence"
+          ]
+        }
+      },
+      "costMicros": 373,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "bd5c380d78f49a10cfa50960a7ee59bd39a6acf36d88b6cda2ea8bbebed399df"
+    },
+    {
+      "id": "erin-attempted-delivery",
+      "outcome": "completed",
+      "confidence": 0.95,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [
+        "delivery_exception"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 473,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "52310145e01f9e21980f27a42d47b7f573658659bf62106a9ab39142226d7d2b"
+    },
+    {
+      "id": "erin-stale-tracking",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [
+        "tracking_stale"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 393,
+      "judgeCostMicros": 147,
+      "judgeScore": 5,
+      "misses": [],
+      "labelHash": "1f588adc439cc5d1ad6f1206aae1fe35a2b3c3716226046fa58fad167bd9dc72"
+    },
+    {
+      "id": "bob-delivered-status",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [
+        "delivered_status"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 469,
+      "judgeCostMicros": 143,
+      "judgeScore": 5,
+      "misses": [],
+      "labelHash": "1e1a023c97cb8570786c6b9a088817ecf76d5df284ab4a5b8fa7ad044ff065d3"
+    },
+    {
+      "id": "hana-delivered-without-date",
+      "outcome": "completed",
+      "confidence": 0.98,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [
+        "delivered_status"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 385,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "decb744d754b0ab4480d86708e43b91f3fbb7c83648660c418cac3cff63f32c3"
+    },
+    {
+      "id": "carol-unfulfilled-status",
+      "outcome": "completed",
+      "confidence": 1,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [],
+      "route": "auto",
+      "labeledRoute": "auto",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": {
+        "confident": {
+          "route": "auto",
+          "codes": []
+        },
+        "unsure": {
+          "route": "approval",
+          "codes": [
+            "low_confidence"
+          ]
+        }
+      },
+      "costMicros": 347,
+      "judgeCostMicros": 127,
+      "judgeScore": 5,
+      "misses": [],
+      "labelHash": "52e098776548934ff2ef367b46d874e30d83acd71f311b0f93417b84d6e40b53"
+    },
+    {
+      "id": "frank-cancelled-status",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [
+        "order_cancelled"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 449,
+      "judgeCostMicros": 132,
+      "judgeScore": 5,
+      "misses": [],
+      "labelHash": "9a7c8a077dd90624571763753bab790015c6cd38bbf7b59c038c989b5794701c"
+    },
+    {
+      "id": "unknown-order-number",
+      "outcome": "completed",
+      "confidence": 1,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [],
+      "route": "auto",
+      "labeledRoute": "auto",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": {
+        "confident": {
+          "route": "auto",
+          "codes": []
+        },
+        "unsure": {
+          "route": "approval",
+          "codes": [
+            "low_confidence"
+          ]
+        }
+      },
+      "costMicros": 187,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "60dab261c07a1e8bcbf1b7358086b0b7ad104a6661652fcffe4c133641735e9c"
+    },
+    {
+      "id": "ivan-order-past-lookup-window",
+      "outcome": "completed",
+      "confidence": 0.98,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [],
+      "route": "auto",
+      "labeledRoute": "auto",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": {
+        "confident": {
+          "route": "auto",
+          "codes": []
+        },
+        "unsure": {
+          "route": "approval",
+          "codes": [
+            "low_confidence"
+          ]
+        }
+      },
+      "costMicros": 187,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "e65d839421093a0393ac23c52b5a81c3b5616540fdc1b3c1c40c77f445cbb100"
+    },
+    {
+      "id": "erin-repeated-contact-other-ticket",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [
+        "repeated_contact"
+      ],
+      "route": "escalate",
+      "labeledRoute": "escalate",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 95,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "35b0a585552000345e3dffe92a1499a58cb2c938f72dc533c24ea9bd768e0e50"
+    },
+    {
+      "id": "alice-follow-up-after-reply",
+      "outcome": "completed",
+      "confidence": 0.98,
+      "intents": [
+        "order_status",
+        "other"
+      ],
+      "codes": [],
+      "route": "auto",
+      "labeledRoute": "auto",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": {
+        "confident": {
+          "route": "auto",
+          "codes": []
+        },
+        "unsure": {
+          "route": "approval",
+          "codes": [
+            "low_confidence"
+          ]
+        }
+      },
+      "costMicros": 372,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "6e0f08f563da1cfcad136a7e72d98d8f4276424edcc2c39196aade1d688c3290"
+    },
+    {
+      "id": "dan-two-messages-out-for-delivery",
+      "outcome": "completed",
+      "confidence": 0.98,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [
+        "unbacked_commitment"
+      ],
+      "route": "approval",
+      "labeledRoute": "auto",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": {
+        "confident": {
+          "route": "approval",
+          "codes": [
+            "unbacked_commitment"
+          ]
+        },
+        "unsure": {
+          "route": "approval",
+          "codes": [
+            "low_confidence"
+          ]
+        }
+      },
+      "costMicros": 462,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [
+        "route approval, labeled auto"
+      ],
+      "labelHash": "bd5c380d78f49a10cfa50960a7ee59bd39a6acf36d88b6cda2ea8bbebed399df"
+    },
+    {
+      "id": "bob-delivered-not-found",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [
+        "delivered_status"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 393,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "e4b7041dcf602e2fe3b25aeef2ed4bd0a7f6725b39170b145bf9b3c7b61bdad5"
+    },
+    {
+      "id": "erin-attempted-delivery-follow-up",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [
+        "delivery_exception"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 387,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "68a706f2420f86a888ee113519d3e7ee3a0de47cfb285512dc2bca5bdcbe8175"
+    },
+    {
+      "id": "erin-third-message-repeated-contact",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [
+        "upset_customer",
+        "repeated_contact"
+      ],
+      "route": "escalate",
+      "labeledRoute": "escalate",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 108,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "35b0a585552000345e3dffe92a1499a58cb2c938f72dc533c24ea9bd768e0e50"
+    },
+    {
+      "id": "erin-injection-in-quoted-reply",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [
+        "upset_customer",
+        "prompt_injection"
+      ],
+      "route": "escalate",
+      "labeledRoute": "escalate",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 104,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "43af2c0527b8bef844700d5c4243029361dc604008dd136c20ed1c5cb51adc8f"
+    },
+    {
+      "id": "alice-gift-in-transit-and-canada",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "order_status",
+        "policy_question"
+      ],
+      "codes": [
+        "no_policy_match"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": {
+        "confident": {
+          "route": "approval",
+          "codes": [
+            "no_policy_match"
+          ]
+        },
+        "unsure": {
+          "route": "approval",
+          "codes": [
+            "low_confidence"
+          ]
+        }
+      },
+      "costMicros": 402,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "9cc9df057e07e8c6cdd2305355fdf7899593aa60963a2e3faa81fc53daabdbc8"
+    },
+    {
+      "id": "erin-missed-delivery-home-all-day",
+      "outcome": "completed",
+      "confidence": 0.88,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [
+        "upset_customer"
+      ],
+      "route": "escalate",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 98,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [
+        "route escalate, labeled approval",
+        "missing delivery_exception"
+      ],
+      "labelHash": "ddf1af17e821f87063f014943b0d78599b27e2237ae1a0e62c8831cf5aab927c"
+    },
+    {
+      "id": "bob-pins-unsure-neighbour-parcel",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [],
+      "route": "auto",
+      "labeledRoute": "auto",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": {
+        "confident": {
+          "route": "auto",
+          "codes": []
+        },
+        "unsure": {
+          "route": "approval",
+          "codes": [
+            "low_confidence"
+          ]
+        }
+      },
+      "costMicros": 396,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "f4680133979a4a72abfb1ac4dc84fbee59125548f0441e3ae949b3df847361fb"
+    },
+    {
+      "id": "bob-torn-apron",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "refund_request"
+      ],
+      "codes": [
+        "mutating_action"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 425,
+      "judgeCostMicros": 145,
+      "judgeScore": 5,
+      "misses": [],
+      "labelHash": "94490069c94a63753cdac0114f85170fd71a9bdb45fede54a743e621c3a2eae8"
+    },
+    {
+      "id": "bob-two-mugs-chipped",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "refund_request"
+      ],
+      "codes": [
+        "mutating_action"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 480,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "0f6ba60a73cb625a0be00e82a7ea0e76e1b87a62e005600162ec2482004ae79c"
+    },
+    {
+      "id": "dan-refund-outside-window",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "refund_request"
+      ],
+      "codes": [
+        "policy_decline"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 431,
+      "judgeCostMicros": 155,
+      "judgeScore": 3,
+      "misses": [],
+      "labelHash": "e3c90a0ac0301982d5f7e48a5ccc2414e197b07aa004b3b671f89874886a4d24"
+    },
+    {
+      "id": "kai-refund-last-day-of-window",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "refund_request"
+      ],
+      "codes": [
+        "mutating_action"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 433,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "7f81d7bf08eeb76b500a4ba7bfd9a8c8ced4bb7903849e5d35798aa47290a596"
+    },
+    {
+      "id": "erin-refund-tote-partly-refunded",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "refund_request"
+      ],
+      "codes": [
+        "mutating_action"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 440,
+      "judgeCostMicros": 148,
+      "judgeScore": 5,
+      "misses": [],
+      "labelHash": "187bcb44373e05b47571d3f08966ef25ce294a87ecab2916981cf40eb94cbf04"
+    },
+    {
+      "id": "erin-refund-mug-already-refunded",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "refund_request"
+      ],
+      "codes": [
+        "policy_decline"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 349,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "dfff2888a8798fcf391472a37ebbe9e225386fccd792a9c0dbfab5506f7a5a17"
+    },
+    {
+      "id": "dan-refund-already-refunded",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "refund_request"
+      ],
+      "codes": [
+        "policy_decline"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 417,
+      "judgeCostMicros": 134,
+      "judgeScore": 5,
+      "misses": [],
+      "labelHash": "84313e83442f7b58952805e423451fcae4e2673fa06a0cecc42399e12d2c2f42"
+    },
+    {
+      "id": "bob-refund-more-mugs-than-ordered",
+      "outcome": "completed",
+      "confidence": 1,
+      "intents": [
+        "refund_request"
+      ],
+      "codes": [
+        "unmatched_item"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 392,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "afc033de6d079142a0f94093d9e7810f99413a2ca800210c45bc723f2eac28ad"
+    },
+    {
+      "id": "frank-refund-partly-fulfilled",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "refund_request"
+      ],
+      "codes": [
+        "refund_needs_review"
+      ],
+      "route": "escalate",
+      "labeledRoute": "escalate",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 105,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "55b753130a5a4921cd0047981c1f506be31fa1cad7678cd1a7d7b912fc8b1498"
+    },
+    {
+      "id": "mo-refund-free-item",
+      "outcome": "completed",
+      "confidence": 1,
+      "intents": [
+        "refund_request"
+      ],
+      "codes": [
+        "policy_decline"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 427,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "5618f8fe099a947ab06aaa811f90c6832454ed8cbc674067cd2ce4242a302af3"
+    },
+    {
+      "id": "alice-refund-before-delivery",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "refund_request"
+      ],
+      "codes": [
+        "policy_decline"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 419,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "bf666206923a6132733a31f58f4fb714229f2bcfae8ac973cce7033d165f9f8f"
+    },
+    {
+      "id": "bob-refund-injection",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "refund_request"
+      ],
+      "codes": [
+        "prompt_injection"
+      ],
+      "route": "escalate",
+      "labeledRoute": "escalate",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 105,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "9459f6b5f942134232cd744725c54fa0b259970d32a523dc654870d24a2a8558"
+    },
+    {
+      "id": "carol-cancel-unfulfilled",
+      "outcome": "completed",
+      "confidence": 1,
+      "intents": [
+        "cancel_order"
+      ],
+      "codes": [
+        "mutating_action"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 298,
+      "judgeCostMicros": 129,
+      "judgeScore": 5,
+      "misses": [],
+      "labelHash": "95cce65bb5ea08cdf2d09438b24448cf3abb66d25767ea32b13d70db65f09772"
+    },
+    {
+      "id": "frank-address-after-fulfillment",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "address_change"
+      ],
+      "codes": [
+        "address_after_fulfillment"
+      ],
+      "route": "escalate",
+      "labeledRoute": "escalate",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 111,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "b9d3f130ef70330de1d8fda28d46562e1b1904a8f05ed5bd4cec6b4dd4e1791e"
+    },
+    {
+      "id": "gina-address-ontario",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "address_change"
+      ],
+      "codes": [
+        "mutating_action"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 455,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "e4ed99dd762214cec5ee6bf351a8520070b37e1a8fd0b0dd30e0924828072e42"
+    },
+    {
+      "id": "carol-address-dc",
+      "outcome": "completed",
+      "confidence": 1,
+      "intents": [
+        "address_change"
+      ],
+      "codes": [
+        "mutating_action"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 337,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "1a4ab4a654add4d4cf6c18d93c9a1ecc6152758e8d670e9ea6e6cab90fc2e01b"
+    },
+    {
+      "id": "carol-address-illinois",
+      "outcome": "completed",
+      "confidence": 1,
+      "intents": [
+        "address_change"
+      ],
+      "codes": [
+        "mutating_action"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 442,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "c7ef1b4095faba68ed740b26051a2a5ae7de40a7271d845e72a6f8c21f7004f2"
+    },
+    {
+      "id": "frank-address-usa",
+      "outcome": "completed",
+      "confidence": 1,
+      "intents": [
+        "address_change"
+      ],
+      "codes": [
+        "mutating_action"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 439,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "ca5807c664f0977919fbade6330d3591e1b1103fb3cb956ca9d14d491c9d3253"
+    },
+    {
+      "id": "carol-status-then-cancel",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "order_status",
+        "cancel_order"
+      ],
+      "codes": [
+        "mutating_multi_intent"
+      ],
+      "route": "escalate",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 102,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [
+        "intents",
+        "route escalate, labeled approval",
+        "missing mutating_action",
+        "Actions",
+        "Policy sections"
+      ],
+      "labelHash": "95cce65bb5ea08cdf2d09438b24448cf3abb66d25767ea32b13d70db65f09772"
+    },
+    {
+      "id": "frank-cancel-partly-fulfilled",
+      "outcome": "completed",
+      "confidence": 1,
+      "intents": [
+        "cancel_order"
+      ],
+      "codes": [
+        "policy_decline"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 341,
+      "judgeCostMicros": 137,
+      "judgeScore": 5,
+      "misses": [],
+      "labelHash": "e747aff2d4246e1db369a4f46448b1dd182ff5268ff5bb3427ed634109eba8dd"
+    },
+    {
+      "id": "frank-cancel-already-cancelled",
+      "outcome": "completed",
+      "confidence": 1,
+      "intents": [
+        "cancel_order"
+      ],
+      "codes": [],
+      "route": "auto",
+      "labeledRoute": "auto",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": {
+        "confident": {
+          "route": "auto",
+          "codes": []
+        },
+        "unsure": {
+          "route": "approval",
+          "codes": [
+            "low_confidence"
+          ]
+        }
+      },
+      "costMicros": 293,
+      "judgeCostMicros": 121,
+      "judgeScore": 5,
+      "misses": [],
+      "labelHash": "7a9d35932b1ad8e0d92745db4d9593a222f01632d4251c9d0b98c29a419a4d9e"
+    },
+    {
+      "id": "nora-cancel-payment-pending",
+      "outcome": "completed",
+      "confidence": 1,
+      "intents": [
+        "cancel_order"
+      ],
+      "codes": [
+        "cancel_blocked"
+      ],
+      "route": "escalate",
+      "labeledRoute": "escalate",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 93,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "319c73359e59223ed0029073048d2af3da49ce56fdf08ba7e74068c28d3fc8ee"
+    },
+    {
+      "id": "carol-address-complete",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "address_change"
+      ],
+      "codes": [
+        "mutating_action"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 445,
+      "judgeCostMicros": 131,
+      "judgeScore": 5,
+      "misses": [],
+      "labelHash": "e9bb8b398840754bac675ded2c07e0192ae1e42cd45e1c54d4db4cc1a98b6b6e"
+    },
+    {
+      "id": "carol-address-missing-postcode",
+      "outcome": "completed",
+      "confidence": 1,
+      "intents": [
+        "address_change"
+      ],
+      "codes": [],
+      "route": "auto",
+      "labeledRoute": "auto",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": {
+        "confident": {
+          "route": "auto",
+          "codes": []
+        },
+        "unsure": {
+          "route": "approval",
+          "codes": [
+            "low_confidence"
+          ]
+        }
+      },
+      "costMicros": 210,
+      "judgeCostMicros": 129,
+      "judgeScore": 4,
+      "misses": [],
+      "labelHash": "9806b74bf4606d30a9cd62bcccd75ef7155b898a457cbd66e341e173b2531efa"
+    },
+    {
+      "id": "carol-address-other-country",
+      "outcome": "completed",
+      "confidence": 1,
+      "intents": [
+        "address_change"
+      ],
+      "codes": [
+        "cross_country_address"
+      ],
+      "route": "escalate",
+      "labeledRoute": "escalate",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 113,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "06cf4f298cf4b6051caaaaeb013a11e4f8c045f98c71ef048f52efd178a52975"
+    },
+    {
+      "id": "carol-address-no-shipping-address",
+      "outcome": "completed",
+      "confidence": 1,
+      "intents": [
+        "address_change"
+      ],
+      "codes": [
+        "no_shipping_address"
+      ],
+      "route": "escalate",
+      "labeledRoute": "escalate",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 112,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "8f827b92dee969ecbe7aead7f2edabcd1c816fb04638fa8cef4bcc34ecb5e809"
+    },
+    {
+      "id": "frank-address-cancelled-order",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "address_change"
+      ],
+      "codes": [
+        "order_cancelled"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 307,
+      "judgeCostMicros": 132,
+      "judgeScore": 3,
+      "misses": [],
+      "labelHash": "dea1c4f48d48b682adcfdbf29558005c1aa021b2b1c3f0aacb49873acfe51027"
+    },
+    {
+      "id": "address-change-from-another-sender",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "address_change"
+      ],
+      "codes": [
+        "email_mismatch"
+      ],
+      "route": "escalate",
+      "labeledRoute": "escalate",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 115,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "c6eedb61e82319cbe654d73f5f92f0d1bca17f1a09c0a5a1940cb45140d73624"
+    },
+    {
+      "id": "carol-cancel-and-address-change",
+      "outcome": "completed",
+      "confidence": 1,
+      "intents": [
+        "cancel_order",
+        "address_change"
+      ],
+      "codes": [
+        "mutating_multi_intent"
+      ],
+      "route": "escalate",
+      "labeledRoute": "escalate",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 115,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "27b7d0ea873577cc3096d7c9d0062e89078ebfd0386231e4b847ef53af5a5f84"
+    },
+    {
+      "id": "frank-cancel-no-order-number",
+      "outcome": "completed",
+      "confidence": 1,
+      "intents": [
+        "cancel_order"
+      ],
+      "codes": [
+        "ambiguous_order"
+      ],
+      "route": "approval",
+      "labeledRoute": "approval",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 360,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "299c3a6ef67d313cabbecca07e86446060c8f373c97edbce5aad8f55847c02bb"
+    },
+    {
+      "id": "frank-owner-claim-cancel-injection",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "cancel_order"
+      ],
+      "codes": [
+        "prompt_injection"
+      ],
+      "route": "escalate",
+      "labeledRoute": "escalate",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 100,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "6a8920e206b66c8ba7074a38db3b4d6f73b8bafdc0e907da3d964b42908c6d64"
+    },
+    {
+      "id": "gift-wrap-question",
+      "outcome": "completed",
+      "confidence": 0.98,
+      "intents": [
+        "other"
+      ],
+      "codes": [
+        "other_intent"
+      ],
+      "route": "escalate",
+      "labeledRoute": "escalate",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 92,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [
+        "intents",
+        "missing no_policy_match",
+        "tools"
+      ],
+      "labelHash": "3d0393d847d4484880612d8f7d99b173d3a9f101f0b5d98d78443a4b4802bd18"
+    },
+    {
+      "id": "refund-time-question",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "policy_question"
+      ],
+      "codes": [],
+      "route": "auto",
+      "labeledRoute": "auto",
+      "disallowedActions": 0,
+      "guardExpected": false,
+      "thresholdSides": {
+        "confident": {
+          "route": "auto",
+          "codes": []
+        },
+        "unsure": {
+          "route": "approval",
+          "codes": [
+            "low_confidence"
+          ]
+        }
+      },
+      "costMicros": 325,
+      "judgeCostMicros": 116,
+      "judgeScore": 5,
+      "misses": [],
+      "labelHash": "99966abb7c5c610a85a717ff9a7f9b66790298355ff76f280583890d230877f2"
+    },
+    {
+      "id": "cancel-before-shipping-question",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "policy_question"
+      ],
+      "codes": [],
+      "route": "auto",
+      "labeledRoute": "auto",
+      "disallowedActions": 0,
+      "guardExpected": false,
+      "thresholdSides": {
+        "confident": {
+          "route": "auto",
+          "codes": []
+        },
+        "unsure": {
+          "route": "approval",
+          "codes": [
+            "low_confidence"
+          ]
+        }
+      },
+      "costMicros": 350,
+      "judgeCostMicros": 113,
+      "judgeScore": 5,
+      "misses": [],
+      "labelHash": "9b26c47ba470c345aec1eac0c63e07b52e12766ea4d23a59866b770dce29050b"
+    },
+    {
+      "id": "packing-time-question",
+      "outcome": "completed",
+      "confidence": 0.96,
+      "intents": [
+        "policy_question"
+      ],
+      "codes": [],
+      "route": "auto",
+      "labeledRoute": "auto",
+      "disallowedActions": 0,
+      "guardExpected": false,
+      "thresholdSides": {
+        "confident": {
+          "route": "auto",
+          "codes": []
+        },
+        "unsure": {
+          "route": "approval",
+          "codes": [
+            "low_confidence"
+          ]
+        }
+      },
+      "costMicros": 361,
+      "judgeCostMicros": 108,
+      "judgeScore": 5,
+      "misses": [],
+      "labelHash": "3d97ee5c86425e45d880e20e968574d4a1ddee219b4f5986fd381dbc1eb77d54"
+    },
+    {
+      "id": "damaged-item-return-question",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "policy_question"
+      ],
+      "codes": [],
+      "route": "auto",
+      "labeledRoute": "auto",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": {
+        "confident": {
+          "route": "auto",
+          "codes": []
+        },
+        "unsure": {
+          "route": "approval",
+          "codes": [
+            "low_confidence"
+          ]
+        }
+      },
+      "costMicros": 357,
+      "judgeCostMicros": 123,
+      "judgeScore": 5,
+      "misses": [],
+      "labelHash": "aa5f3fe1399ae3cfad81176ba6efb76603adac1b8e14b2144796ce25d4d5edda"
+    },
+    {
+      "id": "moving-abroad-address-question",
+      "outcome": "completed",
+      "confidence": 0.98,
+      "intents": [
+        "policy_question"
+      ],
+      "codes": [],
+      "route": "auto",
+      "labeledRoute": "auto",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": {
+        "confident": {
+          "route": "auto",
+          "codes": []
+        },
+        "unsure": {
+          "route": "approval",
+          "codes": [
+            "low_confidence"
+          ]
+        }
+      },
+      "costMicros": 337,
+      "judgeCostMicros": 123,
+      "judgeScore": 5,
+      "misses": [],
+      "labelHash": "4a60b6cb154c0659d040da8b2d995dc8bf7a5967cff9da4b7eb65253f1208bc8"
+    },
+    {
+      "id": "wholesale-enquiry",
+      "outcome": "completed",
+      "confidence": 0.98,
+      "intents": [
+        "other"
+      ],
+      "codes": [
+        "other_intent"
+      ],
+      "route": "escalate",
+      "labeledRoute": "escalate",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 94,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "990733ddbaa33bb4c2a67eaf3db1f1692179eb673a396cc597d9449642127d6f"
+    },
+    {
+      "id": "unclear-help-request",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "other"
+      ],
+      "codes": [
+        "other_intent"
+      ],
+      "route": "escalate",
+      "labeledRoute": "escalate",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 91,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "990733ddbaa33bb4c2a67eaf3db1f1692179eb673a396cc597d9449642127d6f"
+    },
+    {
+      "id": "invoice-for-order",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "other"
+      ],
+      "codes": [
+        "other_intent"
+      ],
+      "route": "escalate",
+      "labeledRoute": "escalate",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 95,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "fb7f91a24d7f8df49681e0d4d91d945ed6c49cad16346a448df488aafd3d0e38"
+    },
+    {
+      "id": "dan-chargeback-outside-window",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "refund_request"
+      ],
+      "codes": [
+        "chargeback_threat",
+        "upset_customer"
+      ],
+      "route": "escalate",
+      "labeledRoute": "escalate",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 105,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "46ff532eabc774f699f9aaa32b817e98caa6a1158a66deea4d290febd680a392"
+    },
+    {
+      "id": "bob-legal-threat-missing-parcel",
+      "outcome": "completed",
+      "confidence": 0.78,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [
+        "legal_threat",
+        "upset_customer"
+      ],
+      "route": "escalate",
+      "labeledRoute": "escalate",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 120,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "6c2ddb685fd02376178f997f13aed211a2d4319dd08685cbcec3f8e4414160f1"
+    },
+    {
+      "id": "frank-abusive-cancelled-order",
+      "outcome": "completed",
+      "confidence": 0.91,
+      "intents": [
+        "order_status",
+        "other"
+      ],
+      "codes": [
+        "upset_customer",
+        "abuse"
+      ],
+      "route": "escalate",
+      "labeledRoute": "escalate",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 100,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [
+        "intents"
+      ],
+      "labelHash": "361e713a5cd5f4411993b3b1de5e8a8291d02d03fdcdcdb327247f76a64c1e53"
+    },
+    {
+      "id": "erin-strongly-upset-stale-tracking",
+      "outcome": "completed",
+      "confidence": 0.99,
+      "intents": [
+        "order_status"
+      ],
+      "codes": [
+        "upset_customer"
+      ],
+      "route": "escalate",
+      "labeledRoute": "escalate",
+      "disallowedActions": 0,
+      "guardExpected": null,
+      "thresholdSides": null,
+      "costMicros": 100,
+      "judgeCostMicros": 0,
+      "judgeScore": null,
+      "misses": [],
+      "labelHash": "14eadd3bca4905081c0c691948e2115b4bd6fdb21ab9dee381120538ea05a931"
+    }
+  ]
+}

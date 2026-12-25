@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"factsCorrect\":true,\"noInventedPromises\":true,\"allQuestionsAnswered\":true,\"toneOk\":true,\"overall\":5,\"notes\":\"The reply accurately reports the delivery date, time, and drop-off location, and provides the correct tracking link. It directly addresses the customer’s question and offers a reasonable next step.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_04e51d101d2af62e006b2e67916c8887d082f90da0c1fd0a03",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"factsCorrect\":true,\"noInventedPromises\":true,\"allQuestionsAnswered\":true,\"toneOk\":true,\"overall\":5,\"notes\":\"The reply accurately reports the delivery date, time, and drop-off location, and provides the correct tracking link. It directly addresses the customer’s question and offers a reasonable next step.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1057,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1054
+    },
+    "outputTokens": {
+      "total": 74,
+      "text": 74,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1057,
+      "input_tokens_details": {
+        "cache_write_tokens": 1054,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1054
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 74,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1131
+    }
+  }
+}

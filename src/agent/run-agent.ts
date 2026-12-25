@@ -7,10 +7,10 @@ import { classify } from "./classify";
 import { resolveAgentConfig, type AgentConfigOverrides } from "./config";
 import { draft } from "./draft";
 import { applyDraftChecks } from "./draft-checks";
-import type { AgentResult, ModelCallRecord, ReasonCode } from "./result";
+import type { AgentResult, ModelCallRecord, ReasonCode, RouteDecision, ThresholdSides } from "./result";
 import { escalated as escalatedRoute, floorCodes, route, type FloorFacts, type PlannedAction, type RouteResult } from "./route";
 import { capHistory, readTicketFacts, type TicketInput } from "./ticket-input";
-import { isStoreOutage, verifyOrder } from "./verify";
+import { isStoreOutage, verifyOrder, type VerifyOutcome } from "./verify";
 
 /** Everything `runAgent` needs from outside. It reads no env, system clock, database or tracing. */
 export interface AgentDeps {
@@ -42,6 +42,7 @@ const EMPTY: AgentResult = {
   toolCalls: [],
   actions: [],
   modelCalls: [],
+  thresholdSides: null,
   retryable: false,
   outcome: "completed",
 };
@@ -71,7 +72,7 @@ type Previewed = { kind: "ready"; routed: RouteResult } | { kind: "store_unavail
  * already refunded) becomes a reply-only `policy_decline`, so no Action ever refunds nothing. A store
  * outage is reported for the caller to retry.
  */
-async function previewPlannedRefunds(routed: RouteResult, store: AgentDeps["store"], floors: FloorFacts): Promise<Previewed> {
+async function previewPlannedRefunds(routed: RouteResult, store: Pick<Store, "previewRefund">, floors: FloorFacts): Promise<Previewed> {
   const planned: PlannedAction[] = [];
   for (const action of routed.actions) {
     if (action.kind !== "refund_order") {
@@ -101,6 +102,28 @@ async function previewPlannedRefunds(routed: RouteResult, store: AgentDeps["stor
   }
   return { kind: "ready", routed: { ...routed, actions: planned } };
 }
+
+/**
+ * The Route after Shopify's preview of any refund `route()` planned: a refund with nothing left to pay
+ * becomes a reply-only `policy_decline`, and a store outage during the preview Escalates. A refund is
+ * only planned by `route()`; its amounts come from the preview.
+ */
+export async function applyRefundPreview(
+  routed: RouteResult,
+  verify: VerifyOutcome,
+  store: Pick<Store, "previewRefund">,
+  floors: FloorFacts,
+): Promise<RouteResult> {
+  if (routed.route === "escalate") return routed;
+  const previewed = await previewPlannedRefunds(routed, store, floors);
+  return previewed.kind === "ready" ? previewed.routed : escalatedRoute(verify, ["store_unavailable"]);
+}
+
+const LOW_CONFIDENCE: RouteDecision = { route: "approval", reasonCodes: ["low_confidence"] };
+
+/** True when low confidence alone lifted `route()`'s Auto to Approval; an Auto Run carries no codes. */
+const liftedByLowConfidence = (routed: RouteDecision): boolean =>
+  routed.route === "approval" && routed.reasonCodes.length === 1 && routed.reasonCodes[0] === "low_confidence";
 
 /**
  * One customer email in, one decision out: Classify, verify the order, route in code, then Draft.
@@ -141,11 +164,8 @@ export async function runAgent(ticket: TicketInput, deps: AgentDeps): Promise<Ag
     config,
     policyConfig,
   });
-  // A refund is only planned by route(); its amounts come from Shopify's preview.
-  const previewed =
-    routedByRules.route === "escalate" ? ({ kind: "ready", routed: routedByRules } as const) : await previewPlannedRefunds(routedByRules, deps.store, facts);
-  const storeUnavailable = verify.kind === "store_unavailable" || previewed.kind === "store_unavailable";
-  const routed = previewed.kind === "ready" ? previewed.routed : escalatedRoute(verify, ["store_unavailable"]);
+  const routed = await applyRefundPreview(routedByRules, verify, deps.store, facts);
+  const storeUnavailable = routed.reasonCodes.includes("store_unavailable");
 
   const snapshot = verify.kind === "verified" ? verify.snapshot : null;
   const base: AgentResult = {
@@ -183,16 +203,22 @@ export async function runAgent(ticket: TicketInput, deps: AgentDeps): Promise<Ag
       return base;
     case "drafted": {
       // The checks can only keep or tighten the Route.
-      const checked = applyDraftChecks({
-        route: routed.route,
-        reasonCodes: routed.reasonCodes,
-        answers: routed.draft?.kind === "answer" ? routed.draft.answers : [],
-        reply: drafted.draft,
-        toolResults: drafted.toolResults,
-        snapshot,
-        actions: payloads.map((payload) => ({ kind: payload.kind, payload })),
-        floors: facts,
-      });
+      const checkDraft = ({ route, reasonCodes }: RouteDecision) =>
+        applyDraftChecks({
+          route,
+          reasonCodes,
+          answers: routed.draft?.kind === "answer" ? routed.draft.answers : [],
+          reply: drafted.draft,
+          toolResults: drafted.toolResults,
+          snapshot,
+          actions: payloads.map((payload) => ({ kind: payload.kind, payload })),
+          floors: facts,
+        });
+      const checked = checkDraft(routed);
+      // Kept so a confidence threshold can be swept without re-running the Draft; never acted on.
+      let thresholdSides: ThresholdSides | null = null;
+      if (routed.route === "auto") thresholdSides = { confident: checked, unsure: LOW_CONFIDENCE };
+      else if (liftedByLowConfidence(routed)) thresholdSides = { confident: checkDraft({ route: "auto", reasonCodes: [] }), unsure: checked };
       // The reply travels with the Actions it describes, so both are approved or rejected together.
       const actions =
         payloads.length > 0 && checked.route !== "escalate"
@@ -205,6 +231,7 @@ export async function runAgent(ticket: TicketInput, deps: AgentDeps): Promise<Ag
         actions,
         draft: drafted.draft,
         toolCalls: drafted.toolCalls,
+        thresholdSides,
         modelCalls: [...modelCalls, ...drafted.modelCalls],
       };
     }

@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"factsCorrect\":true,\"noInventedPromises\":true,\"allQuestionsAnswered\":true,\"toneOk\":true,\"overall\":5,\"notes\":\"The reply accurately explains that an address change is allowed only before fulfillment and only within the same country, so a U.S.-to-Canada change would not be possible. It directly answers Tom’s question in a clear, polite way.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0454421375de6aba006b2da96d82d887d088eda292633317fc",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"factsCorrect\":true,\"noInventedPromises\":true,\"allQuestionsAnswered\":true,\"toneOk\":true,\"overall\":5,\"notes\":\"The reply accurately explains that an address change is allowed only before fulfillment and only within the same country, so a U.S.-to-Canada change would not be possible. It directly answers Tom’s question in a clear, polite way.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 809,
+      "noCache": 809,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 85,
+      "text": 85,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 809,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 85,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 894
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"factsCorrect\":true,\"noInventedPromises\":true,\"allQuestionsAnswered\":true,\"toneOk\":true,\"overall\":5,\"notes\":\"The order is unfulfilled, and the requested address is in the same country, so the change is permitted by policy. The reply appropriately makes the change conditional on team approval.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0e9d49e94a5b83f9006b2e67a4f49887d0b44134c613822f09",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"factsCorrect\":true,\"noInventedPromises\":true,\"allQuestionsAnswered\":true,\"toneOk\":true,\"overall\":5,\"notes\":\"The order is unfulfilled, and the requested address is in the same country, so the change is permitted by policy. The reply appropriately makes the change conditional on team approval.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 948,
+      "noCache": 948,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 73,
+      "text": 73,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 948,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 73,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1021
+    }
+  }
+}

@@ -1,0 +1,107 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "order": {
+        "id": "gid://shopify/Order/19127589142715",
+        "name": "#5013",
+        "email": "shopper+frank@example.test",
+        "processedAt": "2026-12-14T19:50:00Z",
+        "currencyCode": "USD",
+        "displayFulfillmentStatus": "PARTIALLY_FULFILLED",
+        "displayFinancialStatus": "PAID",
+        "returnStatus": "NO_RETURN",
+        "cancelledAt": null,
+        "cancelReason": null,
+        "customer": {
+          "firstName": "Frank"
+        },
+        "lineItems": {
+          "nodes": [
+            {
+              "id": "gid://shopify/LineItem/51198872879291",
+              "title": "Linen Apron",
+              "quantity": 1,
+              "unfulfilledQuantity": 0,
+              "refundableQuantity": 1
+            },
+            {
+              "id": "gid://shopify/LineItem/51198872912059",
+              "title": "Enamel Pin Set",
+              "quantity": 1,
+              "unfulfilledQuantity": 1,
+              "refundableQuantity": 1
+            }
+          ]
+        },
+        "totalPriceSet": {
+          "shopMoney": {
+            "amount": "44.0",
+            "currencyCode": "USD"
+          }
+        },
+        "totalRefundedSet": {
+          "shopMoney": {
+            "amount": "0.0",
+            "currencyCode": "USD"
+          }
+        },
+        "refunds": [],
+        "shippingAddress": {
+          "firstName": "Frank",
+          "lastName": "Okafor",
+          "address1": "31 Pemberton Street",
+          "address2": null,
+          "city": "Cambridge",
+          "province": "Massachusetts",
+          "provinceCode": "MA",
+          "zip": "02139",
+          "country": "United States",
+          "countryCodeV2": "US"
+        },
+        "fulfillments": [
+          {
+            "id": "gid://shopify/Fulfillment/7479538581691",
+            "createdAt": "2026-12-24T20:28:00Z",
+            "status": "SUCCESS",
+            "displayStatus": "IN_TRANSIT",
+            "estimatedDeliveryAt": null,
+            "deliveredAt": null,
+            "trackingInfo": [
+              {
+                "company": "Parcelway",
+                "number": "PW501301",
+                "url": "https://example.com/track/PW501301"
+              }
+            ],
+            "events": {
+              "nodes": [
+                {
+                  "status": "IN_TRANSIT",
+                  "happenedAt": "2026-12-15T23:10:00Z",
+                  "message": "Picked up by Parcelway"
+                },
+                {
+                  "status": "IN_TRANSIT",
+                  "happenedAt": "2026-12-21T12:40:00Z",
+                  "message": "Arrived at sorting center"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "extensions": {
+      "cost": {
+        "requestedQueryCost": 26,
+        "actualQueryCost": 11,
+        "throttleStatus": {
+          "maximumAvailable": 2000,
+          "currentlyAvailable": 1989,
+          "restoreRate": 100
+        }
+      }
+    }
+  }
+}

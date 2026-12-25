@@ -122,6 +122,13 @@ describe("draft", () => {
     });
   });
 
+  it("removes a tag naming a Policy section from the reply, and leaves other brackets alone", async () => {
+    const model = mockModel(textStep({ ...validDraft, reply: "Hi Dana, returns are accepted within 30 days. [Returns] Your code is [GIFT10]." }));
+    const result = await draft(input(), deps(model));
+
+    expect(result).toMatchObject({ kind: "drafted", draft: { reply: "Hi Dana, returns are accepted within 30 days. Your code is [GIFT10]." } });
+  });
+
   it("runs the tools against the verified Snapshot and reports each call and every step's usage", async () => {
     const model = mockModel(
       toolStep("getTrackingHistory", {}),
@@ -306,7 +313,7 @@ describe("draft prompts", () => {
     ["hand off", input({ route: "escalate", plan: { kind: "hand_off", tools: [...ALL_TOOLS] }, reasonCodes: ["chargeback_threat"] })],
     ["a planned cancel", input({ route: "approval", plan: { kind: "confirm_cancel", tools: [...ALL_TOOLS] }, actions: [CANCEL] })],
     ["an already cancelled order", input({ route: "auto", plan: { kind: "confirm_cancelled", tools: [...ALL_TOOLS] } })],
-    ["a cancel declined after fulfillment", input({ route: "approval", plan: { kind: "decline_cancel", tools: [...ALL_TOOLS] }, reasonCodes: ["policy_decline"] })],
+    ["a cancel declined after fulfillment", input({ route: "approval", plan: { kind: "decline_cancel", partly: false, tools: [...ALL_TOOLS] }, reasonCodes: ["policy_decline"] })],
     ["a long Ticket", longTicket],
   ];
 
@@ -327,7 +334,7 @@ describe("draft prompts", () => {
 
     const sent = sentText(model);
     expect(sent).toContain("cancel the order");
-    expect(sent).toMatch(/being cancelled/);
+    expect(sent).toMatch(/will be cancelled once the team has approved it/);
     expect(sent).toMatch(/refund/);
     expect(sent).not.toContain(CANCEL.orderId);
   });
@@ -345,7 +352,7 @@ describe("draft prompts", () => {
 
   it("tells the model what to say about a cancel declined after fulfillment and about one already cancelled", async () => {
     const declined = mockModel(textStep(validDraft));
-    await draft(input({ route: "approval", plan: { kind: "decline_cancel", tools: [...ALL_TOOLS] }, reasonCodes: ["policy_decline"] }), deps(declined));
+    await draft(input({ route: "approval", plan: { kind: "decline_cancel", partly: false, tools: [...ALL_TOOLS] }, reasonCodes: ["policy_decline"] }), deps(declined));
     expect(sentText(declined)).toMatch(/can no longer be cancelled/);
     expect(sentText(declined)).toMatch(/cancellation/i);
 
@@ -354,9 +361,30 @@ describe("draft prompts", () => {
     expect(sentText(already)).toMatch(/already (been )?cancelled/);
   });
 
+  it("keeps the wording for a cancel declined on a fully fulfilled order", async () => {
+    const model = mockModel(textStep(validDraft));
+    await draft(input({ route: "approval", plan: { kind: "decline_cancel", partly: false, tools: [...ALL_TOOLS] }, reasonCodes: ["policy_decline"] }), deps(model));
+
+    expect(sentText(model)).toContain(
+      "Task: Tell the customer kindly that their order has already been fulfilled, so it can no longer be cancelled under the Store policy. Read the cancellation section and cite it. Offer nothing else.",
+    );
+  });
+
+  it("tells the model that only part of a partly fulfilled order has shipped, and that the rest cannot be cancelled either", async () => {
+    const model = mockModel(textStep(validDraft));
+    await draft(input({ route: "approval", plan: { kind: "decline_cancel", partly: true, tools: [...ALL_TOOLS] }, reasonCodes: ["policy_decline"] }), deps(model));
+
+    const sent = sentText(model);
+    expect(sent).toMatch(/part of their order has already been fulfilled/);
+    expect(sent).toMatch(/not even the items that have not shipped yet/);
+    expect(sent).not.toMatch(/kindly that their order has already been fulfilled/);
+    expect(sent).toMatch(/cancellation section/);
+    expect(sent).toMatch(/Offer nothing else/);
+  });
+
   const tools = [...ALL_TOOLS];
   it.each([
-    { plan: { kind: "confirm_refund", tools }, says: /refund is being arranged/, codes: ["mutating_action"] },
+    { plan: { kind: "confirm_refund", tools }, says: /refund will be made once the team has approved it/, codes: ["mutating_action"] },
     { plan: { kind: "decline_refund", reason: "outside_window", tools }, says: /outside the refund window/, codes: ["policy_decline"] },
     { plan: { kind: "decline_refund", reason: "already_refunded", tools }, says: /already been refunded/, codes: ["policy_decline"] },
     { plan: { kind: "decline_refund", reason: "not_delivered", tools }, says: /not been delivered yet/, codes: ["policy_decline"] },

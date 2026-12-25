@@ -3,72 +3,66 @@
   "body": {
     "data": {
       "order": {
-        "id": "gid://shopify/Order/19092573192379",
-        "name": "#5901",
-        "email": "ana.example@example.com",
-        "processedAt": "2026-12-14T00:03:44Z",
-        "currencyCode": "PKR",
+        "id": "gid://shopify/Order/19127587340475",
+        "name": "#5009",
+        "email": "shopper+dan@example.test",
+        "processedAt": "2026-12-21T13:50:00Z",
+        "currencyCode": "USD",
         "displayFulfillmentStatus": "FULFILLED",
         "displayFinancialStatus": "PAID",
         "returnStatus": "NO_RETURN",
         "cancelledAt": null,
         "cancelReason": null,
-        "test": true,
-        "tags": [
-          "seed:spike-a"
-        ],
         "customer": {
-          "firstName": "Ana"
+          "firstName": "Dan"
         },
         "lineItems": {
           "nodes": [
             {
-              "id": "gid://shopify/LineItem/51134660870331",
+              "id": "gid://shopify/LineItem/51198869012667",
+              "title": "Enamel Pin Set",
+              "quantity": 1,
+              "unfulfilledQuantity": 0,
+              "refundableQuantity": 1
+            },
+            {
+              "id": "gid://shopify/LineItem/51198869045435",
               "title": "Canvas Tote",
               "quantity": 1,
               "unfulfilledQuantity": 0,
-              "refundableQuantity": 1,
-              "nonFulfillableQuantity": 0
-            },
-            {
-              "id": "gid://shopify/LineItem/51134660903099",
-              "title": "Ceramic Mug",
-              "quantity": 2,
-              "unfulfilledQuantity": 0,
-              "refundableQuantity": 2,
-              "nonFulfillableQuantity": 0
+              "refundableQuantity": 1
             }
           ]
         },
         "totalPriceSet": {
           "shopMoney": {
-            "amount": "61.0",
-            "currencyCode": "PKR"
+            "amount": "36.0",
+            "currencyCode": "USD"
           }
         },
         "totalRefundedSet": {
           "shopMoney": {
             "amount": "0.0",
-            "currencyCode": "PKR"
+            "currencyCode": "USD"
           }
         },
         "refunds": [],
         "shippingAddress": {
-          "firstName": "Ana",
-          "lastName": "Example",
-          "address1": "22 New Road",
+          "firstName": "Dan",
+          "lastName": "Reyes",
+          "address1": "1530 Cedar Ridge Drive",
           "address2": null,
-          "city": "Springfield",
-          "province": null,
-          "provinceCode": null,
-          "zip": "00001",
-          "country": "Exampleland",
-          "countryCodeV2": "PK"
+          "city": "Austin",
+          "province": "Texas",
+          "provinceCode": "TX",
+          "zip": "78745",
+          "country": "United States",
+          "countryCodeV2": "US"
         },
         "fulfillments": [
           {
-            "id": "gid://shopify/Fulfillment/7439494709435",
-            "createdAt": "2026-12-07T10:00:00Z",
+            "id": "gid://shopify/Fulfillment/7479537238203",
+            "createdAt": "2026-12-24T20:27:04Z",
             "status": "SUCCESS",
             "displayStatus": "OUT_FOR_DELIVERY",
             "estimatedDeliveryAt": null,
@@ -76,20 +70,20 @@
             "trackingInfo": [
               {
                 "company": "Parcelway",
-                "number": "PW0000000001",
-                "url": "https://parcelway.example/track/PW0000000001"
+                "number": "PW500901",
+                "url": "https://example.com/track/PW500901"
               }
             ],
             "events": {
               "nodes": [
                 {
                   "status": "IN_TRANSIT",
-                  "happenedAt": "2026-12-08T09:00:00Z",
-                  "message": "Departed origin hub"
+                  "happenedAt": "2026-12-22T22:00:00Z",
+                  "message": "Picked up by Parcelway"
                 },
                 {
                   "status": "OUT_FOR_DELIVERY",
-                  "happenedAt": "2026-12-11T07:30:00Z",
+                  "happenedAt": "2026-12-23T12:30:00Z",
                   "message": "Out for delivery"
                 }
               ]
@@ -100,11 +94,11 @@
     },
     "extensions": {
       "cost": {
-        "requestedQueryCost": 20,
-        "actualQueryCost": 12,
+        "requestedQueryCost": 26,
+        "actualQueryCost": 11,
         "throttleStatus": {
           "maximumAvailable": 2000,
-          "currentlyAvailable": 1988,
+          "currentlyAvailable": 1989,
           "restoreRate": 100
         }
       }

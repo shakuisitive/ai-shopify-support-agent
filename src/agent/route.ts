@@ -57,13 +57,16 @@ export type DraftPlan =
   | { kind: "answer"; answers: ReadOnlyIntent[]; tools: DraftToolName[] }
   | { kind: "ask_order_number"; tools: DraftToolName[] }
   | { kind: "ask_which_order"; tools: DraftToolName[] }
-  /** A cancel Action is planned: tell the customer the order is being cancelled. */
+  /** A cancel Action is planned: tell the customer the order will be cancelled once approved. */
   | { kind: "confirm_cancel"; tools: DraftToolName[] }
   /** The order was already cancelled: confirm it. */
   | { kind: "confirm_cancelled"; tools: DraftToolName[] }
-  /** The order has a fulfilled item, so it can no longer be cancelled: explain from the Store policy. */
-  | { kind: "decline_cancel"; tools: DraftToolName[] }
-  /** A refund Action is planned: tell the customer the refund is being arranged. */
+  /**
+   * The order has a fulfilled item, so it can no longer be cancelled: explain from the Store policy.
+   * `partly` when some units are still to ship, which can no more be cancelled than the rest.
+   */
+  | { kind: "decline_cancel"; partly: boolean; tools: DraftToolName[] }
+  /** A refund Action is planned: tell the customer the refund will be made once approved. */
   | { kind: "confirm_refund"; tools: DraftToolName[] }
   /** The Store policy rules the refund out (outside the window, already refunded, not yet delivered): explain it. */
   | { kind: "decline_refund"; reason: RefundDeclineReason; tools: DraftToolName[] }
@@ -71,7 +74,7 @@ export type DraftPlan =
   | { kind: "ask_which_item"; tools: DraftToolName[] }
   /** The order was cancelled and is not fully refunded: say so, and that the team will look at the refund. */
   | { kind: "cancelled_refund"; tools: DraftToolName[] }
-  /** An address-change Action is planned: tell the customer the delivery address is being updated. */
+  /** An address-change Action is planned: tell the customer the delivery address will be changed once approved. */
   | { kind: "confirm_address_change"; tools: DraftToolName[] }
   /** The new address is missing a part: ask for the full address. */
   | { kind: "ask_full_address"; tools: DraftToolName[] }
@@ -231,23 +234,79 @@ function planCancel(snapshot: Snapshot, policy: RouteInput["policyConfig"]): Can
   return cancelAction(snapshot);
 }
 
-const normaliseTitle = (title: string): string => title.trim().replace(/\s+/g, " ").toLowerCase();
+/** Words that say which or how many, not what: dropped from titles and mentions before they are compared. */
+const FILLER_WORDS = new Set([
+  ...["a", "an", "the", "my", "our", "your", "his", "her", "their", "this", "that", "these", "those", "it", "them"],
+  ...["of", "both", "all", "some", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"],
+]);
+
+/**
+ * A word and the singulars a simple English plural could come from: a lone -s dropped, -es dropped
+ * after s, x, z, ch or sh, and -ies as -y. Both "cases" (case) and "boxes" (box) are covered because
+ * every reading is kept.
+ */
+function singularForms(word: string): Set<string> {
+  const forms = new Set([word]);
+  if (word.length > 3 && /[^s]s$/.test(word)) forms.add(word.slice(0, -1));
+  if (/(s|x|z|ch|sh)es$/.test(word)) forms.add(word.slice(0, -2));
+  if (word.length > 4 && word.endsWith("ies")) forms.add(`${word.slice(0, -3)}y`);
+  return forms;
+}
+
+/** The words of a title or mention that name the item, each with its singular forms: lower case, no accents, filler words and numbers dropped. */
+const itemWords = (text: string): Set<string>[] =>
+  text
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLowerCase()
+    .replace(/['’]s\b/g, "")
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w !== "" && !FILLER_WORDS.has(w) && !/^\d+$/.test(w))
+    .map(singularForms);
+
+const sameWord = (a: Set<string>, b: Set<string>): boolean => [...a].some((form) => b.has(form));
+
+/** Every word left in the mention is in the line's title; a mention with no words left names nothing. */
+function mentionMatchesTitle(mention: string, title: string): boolean {
+  const words = itemWords(mention);
+  const titleWords = itemWords(title);
+  return words.length > 0 && words.every((w) => titleWords.some((t) => sameWord(w, t)));
+}
+
+/** The mention is the line's title once both are normalised: the same words in the same order. */
+function mentionIsTitle(mention: string, title: string): boolean {
+  const words = itemWords(mention);
+  const titleWords = itemWords(title);
+  return words.length > 0 && words.length === titleWords.length && words.every((w, i) => sameWord(w, titleWords[i] ?? new Set()));
+}
 
 type LineItem = Snapshot["lineItems"][number];
+
+/**
+ * The lines a mention could name: on several lines, those whose titles hold all its words, narrowed
+ * to the line whose title is the mention when more than one does, so "Ceramic Mug" is not lost
+ * beside a "Ceramic Mug Lid".
+ */
+function linesForMention(lineItems: readonly LineItem[], mention: string): readonly LineItem[] {
+  if (lineItems.length === 1) return lineItems;
+  const matching = lineItems.filter((l) => mentionMatchesTitle(mention, l.title));
+  return matching.length > 1 ? matching.filter((l) => mentionIsTitle(mention, l.title)) : matching;
+}
 
 /** Which lines a refund covers: the whole order, named lines with quantities, or no match. */
 type LineMatch = { kind: "matched"; lines: RefundLines } | { kind: "unmatched" };
 
 /**
- * A one-line order maps any mentioned item to that line; several lines match by exact normalised
- * title (a title shared by two lines is no match). Nothing mentioned means the whole order. A
+ * A one-line order maps any mentioned item to that line; on several lines a mention matches a line
+ * when all its words are in the line's title, and must name exactly one line, a title that is the
+ * mention winning over titles that only contain it. Nothing mentioned means the whole order. A
  * quantity above what was bought on a line is no match.
  */
 function matchRefundLines(lineItems: readonly LineItem[], mentioned: Extracted["lineItems"]): LineMatch {
   if (mentioned.length === 0) return { kind: "matched", lines: "whole_order" };
   const wanted = new Map<string, { line: LineItem; quantity: number }>();
   for (const item of mentioned) {
-    const candidates = lineItems.length === 1 ? lineItems : lineItems.filter((l) => normaliseTitle(l.title) === normaliseTitle(item.title));
+    const candidates = linesForMention(lineItems, item.title);
     if (candidates.length !== 1) return { kind: "unmatched" };
     const [line] = candidates;
     if (line === undefined) return { kind: "unmatched" };
@@ -393,7 +452,7 @@ export function route(input: RouteInput): RouteResult {
         } else if (cancel.kind === "decline") {
           level = "approval";
           codes.push("policy_decline");
-          draft = { kind: "decline_cancel", tools: ALL_TOOLS };
+          draft = { kind: "decline_cancel", partly: isPartlyFulfilled(verify.snapshot), tools: ALL_TOOLS };
         } else {
           draft = { kind: "confirm_cancelled", tools: ALL_TOOLS };
         }

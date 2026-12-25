@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Erin, I’m sorry the mug arrived with a chipped handle. Our records show the mug has already been refunded, so we’re unable to issue another refund under our Refunds policy.\",\"citedSectionIds\":[\"refunds\"],\"rationale\":\"The order details show the mug’s quantity has already been fully refunded. The Refunds section was reviewed and cited.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_04c25f22b3ea332c006b2da8c68ac087d0b66772d431f34c92",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Erin, I’m sorry the mug arrived with a chipped handle. Our records show the mug has already been refunded, so we’re unable to issue another refund under our Refunds policy.\",\"citedSectionIds\":[\"refunds\"],\"rationale\":\"The order details show the mug’s quantity has already been fully refunded. The Refunds section was reviewed and cited.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1070,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1067
+    },
+    "outputTokens": {
+      "total": 84,
+      "text": 84,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1070,
+      "input_tokens_details": {
+        "cache_write_tokens": 1067,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1067
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 84,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1154
+    }
+  }
+}

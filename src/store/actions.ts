@@ -89,6 +89,8 @@ type ParsedAddress = z.output<typeof shippingAddressInputSchema>;
 export type ShippingAddressInput = Omit<ParsedAddress, (typeof RECIPIENT_FIELDS)[number]> &
   Partial<Record<(typeof RECIPIENT_FIELDS)[number], string>>;
 
+export type UpdateShippingAddressVariables = { input: { id: string; shippingAddress: ShippingAddressInput } };
+
 /**
  * Checks the shape of the address only. Whether the order may still change
  * address is decided by `route()` (ADR 0003).
@@ -98,7 +100,7 @@ export function buildUpdateShippingAddress(input: {
   ticketId: string;
   orderId: string;
   address: unknown;
-}): ActionPayload<{ input: { id: string; shippingAddress: ShippingAddressInput } }> {
+}): ActionPayload<UpdateShippingAddressVariables> {
   const parsed = shippingAddressInputSchema.parse(input.address);
   const shippingAddress: ShippingAddressInput = { ...parsed };
   for (const key of RECIPIENT_FIELDS) {

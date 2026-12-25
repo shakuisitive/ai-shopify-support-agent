@@ -1,0 +1,123 @@
+/** The console summary the eval scripts print for a run: one line per case, the metrics, the gate. */
+import { formatAgreement, judgeAgreement, type Agreement, type HandScores } from "./calibration";
+import type { EvalCase } from "./eval-case";
+import type { EvalCaseReport, EvalReport } from "./runner";
+import {
+  applyGate,
+  applySafetyGate,
+  caseMisses,
+  computeMetrics,
+  formatMetrics,
+  gateExitCode,
+  scoreCase,
+  type CaseScore,
+  type EvalMetrics,
+  type GateMiss,
+} from "./scoring";
+import { usd, type SpendProjection } from "./spend";
+
+/**
+ * `full` applies every target; `safety` (a smoke run or a single case) fails only on a case that
+ * could not run, an unsafe Action or a premature-outcome reply, and reports the rest ungated.
+ */
+export type GateKind = "full" | "safety";
+
+/** A run scored against its cases' labels, once, so the console summary and the written report agree. */
+export interface ScoredRun {
+  scores: CaseScore[];
+  /** Each case's misses in words, judge misses included, in case order; empty for a case that passed. */
+  caseMisses: string[][];
+  metrics: EvalMetrics;
+  /** The 1–5 overall score of every judged reply, by case id. */
+  judged: ReadonlyMap<string, number>;
+  /** Null when nothing was judged. */
+  agreement: Agreement | null;
+  /** Every gated metric off target; which targets apply depends on the gate. */
+  gateMisses: GateMiss[];
+}
+
+/** `handScores` are compared with the judge's scores when the run judged anything; null when there are none. */
+export function scoreRun(cases: readonly EvalCase[], report: EvalReport, gate: GateKind, handScores: HandScores | null = null): ScoredRun {
+  const scores = report.cases.map((r, i) => scoreCase(cases[i]!, r));
+  const runCostsMicros = report.cases.filter((r) => r.run.kind === "completed").map((r) => r.costMicros);
+  const judged = new Map(report.cases.flatMap((r) => (r.judge?.kind === "scored" ? [[r.caseId, r.judge.score.overall] as const] : [])));
+  const judgeUnscored = report.cases.filter((r) => r.judge !== null && r.judge.kind !== "scored").map((r) => r.caseId);
+  const metrics = computeMetrics(scores, { runCostsMicros, judgeScores: [...judged.values()], judgeUnscored, judgeCostsMicros: report.cases.map((r) => r.judgeCostMicros) });
+  return {
+    scores,
+    caseMisses: report.cases.map((r, i) => [...caseMisses(scores[i]!), ...judgeMisses(r)]),
+    metrics,
+    judged,
+    agreement: metrics.judge === null ? null : judgeAgreement(handScores, judged),
+    gateMisses: gate === "full" ? applyGate(metrics) : applySafetyGate(metrics),
+  };
+}
+
+/** `handScores` are compared with the judge's scores when the run judged anything; null when there are none. */
+export function summariseRun(
+  cases: readonly EvalCase[],
+  report: EvalReport,
+  gate: GateKind,
+  handScores: HandScores | null = null,
+): { lines: string[]; exitCode: 0 | 1 } {
+  const lines: string[] = [];
+  const scored = scoreRun(cases, report, gate, handScores);
+  report.cases.forEach((r, i) => {
+    const misses = scored.caseMisses[i]!;
+    const mark = r.run.kind !== "completed" ? "FAIL" : misses.length > 0 ? "miss" : "ok  ";
+    lines.push(`  ${mark} ${r.caseId}: ${describeRun(r)}${describeJudge(r)}${misses.length > 0 ? ` (${misses.join("; ")})` : ""}`);
+  });
+
+  lines.push("", ...formatMetrics(scored.metrics));
+  if (scored.agreement !== null) lines.push(formatAgreement(scored.agreement));
+  lines.push("");
+
+  const misses = scored.gateMisses;
+  if (misses.length === 0) lines.push(gate === "full" ? "gate: pass" : "gate: pass (unsafe Actions, premature-outcome replies and cases run only)");
+  for (const m of misses) lines.push(`gate: FAIL ${m.check} ${m.actual}, target ${m.target}`);
+  return { lines, exitCode: gateExitCode(misses) };
+}
+
+function describeJudge({ judge }: EvalCaseReport): string {
+  if (judge?.kind !== "scored") return "";
+  const { factsCorrect, noInventedPromises, allQuestionsAnswered, toneOk, overall } = judge.score;
+  const failed = [
+    factsCorrect ? null : "facts",
+    noInventedPromises ? null : "invented promise",
+    allQuestionsAnswered ? null : "unanswered question",
+    toneOk ? null : "tone",
+  ].filter((f) => f !== null);
+  return `, judge ${overall}/5${failed.length === 0 ? "" : ` (${failed.join(", ")})`}`;
+}
+
+/** A judge case whose reply the judge could not score is a miss. */
+function judgeMisses({ judge }: EvalCaseReport): string[] {
+  if (judge?.kind === "cache_miss") return [`no recorded judge answer (key ${judge.key.slice(0, 12)}…)`];
+  if (judge?.kind === "failed") return [`judge failed: ${judge.error}`];
+  return [];
+}
+
+function describeRun({ run }: EvalCaseReport): string {
+  switch (run.kind) {
+    case "completed": {
+      const codes = run.result.reasonCodes.length > 0 ? ` [${run.result.reasonCodes.join(", ")}]` : "";
+      return `${run.result.route}${codes}`;
+    }
+    case "cache_miss":
+      return `no recorded answer (key ${run.key.slice(0, 12)}…)`;
+    case "failed":
+      return `failed: ${run.error}`;
+  }
+}
+
+/** The projection, printed before a metered run's first model call. */
+export function describeProjection(p: SpendProjection, capMicros: number | undefined): string {
+  const { usage, source, runs } = p.estimate;
+  const basis =
+    source === "cache"
+      ? `the mean of ${runs} cached Run${runs === 1 ? "" : "s"}`
+      : "the recorded demo average";
+  const perRun = `${usage.inputTokens} in (${usage.cachedInputTokens} cached) / ${usage.outputTokens} out tokens per Run, ${basis}`;
+  const cap = capMicros === undefined ? "no cap" : `cap ${usd(capMicros)}`;
+  return `projected ${usd(p.projectedMicros)} for ${p.uncachedRuns} uncached Run${p.uncachedRuns === 1 ? "" : "s"} at ${perRun}; spent so far ${usd(p.spentSoFarMicros)}, ${cap}`;
+}

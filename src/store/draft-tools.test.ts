@@ -52,19 +52,19 @@ describe("getOrderDetails", () => {
   it("returns per-line state, refund state, totals and the delivered date", async () => {
     const out = await call(createDraftTools(byLabel("partly refunded"), OPTS), "getOrderDetails");
     expect(out).toEqual({
-      orderNumber: "#5901",
-      customerFirstName: "Ana",
+      orderNumber: "#5012",
+      customerFirstName: "Erin",
       fulfillmentStatus: "FULFILLED",
       financialStatus: "PARTIALLY_REFUNDED",
       cancelledAt: null,
-      deliveredAt: null,
+      deliveredAt: "2026-11-30 12:40 -05:00",
       lineItems: [
+        { title: "Ceramic Mug", quantity: 1, fulfilledQuantity: 1, refundedQuantity: 1, unfulfilledQuantity: 0 },
         { title: "Canvas Tote", quantity: 1, fulfilledQuantity: 1, refundedQuantity: 0, unfulfilledQuantity: 0 },
-        { title: "Ceramic Mug", quantity: 2, fulfilledQuantity: 2, refundedQuantity: 1, unfulfilledQuantity: 0 },
       ],
-      orderTotal: { amount: "61.0", currencyCode: "PKR" },
-      totalRefunded: { amount: "18.0", currencyCode: "PKR" },
-      refunds: [{ createdAt: "2026-12-13 19:04 -05:00", amount: { amount: "18.0", currencyCode: "PKR" } }],
+      orderTotal: { amount: "42.0", currencyCode: "USD" },
+      totalRefunded: { amount: "18.0", currencyCode: "USD" },
+      refunds: [{ createdAt: "2026-12-24 15:27 -05:00", amount: { amount: "18.0", currencyCode: "USD" } }],
     });
   });
 

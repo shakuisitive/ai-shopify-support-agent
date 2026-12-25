@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Bob, your order #5003 with the two Enamel Pin Sets has shipped, but the latest tracking update shows it was still in transit at Parcelway’s sorting center on December 17. It hasn’t been marked as delivered. You can check the latest carrier updates here: https://example.com/track/PW500301. The carrier provides tracking updates, and delivery timing depends on the carrier and your location.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data show the pins were fulfilled and the latest event was an in-transit scan at a sorting center, with no delivery recorded. The Shipping section says tracking updates come from the carrier and delivery timing depends on the carrier and location.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_08ee431ec46c7108006b2da8916d5487d0969c72fc9e6fb9be",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Bob, your order #5003 with the two Enamel Pin Sets has shipped, but the latest tracking update shows it was still in transit at Parcelway’s sorting center on December 17. It hasn’t been marked as delivered. You can check the latest carrier updates here: https://example.com/track/PW500301. The carrier provides tracking updates, and delivery timing depends on the carrier and your location.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data show the pins were fulfilled and the latest event was an in-transit scan at a sorting center, with no delivery recorded. The Shipping section says tracking updates come from the carrier and delivery timing depends on the carrier and location.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1125,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1122
+    },
+    "outputTokens": {
+      "total": 156,
+      "text": 156,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1125,
+      "input_tokens_details": {
+        "cache_write_tokens": 1122,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1122
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 156,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1281
+    }
+  }
+}

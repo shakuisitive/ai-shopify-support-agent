@@ -15,11 +15,22 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
+    "labels:lint": "vitest run src/evals/labels-lint.test.ts",
     "db:migrate": "drizzle-kit migrate",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "eval:settings": "tsx --env-file-if-exists=.env scripts/eval-settings.ts",
+    "eval": "tsx --env-file-if-exists=.env scripts/eval.ts",
+    "eval:full": "tsx --env-file-if-exists=.env scripts/eval-full.ts",
+    "eval:replay": "tsx scripts/eval-replay.ts",
+    "eval:sweep": "tsx scripts/eval-sweep.ts",
+    "seed": "tsx --env-file-if-exists=.env scripts/seed.ts",
+    "seed:verify": "tsx --env-file-if-exists=.env scripts/seed-verify.ts",
+    "seed:reset": "tsx --env-file-if-exists=.env scripts/seed-reset.ts",
+    "fixtures:record": "tsx --env-file-if-exists=.env scripts/fixtures-record.ts"
   },
   "dependencies": {
     "@ai-sdk/openai": "^4.0.134",
+    "@lmnr-ai/lmnr": "^0.9.13",
     "ai": "^7.1.5",
     "drizzle-orm": "^0.45.4",
     "next": "^16.5.1",
@@ -37,6 +48,7 @@
     "drizzle-kit": "^0.31.11",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.75.0",
     "vitest": "^5.1.2"

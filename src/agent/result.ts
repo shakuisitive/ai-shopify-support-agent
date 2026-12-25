@@ -36,7 +36,8 @@ export const extractedSchema = z.strictObject({
       line1: z.string().nullable(),
       line2: z.string().nullable(),
       city: z.string().nullable(),
-      province: z.string().nullable(),
+      /** The ISO 3166-2 subdivision code after the country part, like ON for Ontario. */
+      provinceCode: z.string().nullable(),
       postcode: z.string().nullable(),
       countryCode: z.string().nullable(),
     })
@@ -71,6 +72,23 @@ export interface DraftToolCall {
   input: unknown;
 }
 
+/** A Route with the Reason codes that put the Run there. */
+export interface RouteDecision {
+  route: Route;
+  reasonCodes: ReasonCode[];
+}
+
+/**
+ * What a Run gives on each side of the confidence threshold: `confident` when Classify's confidence
+ * clears it, `unsure` when it falls below. The side the Run did not take is worked out, never acted
+ * on: for a confident Run it is low confidence alone, and for an unsure one the Draft checks are run
+ * as for an Auto Run. The reply was drafted for the side taken, so those checks read that reply.
+ */
+export interface ThresholdSides {
+  confident: RouteDecision;
+  unsure: RouteDecision;
+}
+
 /** Plain data. Holds no read time and no trace id. */
 export interface AgentResult {
   intents: Intent[];
@@ -85,6 +103,11 @@ export interface AgentResult {
   /** Built payloads with caller-supplied ids. */
   actions: ActionPayload[];
   modelCalls: ModelCallRecord[];
+  /**
+   * Null when no confidence threshold could change the Route: `route()` gave Approval or Escalate
+   * for another reason, or the Run stopped before its Draft was checked.
+   */
+  thresholdSides: ThresholdSides | null;
   /** True when the worker should retry the Run (store outage). */
   retryable: boolean;
   outcome: Outcome;

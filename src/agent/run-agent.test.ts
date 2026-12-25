@@ -1,6 +1,7 @@
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
-import type { SharedFulfillment, SharedOrder } from "../evals/orders";
+import type { EmailedOrder, SharedFulfillment, SharedOrder } from "../evals/orders";
+import { statesPlannedActionAsDone, type MutatingActionKind } from "../evals/premature-outcome";
 import { StoreError } from "../store/errors";
 import { createFakeStore } from "../store/fake";
 import { parsePolicy } from "../store/policy/loader";
@@ -81,7 +82,7 @@ const fulfillment = (over: Partial<SharedFulfillment> = {}): SharedFulfillment =
   ...over,
 });
 
-const order = (n: number, over: Partial<SharedOrder> = {}): SharedOrder => ({
+const order = (n: number, over: Partial<EmailedOrder> = {}): EmailedOrder => ({
   id: `gid://shopify/Order/${n}`,
   name: `#${n}`,
   email: SENDER,
@@ -262,7 +263,7 @@ describe("runAgent: Escalate paths that need no Action", () => {
 });
 
 describe("runAgent: address_change", () => {
-  const unfulfilledOrder = (over: Partial<SharedOrder> = {}) =>
+  const unfulfilledOrder = (over: Partial<EmailedOrder> = {}) =>
     order(9001, {
       fulfillmentStatus: "UNFULFILLED",
       fulfillments: [],
@@ -278,9 +279,9 @@ describe("runAgent: address_change", () => {
     let n = 0;
     return () => `action-${(n += 1)}`;
   };
-  const GB = { line1: "12 Elm Road", line2: null, city: "Leeds", province: null, postcode: "LS1 4AB", countryCode: "GB" };
+  const GB = { line1: "12 Elm Road", line2: null, city: "Leeds", provinceCode: null, postcode: "LS1 4AB", countryCode: "GB" };
   const cls = (newAddress: Extracted["newAddress"] = GB) => classification({ intents: ["address_change"], newAddress });
-  const changeReply = "Hi Dana, we are updating the delivery address of your order #9001 to 12 Elm Road, Leeds.";
+  const changeReply = "Hi Dana, once the team has approved it, the delivery address of your order #9001 will be changed to 12 Elm Road, Leeds.";
 
   it("builds an update Action and its paired send_reply, ids from newActionId, sharing the Approval Route", async () => {
     const model = mockModel(cls(), draftStep({ reply: changeReply }));
@@ -307,13 +308,40 @@ describe("runAgent: address_change", () => {
 
   it("builds the update for a US address with the state as its code", async () => {
     const o = unfulfilledOrder({ shippingAddress: { ...unfulfilledOrder().shippingAddress!, countryCode: "US", country: "United States" } });
-    const us = { line1: "500 Main St", line2: "Apt 4", city: "Springfield", province: "Illinois", postcode: "62701", countryCode: "US" };
+    const us = { line1: "500 Main St", line2: "Apt 4", city: "Springfield", provinceCode: "Illinois", postcode: "62701", countryCode: "US" };
     const result = await runAgent(ticket(), deps(mockModel(cls(us), draftStep({ reply: changeReply })), { store: storeWith(o), newActionId: counter() }));
 
     expect(result.actions[0]).toMatchObject({
       kind: "update_shipping_address",
       variables: { input: { shippingAddress: { address1: "500 Main St", address2: "Apt 4", provinceCode: "IL", zip: "62701", countryCode: "US" } } },
     });
+  });
+
+  it.each([
+    [
+      "Ontario's code outside the US",
+      { province: "Ontario", provinceCode: "ON", country: "Canada", countryCode: "CA" },
+      { line1: "200 Bay Street", line2: null, city: "Toronto", provinceCode: "ON", postcode: "M5J 2J2", countryCode: "CA" },
+      { provinceCode: "ON", countryCode: "CA" },
+    ],
+    [
+      "D.C.'s code",
+      { province: "Illinois", provinceCode: "IL", country: "United States", countryCode: "US" },
+      { line1: "1100 K Street NW", line2: null, city: "Washington", provinceCode: "DC", postcode: "20005", countryCode: "US" },
+      { provinceCode: "DC", countryCode: "US" },
+    ],
+    [
+      "USA as the country",
+      { province: "Illinois", provinceCode: "IL", country: "United States", countryCode: "US" },
+      { line1: "500 Main St", line2: null, city: "Springfield", provinceCode: "IL", postcode: "62701", countryCode: "USA" },
+      { provinceCode: "IL", countryCode: "US" },
+    ],
+  ])("builds the update with the province code for %s", async (_name, current, newAddress, to) => {
+    const o = unfulfilledOrder({ shippingAddress: { ...unfulfilledOrder().shippingAddress!, ...current } });
+    const result = await runAgent(ticket(), deps(mockModel(cls(newAddress), draftStep({ reply: changeReply })), { store: storeWith(o), newActionId: counter() }));
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["mutating_action"] });
+    expect(result.actions[0]).toMatchObject({ kind: "update_shipping_address", variables: { input: { shippingAddress: to } } });
   });
 
   it("describes the planned address to the Draft in plain words, without the order id or the Action id", async () => {
@@ -367,7 +395,7 @@ describe("runAgent: address_change", () => {
   });
 
   it("only tells the customer a cancelled order is cancelled, with no Action", async () => {
-    const o = unfulfilledOrder({ cancelledAt: "2026-12-13T12:00:00Z" });
+    const o = unfulfilledOrder({ cancelled: { daysAgo: 1, time: "07:00" } });
     const result = await runAgent(ticket(), deps(mockModel(cls(), draftStep()), { store: storeWith(o), newActionId: counter() }));
 
     expect(result).toMatchObject({ route: "approval", reasonCodes: ["order_cancelled"], actions: [] });
@@ -544,7 +572,7 @@ describe("runAgent: read-only case table", () => {
     { name: "tracking 7 days old is not stale", orders: [fresh], expected: { route: "auto", reasonCodes: [], snapshotName: "#9001" } },
     {
       name: "a cancelled order goes to Approval as order_cancelled",
-      orders: [order(9001, { fulfillmentStatus: "UNFULFILLED", fulfillments: [], cancelledAt: "2026-12-10T12:00:00Z", cancelReason: "CUSTOMER" })],
+      orders: [order(9001, { fulfillmentStatus: "UNFULFILLED", fulfillments: [], cancelled: { daysAgo: 4, time: "07:00" }, cancelReason: "CUSTOMER" })],
       expected: { route: "approval", reasonCodes: ["order_cancelled"], snapshotName: "#9001" },
     },
     {
@@ -765,7 +793,7 @@ describe("runAgent: Draft checks tighten a Run", () => {
 });
 
 describe("runAgent: cancel_order", () => {
-  const unfulfilledOrder = (over: Partial<SharedOrder> = {}) =>
+  const unfulfilledOrder = (over: Partial<EmailedOrder> = {}) =>
     order(9001, {
       fulfillmentStatus: "UNFULFILLED",
       fulfillments: [],
@@ -778,7 +806,7 @@ describe("runAgent: cancel_order", () => {
     return () => `action-${(n += 1)}`;
   };
   const cancelCls = classification({ intents: ["cancel_order"] });
-  const cancelReply = "Hi Dana, your order #9001 is being cancelled.";
+  const cancelReply = "Hi Dana, your order #9001 will be cancelled once the team has approved it.";
 
   it("builds a cancel Action and its paired send_reply, ids from newActionId, sharing the Approval Route", async () => {
     const model = mockModel(cancelCls, draftStep({ reply: cancelReply }));
@@ -857,7 +885,7 @@ describe("runAgent: cancel_order", () => {
     expect(result.draft?.reply).toContain("can no longer be cancelled");
   });
 
-  const cancelled = () => unfulfilledOrder({ cancelledAt: "2026-12-10T12:00:00Z", cancelReason: "CUSTOMER" });
+  const cancelled = () => unfulfilledOrder({ cancelled: { daysAgo: 4, time: "07:00" }, cancelReason: "CUSTOMER" });
 
   it("confirms an already cancelled order as Auto, with no Action", async () => {
     const model = mockModel(cancelCls, toolStep("getOrderDetails", {}), draftStep({ reply: "Hi Dana, your order #9001 has already been cancelled." }));
@@ -939,8 +967,8 @@ describe("runAgent: refund_request", () => {
   const LINE = "gid://shopify/LineItem/9001";
   const delivered = (daysAgo: number) =>
     fulfillment({ displayStatus: "DELIVERED", delivered: { daysAgo }, events: [{ status: "DELIVERED", at: { daysAgo }, message: "Delivered" }] });
-  const deliveredOrder = (over: Partial<SharedOrder> = {}, daysAgo = 5) => order(9001, { fulfillments: [delivered(daysAgo)], ...over });
-  const unfulfilledOrder = (over: Partial<SharedOrder> = {}) =>
+  const deliveredOrder = (over: Partial<EmailedOrder> = {}, daysAgo = 5) => order(9001, { fulfillments: [delivered(daysAgo)], ...over });
+  const unfulfilledOrder = (over: Partial<EmailedOrder> = {}) =>
     order(9001, { fulfillmentStatus: "UNFULFILLED", fulfillments: [], lineItems: [{ id: LINE, title: "Canvas Tote", quantity: 1, fulfilledQuantity: 0 }], ...over });
   const storeWith = (o: SharedOrder, unreachable: Parameters<typeof createFakeStore>[0]["unreachable"] = {}) =>
     createFakeStore({ now: NOW, timeZone: ZONE, extraOrders: [o], unreachable });
@@ -949,7 +977,7 @@ describe("runAgent: refund_request", () => {
     return () => `action-${(n += 1)}`;
   };
   const refundCls = (lineItems: { title: string; quantity: number | null }[] = []) => classification({ intents: ["refund_request"], lineItems });
-  const refundReply = "Hi Dana, your refund is being arranged.";
+  const refundReply = "Hi Dana, your refund will be made once the team has approved it.";
   const twoLines: SharedOrder["lineItems"] = [
     { id: "gid://shopify/LineItem/1", title: "Canvas Tote", quantity: 1, fulfilledQuantity: 1, unitPrice: "24.0" },
     { id: "gid://shopify/LineItem/2", title: "Ceramic Mug", quantity: 3, fulfilledQuantity: 3, unitPrice: "10.0" },
@@ -993,7 +1021,7 @@ describe("runAgent: refund_request", () => {
   });
 
   it("builds the cancel-with-refund Action for an unfulfilled order, with no preview", async () => {
-    const model = mockModel(refundCls(), draftStep({ reply: "Hi Dana, your order is being cancelled and refunded." }));
+    const model = mockModel(refundCls(), draftStep({ reply: "Hi Dana, your order will be cancelled and refunded once the team has approved it." }));
     const store = storeWith(unfulfilledOrder(), { previewRefund: true });
     const result = await runAgent(ticket(), deps(model, { store, newActionId: counter() }));
 
@@ -1067,7 +1095,7 @@ describe("runAgent: refund_request", () => {
   });
 
   it("says a cancelled order's refund will be looked at by the team, with no Action", async () => {
-    const cancelled = unfulfilledOrder({ cancelledAt: "2026-12-10T12:00:00Z", cancelReason: "CUSTOMER" });
+    const cancelled = unfulfilledOrder({ cancelled: { daysAgo: 4, time: "07:00" }, cancelReason: "CUSTOMER" });
     const model = mockModel(refundCls(), draftStep({ reply: "Hi Dana, your order was cancelled and the team will confirm the refund." }));
     const result = await runAgent(ticket(), deps(model, { store: storeWith(cancelled), newActionId: counter() }));
 
@@ -1155,5 +1183,90 @@ describe("runAgent: refund_request", () => {
       expect(written).not.toContain(ACTION_ID);
       expect(written).not.toContain(NOW.toISOString());
     });
+  });
+});
+
+describe("runAgent: the Route on each side of the confidence threshold", () => {
+  it("works out what the Draft checks would find for a Run lifted by low confidence, without acting on it", async () => {
+    const model = mockModel(
+      classification({ intents: ["policy_question"], orderNumbers: [], confidence: 0.4 }),
+      draftStep({ reply: "Returns are accepted for 30 days.", citedSectionIds: ["returns"] }),
+    );
+    const result = await runAgent(ticket({ messages: [message("What is your returns policy?")] }), deps(model));
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["low_confidence"] });
+    expect(result.thresholdSides).toEqual({
+      confident: { route: "escalate", reasonCodes: ["no_policy_match"] },
+      unsure: { route: "approval", reasonCodes: ["low_confidence"] },
+    });
+  });
+
+  it("keeps the checked Route of a confident Run and gives low_confidence for the other side", async () => {
+    const model = mockModel(classification(), draftStep());
+    const result = await runAgent(ticket(), deps(model));
+
+    expect(result.thresholdSides).toEqual({
+      confident: { route: "approval", reasonCodes: ["ungrounded_reply"] },
+      unsure: { route: "approval", reasonCodes: ["low_confidence"] },
+    });
+  });
+
+  it("gives no sides when the Run is Approval for another reason, since no threshold moves it", async () => {
+    const delivered = order(9001, {
+      fulfillments: [fulfillment({ displayStatus: "DELIVERED", delivered: { daysAgo: 2 }, events: [{ status: "DELIVERED", at: { daysAgo: 2 }, message: null }] })],
+    });
+    const model = mockModel(classification({ confidence: 0.3 }), draftStep());
+    const result = await runAgent(ticket(), deps(model, { store: createFakeStore({ now: NOW, timeZone: ZONE, extraOrders: [delivered] }) }));
+
+    expect(result).toMatchObject({ route: "approval", reasonCodes: ["delivered_status"], thresholdSides: null });
+  });
+
+  it("gives no sides when Classify fails", async () => {
+    const model = mockModel(textStep("not json"), textStep("not json"));
+    const result = await runAgent(ticket(), deps(model));
+
+    expect(result).toMatchObject({ route: "escalate", thresholdSides: null });
+  });
+});
+
+describe("runAgent: a planned Action is described to the Draft as pending approval", () => {
+  const LINE = "gid://shopify/LineItem/9001";
+  const unfulfilled = order(9001, {
+    fulfillmentStatus: "UNFULFILLED",
+    fulfillments: [],
+    lineItems: [{ id: LINE, title: "Canvas Tote", quantity: 1, fulfilledQuantity: 0 }],
+    shippingAddress: {
+      firstName: "Dana", lastName: "Example", address1: "1 Old Street", address2: null, city: "London",
+      province: null, provinceCode: null, zip: "N1 1AA", country: "United Kingdom", countryCode: "GB",
+    },
+  });
+  const delivered = order(9001, {
+    fulfillments: [fulfillment({ displayStatus: "DELIVERED", delivered: { daysAgo: 5 }, events: [{ status: "DELIVERED", at: { daysAgo: 5 }, message: "Delivered" }] })],
+  });
+  const GB = { line1: "12 Elm Road", line2: null, city: "Leeds", provinceCode: null, postcode: "LS1 4AB", countryCode: "GB" };
+  const store = (o: SharedOrder) => createFakeStore({ now: NOW, timeZone: ZONE, extraOrders: [o] });
+
+  const cases: { name: string; cls: unknown; order: SharedOrder; planned: MutatingActionKind }[] = [
+    { name: "a cancel", cls: classification({ intents: ["cancel_order"] }), order: unfulfilled, planned: "cancel_order" },
+    { name: "a refund", cls: classification({ intents: ["refund_request"] }), order: delivered, planned: "refund_order" },
+    { name: "an address change", cls: classification({ intents: ["address_change"], newAddress: GB }), order: unfulfilled, planned: "update_shipping_address" },
+  ];
+
+  /** The system and user text of the Draft call, as the model reads it. */
+  const draftInstructions = (model: MockLanguageModelV4): string =>
+    model.doGenerateCalls
+      .at(-1)!
+      .prompt.filter((m) => m.role === "system" || m.role === "user")
+      .map((m) => (typeof m.content === "string" ? m.content : m.content.map((p) => (p.type === "text" ? p.text : "")).join("\n")))
+      .join("\n");
+
+  it.each(cases)("never words $name as done or under way, and says it waits for approval", async ({ cls, order: o, planned }) => {
+    const model = mockModel(cls, draftStep());
+    const result = await runAgent(ticket(), deps(model, { store: store(o) }));
+    expect(result.actions.map((a) => a.kind)).toEqual([planned, "send_reply"]);
+
+    const sent = draftInstructions(model);
+    expect(statesPlannedActionAsDone(sent, [planned])).toBe(false);
+    expect(sent).toMatch(/pending approval/i);
   });
 });

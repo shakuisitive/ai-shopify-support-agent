@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Bob, your refund of $36.00 USD for the 2 Ceramic Mugs will be made once the team has approved it. Since they arrived chipped, the return shipping charge does not apply. Approved refunds go back to the original payment method.\",\"citedSectionIds\":[\"returns\",\"refunds\"],\"rationale\":\"Based on the planned refund and the Returns and Refunds policy sections. The return policy exempts items that arrived damaged from customer-paid return shipping; refunds go to the original payment method once approved.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_068cba2a57d6d4a7006b2da8a570f887d090ed79a5e928f492",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Bob, your refund of $36.00 USD for the 2 Ceramic Mugs will be made once the team has approved it. Since they arrived chipped, the return shipping charge does not apply. Approved refunds go back to the original payment method.\",\"citedSectionIds\":[\"returns\",\"refunds\"],\"rationale\":\"Based on the planned refund and the Returns and Refunds policy sections. The return policy exempts items that arrived damaged from customer-paid return shipping; refunds go to the original payment method once approved.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1150,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1147
+    },
+    "outputTokens": {
+      "total": 115,
+      "text": 115,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1150,
+      "input_tokens_details": {
+        "cache_write_tokens": 1147,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1147
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 115,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1265
+    }
+  }
+}

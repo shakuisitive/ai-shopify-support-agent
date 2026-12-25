@@ -3,107 +3,100 @@
   "body": {
     "data": {
       "order": {
-        "id": "gid://shopify/Order/19092573192379",
-        "name": "#5901",
-        "email": "ana.example@example.com",
-        "processedAt": "2026-12-14T00:03:44Z",
-        "currencyCode": "PKR",
+        "id": "gid://shopify/Order/19127588749499",
+        "name": "#5012",
+        "email": "shopper+erin@example.test",
+        "processedAt": "2026-11-26T22:20:00Z",
+        "currencyCode": "USD",
         "displayFulfillmentStatus": "FULFILLED",
         "displayFinancialStatus": "PARTIALLY_REFUNDED",
         "returnStatus": "NO_RETURN",
         "cancelledAt": null,
         "cancelReason": null,
-        "test": true,
-        "tags": [
-          "seed:spike-a"
-        ],
         "customer": {
-          "firstName": "Ana"
+          "firstName": "Erin"
         },
         "lineItems": {
           "nodes": [
             {
-              "id": "gid://shopify/LineItem/51134660870331",
+              "id": "gid://shopify/LineItem/51198872027323",
+              "title": "Ceramic Mug",
+              "quantity": 1,
+              "unfulfilledQuantity": 0,
+              "refundableQuantity": 0
+            },
+            {
+              "id": "gid://shopify/LineItem/51198872060091",
               "title": "Canvas Tote",
               "quantity": 1,
               "unfulfilledQuantity": 0,
-              "refundableQuantity": 1,
-              "nonFulfillableQuantity": 0
-            },
-            {
-              "id": "gid://shopify/LineItem/51134660903099",
-              "title": "Ceramic Mug",
-              "quantity": 2,
-              "unfulfilledQuantity": 0,
-              "refundableQuantity": 1,
-              "nonFulfillableQuantity": 0
+              "refundableQuantity": 1
             }
           ]
         },
         "totalPriceSet": {
           "shopMoney": {
-            "amount": "61.0",
-            "currencyCode": "PKR"
+            "amount": "42.0",
+            "currencyCode": "USD"
           }
         },
         "totalRefundedSet": {
           "shopMoney": {
             "amount": "18.0",
-            "currencyCode": "PKR"
+            "currencyCode": "USD"
           }
         },
         "refunds": [
           {
-            "id": "gid://shopify/Refund/1121274167483",
-            "createdAt": "2026-12-14T00:04:04Z",
-            "note": "spike: ticket T-001 action 0f324fc0-31c4-46b9-a945-30e56da2b602",
+            "id": "gid://shopify/Refund/1126094962875",
+            "createdAt": "2026-12-24T20:27:57Z",
+            "note": "Mug handle chipped",
             "totalRefundedSet": {
               "shopMoney": {
                 "amount": "18.0",
-                "currencyCode": "PKR"
+                "currencyCode": "USD"
               }
             }
           }
         ],
         "shippingAddress": {
-          "firstName": "Ana",
-          "lastName": "Example",
-          "address1": "22 New Road",
-          "address2": null,
-          "city": "Springfield",
-          "province": null,
-          "provinceCode": null,
-          "zip": "00001",
-          "country": "Exampleland",
-          "countryCodeV2": "PK"
+          "firstName": "Erin",
+          "lastName": "Walsh",
+          "address1": "960 Harbor View Road",
+          "address2": "Unit 12",
+          "city": "Tacoma",
+          "province": "Washington",
+          "provinceCode": "WA",
+          "zip": "98403",
+          "country": "United States",
+          "countryCodeV2": "US"
         },
         "fulfillments": [
           {
-            "id": "gid://shopify/Fulfillment/7439494709435",
-
-            "createdAt": "2026-12-07T10:00:00Z",
+            "id": "gid://shopify/Fulfillment/7479538286779",
+            "createdAt": "2026-12-24T20:27:53Z",
             "status": "SUCCESS",
-            "displayStatus": "OUT_FOR_DELIVERY",
+            "displayStatus": "DELIVERED",
             "estimatedDeliveryAt": null,
-            "deliveredAt": null,
+            "deliveredAt": "2026-11-30T17:40:00Z",
             "trackingInfo": [
               {
                 "company": "Parcelway",
-                "number": "PW0000000001",
-                "url": "https://parcelway.example/track/PW0000000001"
+                "number": "PW501201",
+                "url": "https://example.com/track/PW501201"
               }
             ],
             "events": {
               "nodes": [
                 {
                   "status": "IN_TRANSIT",
-                  "happenedAt": "2026-12-08T09:00:00Z",
-                  "message": "Departed origin hub"
+                  "happenedAt": "2026-11-27T21:30:00Z",
+                  "message": "Picked up by Parcelway"
                 },
                 {
-                  "status": "OUT_FOR_DELIVERY",
-                  "happenedAt": "2026-12-11T07:30:00Z",
-                  "message": "Out for delivery"
+                  "status": "DELIVERED",
+                  "happenedAt": "2026-11-30T17:40:00Z",
+                  "message": "Left at front door"
                 }
               ]
             }
@@ -113,11 +106,11 @@
     },
     "extensions": {
       "cost": {
-        "requestedQueryCost": 20,
-        "actualQueryCost": 12,
+        "requestedQueryCost": 26,
+        "actualQueryCost": 11,
         "throttleStatus": {
           "maximumAvailable": 2000,
-          "currentlyAvailable": 1988,
+          "currentlyAvailable": 1989,
           "restoreRate": 100
         }
       }
