@@ -41,7 +41,7 @@ export function TicketList({
           </span>
         ))}
       </div>
-      <ul className="flex-1 overflow-y-auto">
+      <ul className="scroll-pane flex-1 overflow-y-auto">
         {tickets.map((ticket) => {
           const selected = ticket.id === selectedTicketId;
           // Once the store has answered, is sending, or the Ticket is closed, the row shows the last time instead of a wait.

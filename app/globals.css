@@ -65,3 +65,11 @@
     @apply font-sans;
   }
 }
+
+/*
+ * A vertical scroll container. The gutter is always reserved, so a scrollbar appearing (say when a
+ * Message bubble expands) never narrows the content and re-wraps it; the bar itself is thin and light.
+ */
+@utility scroll-pane {
+  @apply scrollbar-thin scrollbar-gutter-stable scrollbar-thumb-slate-300 scrollbar-track-transparent;
+}

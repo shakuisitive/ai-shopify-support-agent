@@ -95,7 +95,7 @@ export async function Workspace({
       {queue === null ? null : (
         <TicketList queue={queue} tickets={tickets} selectedTicketId={selectedTicketId} now={now} />
       )}
-      <main className="relative flex min-w-0 flex-1 flex-col overflow-y-auto">{children}</main>
+      <main className="scroll-pane relative flex min-w-0 flex-1 flex-col overflow-y-auto">{children}</main>
     </div>
   );
 }

@@ -57,8 +57,8 @@ export default async function TicketPage({
         <span>{ticket.summary ?? "No agent run yet"}</span>
         <ReasonChips codes={reasonCodes} />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:overflow-hidden 2xl:grid-cols-[minmax(0,1fr)_24rem]">
-        <section aria-label="Conversation" className="min-w-0 px-8 pt-6 pb-8 xl:overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto max-xl:scroll-pane xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:overflow-hidden 2xl:grid-cols-[minmax(0,1fr)_24rem]">
+        <section aria-label="Conversation" className="min-w-0 px-8 pt-6 pb-8 xl:scroll-pane xl:overflow-y-auto">
           {ticket.status === "closed" ? (
             <div className="mb-6 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
               Closed by {ticket.statusChangedByOperatorName ?? "the system"}, {formatStoreTime(ticket.statusChangedAt)}
@@ -89,7 +89,7 @@ export default async function TicketPage({
             ))}
           </ol>
         </section>
-        <section aria-label="What the agent used" className="min-w-0 px-8 pb-8 xl:overflow-y-auto xl:pt-6 xl:pr-8 xl:pl-0">
+        <section aria-label="What the agent used" className="min-w-0 px-8 pb-8 xl:scroll-pane xl:overflow-y-auto xl:pt-6 xl:pr-8 xl:pl-0">
           <EvidenceTabs />
         </section>
       </div>
