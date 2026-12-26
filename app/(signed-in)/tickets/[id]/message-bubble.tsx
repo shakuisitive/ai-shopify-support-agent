@@ -3,6 +3,7 @@
 import { cn } from "cn";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { MessageDirection } from "../../../../src/db/schema";
+import { bubbleText } from "./bubble-text";
 
 export interface BubbleMessage {
   direction: MessageDirection;
@@ -81,7 +82,7 @@ export function MessageBubble({ message }: { message: BubbleMessage }) {
           ) : null}
         </div>
         <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">
-          {showFull ? message.fullText : message.newContent}
+          {bubbleText(showFull ? message.fullText : message.newContent)}
         </p>
         {notes.length > 0 ? (
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
