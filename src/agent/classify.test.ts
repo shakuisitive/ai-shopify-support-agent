@@ -48,7 +48,7 @@ const ticket = (...messages: TicketMessage[]): TicketInput => ({
   otherOpenTickets: [],
 });
 
-const deps = (model: MockLanguageModelV4) => ({ model, config: agentConfig });
+const deps = (model: MockLanguageModelV4) => ({ model, config: agentConfig, monotonicMs: () => 0 });
 
 /** Every text sent to the model on every call, concatenated. */
 const sentText = (model: MockLanguageModelV4) => JSON.stringify(model.doGenerateCalls.map((c) => c.prompt));
@@ -61,7 +61,7 @@ describe("classify", () => {
     expect(result).toEqual({
       ok: true,
       classification: validOutput,
-      modelCalls: [{ role: "classify", modelId: "test-model", usage: expect.objectContaining({ raw: USAGE.raw }) }],
+      modelCalls: [{ role: "classify", modelId: "test-model", attempt: 1, step: null, usage: expect.objectContaining({ raw: USAGE.raw }), elapsedMs: 0 }],
     });
   });
 
@@ -125,7 +125,7 @@ describe("classify", () => {
   it("records usage for a failed attempt as well", async () => {
     const result = await classify(ticket(), deps(mockModel("nope", "nope")));
     expect(result.modelCalls).toEqual(
-      Array.from({ length: 2 }, () => ({ role: "classify", modelId: "test-model", usage: expect.objectContaining({ raw: USAGE.raw }) })),
+      [1, 2].map((attempt) => ({ role: "classify", modelId: "test-model", attempt, step: null, usage: expect.objectContaining({ raw: USAGE.raw }), elapsedMs: 0 })),
     );
   });
 });

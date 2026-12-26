@@ -7,6 +7,7 @@
  * never loads it.
  */
 import { parseArgs } from "node:util";
+import type { MonotonicMs } from "../agent/model-calls";
 import { runAgent } from "../agent/run-agent";
 import type { AgentResult } from "../agent/result";
 import { costMicros, type PriceTable, type TokenUsage } from "../config/prices";
@@ -49,6 +50,8 @@ export interface EvalRunInput {
   prices: PriceTable;
   /** Required unless replaying; a replay ignores it. */
   spend?: SpendSettings;
+  /** Times each model call; `performance.now` when unset. */
+  monotonicMs?: MonotonicMs;
   /** Traces and scores go to Laminar only when its key is set and the run is not a replay. */
   laminar?: LaminarSettings;
 }
@@ -228,6 +231,7 @@ async function runCase(c: EvalCase, input: EvalRunInput, mode: CacheMode): Promi
       timeZone,
       newActionId: () => `action-${(actionCount += 1)}`,
       draftOnEscalate: false,
+      monotonicMs: input.monotonicMs ?? (() => performance.now()),
     });
     run = { kind: "completed", result };
   } catch (error) {

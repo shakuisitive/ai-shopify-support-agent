@@ -50,8 +50,14 @@ export type ModelCallRole = "classify" | "draft";
 export interface ModelCallRecord {
   role: ModelCallRole;
   modelId: string;
-  /** The provider's raw usage object, untouched, for the Run ledger to price. */
+  /** 1 for the first try; 2 for Classify's retry or the second Draft attempt. */
+  attempt: number;
+  /** The call's place within its Draft attempt, from 1. Null for Classify. */
+  step: number | null;
+  /** The provider's raw usage object, untouched, for the Run ledger to price. Undefined when the call reported none. */
   usage: unknown;
+  /** How long the call took, in whole milliseconds on the caller's clock. Null when the call reported nothing to time. */
+  elapsedMs: number | null;
 }
 
 export interface DraftResult {

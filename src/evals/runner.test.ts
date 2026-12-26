@@ -57,10 +57,11 @@ beforeEach(() => {
   ledgerFile = join(dir, ".spend", "ledger.jsonl");
 });
 
-/** The price table and an uncapped ledger in the test's folder. */
+/** The price table, an uncapped ledger in the test's folder, and a clock that stands still so Runs compare equal. */
 const metered = (spend: { capMicros?: number; force?: boolean; onProjected?: (p: SpendProjection) => void } = {}) => ({
   prices,
   spend: { ledgerFile, force: false, now: () => new Date("2026-12-19T12:00:00Z"), ...spend },
+  monotonicMs: () => 0,
 });
 
 /** A ledger that already holds this much spend. */

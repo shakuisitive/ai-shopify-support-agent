@@ -1,3 +1,4 @@
+import { NoOutputGeneratedError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
 import type { EmailedOrder, SharedFulfillment, SharedOrder } from "../evals/orders";
@@ -122,6 +123,7 @@ const deps = (model: MockLanguageModelV4, over: Partial<AgentDeps> = {}): AgentD
   newActionId: () => `action-${(actionCount += 1)}`,
   policy: POLICY,
   draftOnEscalate: true,
+  monotonicMs: () => 0,
   ...over,
 });
 
@@ -503,6 +505,71 @@ describe("runAgent: failure modes", () => {
       },
     });
     await expect(runAgent(ticket(), deps(model))).rejects.toThrow("network down");
+  });
+});
+
+describe("runAgent: what each model call records", () => {
+  it("numbers each call's attempt, and each Draft call's step within its attempt", async () => {
+    const model = mockModel(
+      textStep("nope"),
+      classification(),
+      toolStep("getTrackingHistory", {}),
+      textStep("not a draft"),
+      toolStep("getTrackingHistory", {}),
+      draftStep(),
+    );
+    const result = await runAgent(ticket(), deps(model));
+
+    expect(result.outcome).toBe("completed");
+    expect(result.modelCalls.map((c) => [c.role, c.attempt, c.step])).toEqual([
+      ["classify", 1, null],
+      ["classify", 2, null],
+      ["draft", 1, 1],
+      ["draft", 1, 2],
+      ["draft", 2, 1],
+      ["draft", 2, 2],
+    ]);
+  });
+
+  it("times each call in whole milliseconds on the clock it is given", async () => {
+    const readings = [1000, 1120, 2000, 2450.2, 3000, 3005.6];
+    const model = mockModel(classification(), toolStep("getTrackingHistory", {}), draftStep());
+    const result = await runAgent(ticket(), deps(model, { monotonicMs: () => readings.shift()! }));
+
+    expect(result.modelCalls.map((c) => c.elapsedMs)).toEqual([120, 450, 6]);
+  });
+
+
+  it("records a Draft call that gave no output and reported no usage, with no usage and no time", async () => {
+    let calls = 0;
+    const model = new MockLanguageModelV4({
+      modelId: "test-model",
+      doGenerate: async () => {
+        calls += 1;
+        if (calls === 1) return classification() as never;
+        throw new NoOutputGeneratedError();
+      },
+    });
+    const result = await runAgent(ticket(), deps(model, { monotonicMs: () => 50 * calls }));
+
+    expect(result.outcome).toBe("draft_failed");
+    expect(result.modelCalls.map(({ role, attempt, step, usage, elapsedMs }) => ({ role, attempt, step, usage, elapsedMs }))).toEqual([
+      { role: "classify", attempt: 1, step: null, usage: expect.objectContaining({ raw: USAGE.raw }), elapsedMs: 50 },
+      { role: "draft", attempt: 1, step: 1, usage: undefined, elapsedMs: null },
+      { role: "draft", attempt: 2, step: 1, usage: undefined, elapsedMs: null },
+    ]);
+  });
+
+  it("keeps a usage record for every step of a Draft attempt whose last answer could not be read", async () => {
+    const model = mockModel(classification(), toolStep("getTrackingHistory", {}), textStep("not a draft"), textStep("still not"));
+    const result = await runAgent(ticket(), deps(model));
+
+    expect(result.outcome).toBe("draft_failed");
+    expect(result.modelCalls.filter((c) => c.role === "draft").map((c) => [c.attempt, c.step, c.usage === undefined])).toEqual([
+      [1, 1, false],
+      [1, 2, false],
+      [2, 1, false],
+    ]);
   });
 });
 

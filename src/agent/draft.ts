@@ -5,6 +5,7 @@ import type { StorePolicy } from "../store/policy/loader";
 import type { Snapshot } from "../store/snapshot";
 import type { AgentConfig } from "./config";
 import { DRAFT_SYSTEM_PROMPT, renderDraftPrompt } from "./prompts";
+import { modelCallRecorder, type MonotonicMs } from "./model-calls";
 import { stripSectionTags } from "./section-tags";
 import { telemetryOptions } from "./telemetry";
 import type { DraftResult, DraftToolCall, DraftToolResult, Intent, ModelCallRecord, ReasonCode, Route } from "./result";
@@ -36,6 +37,8 @@ export interface DraftDeps {
   timeZone: string;
   /** Whether an Escalate Route still gets a holding reply. */
   draftOnEscalate: boolean;
+  /** Times each model call. */
+  monotonicMs: MonotonicMs;
   /** Stable telemetry session id (the Ticket id). */
   sessionId?: string;
 }
@@ -66,8 +69,8 @@ export async function draft(input: DraftInput, deps: DraftDeps): Promise<DraftOu
   if (input.reasonCodes.some((c) => NEVER_DRAFT.includes(c))) return { kind: "skipped" };
 
   const modelId = typeof deps.model === "string" ? deps.model : deps.model.modelId;
-  const modelCalls: ModelCallRecord[] = [];
-  const record = (usage: unknown) => modelCalls.push({ role: "draft", modelId, usage });
+  const recorder = modelCallRecorder("draft", modelId, deps.monotonicMs);
+  const modelCalls = recorder.records;
 
   // After an email mismatch the order is not the sender's: nothing of it is registered or shown, whatever the caller passed.
   const snapshot = input.reasonCodes.includes("email_mismatch") ? null : input.snapshot;
@@ -76,7 +79,8 @@ export async function draft(input: DraftInput, deps: DraftDeps): Promise<DraftOu
 
   const prompt = renderDraftPrompt({ ...input, plan, snapshot, policyIndex: deps.policy.index }, deps.config.historyCap);
 
-  for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+  for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
+    const calls = recorder.attempt(attempt);
     try {
       const result = await generateText({
         model: deps.model,
@@ -88,19 +92,18 @@ export async function draft(input: DraftInput, deps: DraftDeps): Promise<DraftOu
         maxRetries: 0,
         providerOptions: { openai: { reasoningEffort: "none" } },
         ...telemetryOptions("agent.draft", deps.sessionId),
+        ...calls.callbacks,
       });
-      for (const step of result.steps) record(step.usage);
       const output = { ...result.output, reply: stripSectionTags(result.output.reply, deps.policy.index.map((s) => s.title)) };
       if (output.reply.trim() === "") continue;
       const toolCalls = result.steps.flatMap((s) => s.toolCalls.map((c) => ({ toolName: c.toolName, input: c.input })));
       const toolResults = result.steps.flatMap((s) => s.toolResults.map((r) => ({ toolName: r.toolName, input: r.input, output: r.output })));
       return { kind: "drafted", draft: output, toolCalls, toolResults, modelCalls };
     } catch (error) {
-      if (NoObjectGeneratedError.isInstance(error)) {
-        record(error.usage);
+      if (NoObjectGeneratedError.isInstance(error) || NoOutputGeneratedError.isInstance(error)) {
+        calls.noOutput();
         continue;
       }
-      if (NoOutputGeneratedError.isInstance(error)) continue;
       throw error;
     }
   }
