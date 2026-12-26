@@ -26,7 +26,8 @@ const adapter =
     : localInboxAdapter({ db, address: env.LOCAL_INBOX_ADDRESS });
 // The env loader requires every Gmail setting for the Gmail adapter, so this can't happen.
 if (!adapter) throw new Error("the Gmail adapter needs its settings");
-const reader = adapter;
+// Named again so `poll` below sees the non-null type.
+const inboxReader = adapter;
 
 /** Names only the error's class: a database error's message can quote query values such as addresses. */
 function errorName(error: unknown): string {
@@ -39,7 +40,7 @@ async function poll(): Promise<void> {
   try {
     await syncInbox({
       db,
-      adapter: reader,
+      adapter: inboxReader,
       now: new Date(),
       bodyMaxChars: env.INBOX_BODY_MAX_CHARS,
       log: (line) => console.log(line),
@@ -53,6 +54,7 @@ async function poll(): Promise<void> {
 }
 
 let boss: PgBoss | null = null;
+let stopRequeueCheck: (() => void) | null = null;
 let stopping = false;
 
 /**
@@ -64,7 +66,7 @@ async function startBoss(): Promise<void> {
   candidate.on("error", (error) => console.error(`pg-boss error: ${errorName(error)}`));
   try {
     await candidate.start();
-    await startInboxPolling({ boss: candidate, pollSeconds: env.INBOX_POLL_SECONDS, poll });
+    ({ stop: stopRequeueCheck } = await startInboxPolling({ boss: candidate, pollSeconds: env.INBOX_POLL_SECONDS, poll }));
     boss = candidate;
     console.log(`worker polling the Inbox every ${env.INBOX_POLL_SECONDS}s`);
   } catch (error) {
@@ -101,6 +103,7 @@ async function shutdown() {
   if (stopping) return;
   stopping = true;
   server.close();
+  stopRequeueCheck?.();
   // Lets a running poll finish; its transaction commits or rolls back as a whole either way.
   await boss?.stop({ graceful: true, timeout: 20_000 }).catch(() => undefined);
   await closeDb().catch(() => undefined);

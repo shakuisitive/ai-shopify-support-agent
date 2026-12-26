@@ -15,7 +15,6 @@ const REQUEST_TIMEOUT_MS = 30_000;
 /** Gmail reports some per-user usage limits as a 403 with one of these reasons. */
 const USAGE_LIMIT_REASONS = new Set(["rateLimitExceeded", "userRateLimitExceeded"]);
 
-
 const labels = z.array(z.string()).optional();
 /** Gmail documents history ids as strings but may send numbers; the module keeps them as text. */
 const historyId = z.union([z.string(), z.number()]).transform(String);

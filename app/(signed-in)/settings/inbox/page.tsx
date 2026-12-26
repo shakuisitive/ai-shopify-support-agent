@@ -1,9 +1,7 @@
 import { Button } from "@/components/ui/button";
-import { loadEnv } from "../../../../src/config/env";
-import { appDb } from "../../../../src/db/app-db";
 import type { ConnectFailure } from "../../../../src/inbox/gmail-connect";
-import { inboxStatus } from "../../../../src/inbox/inbox-status";
 import { requireOperator } from "../../../../src/operators/require-operator";
+import { currentInboxStatus } from "../../_workspace/current-inbox-status";
 import { INBOX_STATE_LOOK, InboxStateDot } from "../../_workspace/inbox-status-link";
 import { Workspace } from "../../_workspace/workspace";
 import { formatStoreTime } from "../../format-time";
@@ -30,7 +28,7 @@ export default async function InboxSettingsPage({
 }) {
   const { operator } = await requireOperator();
   const params = await searchParams;
-  const status = await inboxStatus({ db: appDb(), settings: loadEnv() });
+  const status = await currentInboxStatus();
   const failure = failureText(params.error);
   const justConnected = params.connected === "1" && status.kind === "connected";
 

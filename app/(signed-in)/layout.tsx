@@ -1,8 +1,6 @@
 import type { ReactNode } from "react";
-import { loadEnv } from "../../src/config/env";
-import { appDb } from "../../src/db/app-db";
-import { inboxStatus } from "../../src/inbox/inbox-status";
 import { requireOperator } from "../../src/operators/require-operator";
+import { currentInboxStatus } from "./_workspace/current-inbox-status";
 import { DisconnectedBanner } from "./_workspace/disconnected-banner";
 
 /**
@@ -12,7 +10,7 @@ import { DisconnectedBanner } from "./_workspace/disconnected-banner";
  */
 export default async function SignedInLayout({ children }: { children: ReactNode }) {
   await requireOperator();
-  const status = await inboxStatus({ db: appDb(), settings: loadEnv() });
+  const status = await currentInboxStatus();
   return (
     <div className="flex h-screen flex-col">
       {status.kind === "disconnected" ? <DisconnectedBanner neverConnected={status.address === null} /> : null}

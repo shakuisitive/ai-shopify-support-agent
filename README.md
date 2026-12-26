@@ -46,5 +46,7 @@ Live evals need `OPENAI_API_KEY` in `.env`: `npm run eval:full` runs every case 
 
 ## Deploying
 
+- Start web before the worker. Web applies the migrations as it starts; the worker reads the app's tables, so it must only start once web is healthy. Compose already waits for that.
+
 - Behind a reverse proxy that appends `X-Forwarded-For`, set `TRUST_PROXY=true` so sign-in limits count against the real client IP. Leave it unset anywhere else.
 - Passwords are reset from the CLI (`docker compose exec web npm run operator -- reset-password <email>`). There is no reset email.

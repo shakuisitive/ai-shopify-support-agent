@@ -33,6 +33,13 @@ export type SyncResult =
 
 type Synced = Extract<SyncResult, { outcome: "synced" }>;
 
+/** What a sync reads before writing: the messages to fetch and the point to move to. */
+interface ChangesToIngest {
+  changes: InboxChange[];
+  historyPoint: string;
+  resync: Synced["resync"];
+}
+
 /**
  * One poll: reads the changes since the stored history point, ingests each message, and advances
  * the point. When the point has expired it resyncs instead: it lists Inbox mail newer than the last
@@ -63,7 +70,7 @@ export async function syncInbox(input: {
     return { outcome: "not_connected" };
   }
 
-  let read: { changes: InboxChange[]; historyPoint: string; resync: Synced["resync"] };
+  let read: ChangesToIngest;
   const fetched: ParsedMessage[] = [];
   let gone = 0;
   try {
@@ -129,7 +136,7 @@ export async function syncInbox(input: {
 async function readChanges(
   adapter: InboxReader,
   row: { historyPoint: string; lastIngestedInternalDate: Date | null; connectedAt: Date },
-): Promise<{ changes: InboxChange[]; historyPoint: string; resync: Synced["resync"] }> {
+): Promise<ChangesToIngest> {
   const changes = await adapter.listChangesSince(row.historyPoint);
   if (changes.kind === "changes") return { ...changes, resync: null };
   // Read the point first: mail arriving during the list is then read again next poll, never skipped.

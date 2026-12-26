@@ -4,9 +4,9 @@ import type { ReactNode } from "react";
 import { loadEnv } from "../../../src/config/env";
 import { appDb } from "../../../src/db/app-db";
 import { devToolsRefusal } from "../../../src/inbox/dev-tools";
-import { inboxStatus } from "../../../src/inbox/inbox-status";
 import { listTickets, QUEUES, queueCounts, type Queue } from "../../../src/inbox/queries";
 import { signOutAction } from "../actions";
+import { currentInboxStatus } from "./current-inbox-status";
 import { InboxStatusLink } from "./inbox-status-link";
 import { QUEUE_LABEL, queueHref } from "./queues";
 import { TicketList } from "./ticket-list";
@@ -41,7 +41,7 @@ export async function Workspace({
   const [counts, tickets, status] = await Promise.all([
     queueCounts({ db }),
     queue === null ? Promise.resolve([]) : listTickets({ db, queue }),
-    inboxStatus({ db, settings: env }),
+    currentInboxStatus(),
   ]);
   const simulateAvailable = devToolsRefusal(env, { needsLocalAdapter: true }) === null;
 
