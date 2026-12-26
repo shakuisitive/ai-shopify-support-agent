@@ -1,0 +1,126 @@
+import { sql } from "drizzle-orm";
+import { pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { describe, expect, it } from "vitest";
+import { useTestDb } from "../db/testing/test-db";
+import { inbox, tickets } from "../db/schema";
+import { simulateEmail, type DevToolsSettings } from "./dev-tools";
+import { localInboxAdapter } from "./local-adapter";
+import { getTicketThread, listTickets } from "./queries";
+import { registerTicketDataTable, resetTicketData } from "./reset";
+import { syncInbox } from "./sync";
+
+const db = useTestDb();
+const now = new Date("2026-12-25T10:00:00Z");
+const later = new Date("2026-12-25T12:00:00Z");
+const log = () => {};
+
+const settings: DevToolsSettings = {
+  DEV_TOOLS: true,
+  NODE_ENV: "development",
+  INBOX_ADAPTER: "local",
+  LOCAL_INBOX_ADDRESS: "support@demo-store.test",
+  INBOX_BODY_MAX_CHARS: 8000,
+};
+
+const adapter = () => localInboxAdapter({ db: db(), address: settings.LOCAL_INBOX_ADDRESS });
+
+async function simulate(subject: string, replyToTicketId: string | null = null) {
+  const result = await simulateEmail({
+    db: db(),
+    settings,
+    now,
+    log,
+    email: { fromAddress: "alice@demo-store.test", fromName: "Alice Morgan", subject, body: "Hello", replyToTicketId },
+  });
+  if (!result.ok) throw new Error(result.error);
+  return result.ticketId;
+}
+
+describe("resetTicketData", () => {
+  it("deletes every Ticket and Message, and later mail still arrives as new Tickets", async () => {
+    const first = await simulate("Where is my order?");
+    await simulate("Where is my order?", first);
+    await simulate("Cancel please");
+
+    await resetTicketData({ db: db(), adapter: adapter(), now: later });
+
+    expect(await listTickets({ db: db() })).toEqual([]);
+    expect(await getTicketThread({ db: db(), ticketId: first })).toBeNull();
+
+    const fresh = await simulate("A new question");
+    expect((await listTickets({ db: db() })).map((t) => t.id)).toEqual([fresh]);
+    expect((await getTicketThread({ db: db(), ticketId: fresh }))?.messages).toHaveLength(1);
+  });
+
+  it("keeps the Inbox row and its token, moves the history point to the adapter's and the last ingested time to now", async () => {
+    await simulate("Where is my order?");
+    await db()
+      .update(inbox)
+      .set({ refreshTokenEncrypted: Buffer.from("encrypted-token") })
+      .where(sql`true`);
+    const pointBefore = await adapter().currentHistoryPoint();
+
+    await resetTicketData({ db: db(), adapter: { currentHistoryPoint: async () => "4242" }, now: later });
+
+    const [row] = await db().select().from(inbox);
+    expect(row).toMatchObject({
+      address: "support@demo-store.test",
+      adapter: "local",
+      state: "connected",
+      historyPoint: "4242",
+      lastIngestedInternalDate: later,
+    });
+    expect(Buffer.from(row!.refreshTokenEncrypted!).toString()).toBe("encrypted-token");
+    expect(pointBefore).not.toBe("4242");
+  });
+
+  it("leaves nothing for the next sync to re-ingest", async () => {
+    await simulate("Where is my order?");
+
+    await resetTicketData({ db: db(), adapter: adapter(), now: later });
+    const result = await syncInbox({ db: db(), adapter: adapter(), now: later, bodyMaxChars: 8000, log });
+
+    expect(result).toMatchObject({ outcome: "synced", ingested: 0, duplicate: 0 });
+    expect(await listTickets({ db: db() })).toEqual([]);
+  });
+
+  it("works with no Inbox recorded", async () => {
+    await resetTicketData({ db: db(), adapter: adapter(), now: later });
+
+    expect(await db().select().from(inbox)).toEqual([]);
+    expect(await db().select().from(tickets)).toEqual([]);
+  });
+
+  it("deletes a later module's registered tables first, so rows that point at Tickets don't block it", async () => {
+    await db().execute(
+      sql.raw("create table test_runs (id uuid primary key, ticket_id uuid not null references tickets(id), note text)"),
+    );
+    const testRuns = pgTable("test_runs", { id: uuid("id").primaryKey(), ticketId: uuid("ticket_id").notNull(), note: text("note") });
+    const ticketId = await simulate("Where is my order?");
+    await db().insert(testRuns).values({ id: "0193f9c0-0000-7000-8000-000000000001", ticketId, note: "a Run" });
+
+    const unregister = registerTicketDataTable(testRuns);
+    try {
+      await resetTicketData({ db: db(), adapter: adapter(), now: later });
+    } finally {
+      unregister();
+      await db().execute(sql.raw("drop table test_runs"));
+    }
+
+    expect(await listTickets({ db: db() })).toEqual([]);
+  });
+
+  it("changes nothing when a delete fails", async () => {
+    await db().execute(sql.raw("create table test_blockers (ticket_id uuid not null references tickets(id))"));
+    const ticketId = await simulate("Where is my order?");
+    await db().execute(sql.raw(`insert into test_blockers values ('${ticketId}')`));
+
+    try {
+      await expect(resetTicketData({ db: db(), adapter: { currentHistoryPoint: async () => "4242" }, now: later })).rejects.toThrow();
+      expect((await listTickets({ db: db() })).map((t) => t.id)).toEqual([ticketId]);
+      expect((await db().select().from(inbox))[0]?.historyPoint).not.toBe("4242");
+    } finally {
+      await db().execute(sql.raw("drop table test_blockers"));
+    }
+  });
+});

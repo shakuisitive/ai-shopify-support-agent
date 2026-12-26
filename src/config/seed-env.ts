@@ -4,6 +4,9 @@ import { parseSettings } from "./parse-settings";
 
 const nonEmpty = z.string().min(1);
 
+/** A Gmail local part with no `+` tag: what `SEED_CUSTOMER_EMAIL_BASE` must be. */
+export const GMAIL_LOCAL_PART = /^[a-z0-9][a-z0-9.]*$/i;
+
 // Shopify-only on purpose: the seed commands never touch the database.
 const seedEnvSchema = z.object({
   ...shopifySettings,
@@ -12,7 +15,7 @@ const seedEnvSchema = z.object({
   /** Gmail local part; seeded customers get `<base>+<tag>@gmail.com`. Needed by seed and verify. */
   SEED_CUSTOMER_EMAIL_BASE: z
     .string()
-    .regex(/^[a-z0-9][a-z0-9.]*$/i, "must be a Gmail local part with no + tag")
+    .regex(GMAIL_LOCAL_PART, "must be a Gmail local part with no + tag")
     .optional(),
 });
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { INBOX_ADAPTERS } from "../db/schema";
 
 /** Store timezone used when `STORE_TIMEZONE` is unset. The fake store defaults to the same. */
 export const DEFAULT_STORE_TIMEZONE = "America/New_York";
@@ -56,15 +57,80 @@ export const shopifySettings = {
   STORE_TIMEZONE: nonEmpty.refine(isTimeZone, "must be an IANA time zone").default(DEFAULT_STORE_TIMEZONE),
 };
 
+/** The fake address the local Inbox adapter receives mail at, when `LOCAL_INBOX_ADDRESS` is unset. */
+export const DEFAULT_LOCAL_INBOX_ADDRESS = "support@demo-store.test";
+
+const trueOrFalse = z.enum(["true", "false"]).default("false").transform((v) => v === "true");
+
+/** Dev tools fake and wipe Ticket data, so production refuses them at load. */
+export function noDevToolsInProduction(
+  settings: { DEV_TOOLS: boolean; NODE_ENV?: string },
+  ctx: z.RefinementCtx,
+): void {
+  if (settings.DEV_TOOLS && settings.NODE_ENV === "production") {
+    ctx.addIssue({ code: "custom", path: ["DEV_TOOLS"], message: "must not be true in production" });
+  }
+}
+
+/** The Inbox and dev tool settings, shared by the app and the dev tool commands. */
+export const devToolsSettings = {
+  NODE_ENV: z.string().optional(),
+  /** Where mail comes from: the real Gmail Inbox, or a table of fake mail for development and tests. */
+  INBOX_ADAPTER: z.enum(INBOX_ADAPTERS).default("gmail"),
+  /** The Simulate form, fixtures and Ticket data reset. Never in production. */
+  DEV_TOOLS: trueOrFalse,
+  LOCAL_INBOX_ADDRESS: z.string().trim().toLowerCase().pipe(z.email()).default(DEFAULT_LOCAL_INBOX_ADDRESS),
+  /** The cap on a Message's new content, the words left once quoted history is removed. */
+  INBOX_BODY_MAX_CHARS: z.coerce.number().int().positive().default(8000),
+  /** The most `messages.list` pages one resync reads after the history point has expired. */
+  INBOX_RESYNC_MAX_PAGES: z.coerce.number().int().positive().default(5),
+};
+
+/** Exactly 32 bytes in base64 is 43 characters and one `=` of padding. */
+const BASE64_32_BYTES = /^[A-Za-z0-9+/]{43}=$/;
+
+/** The Google OAuth client and the key the refresh token is stored under. Required only for the Gmail adapter. */
+export const gmailSettings = {
+  GMAIL_CLIENT_ID: nonEmpty.optional(),
+  GMAIL_CLIENT_SECRET: nonEmpty.optional(),
+  /** Where Google sends the Operator back after consent; must match the OAuth client's setting exactly. */
+  GMAIL_REDIRECT_URI: nonEmpty.refine((v) => URL.canParse(v), "must be a URL").optional(),
+  /** AES-256-GCM key for the stored refresh token: 32 random bytes, base64. */
+  INBOX_TOKEN_KEY: z
+    .string()
+    .regex(BASE64_32_BYTES, "must be 32 bytes, base64")
+    .transform((v) => Buffer.from(v, "base64"))
+    .optional(),
+};
+
+/** With the Gmail adapter, every Gmail setting must be set. Names each missing one. */
+function gmailSettingsForGmailAdapter(
+  settings: { INBOX_ADAPTER: string } & { [K in keyof typeof gmailSettings]?: unknown },
+  ctx: z.RefinementCtx,
+): void {
+  if (settings.INBOX_ADAPTER !== "gmail") return;
+  for (const name of Object.keys(gmailSettings) as (keyof typeof gmailSettings)[]) {
+    if (settings[name] === undefined) ctx.addIssue({ code: "custom", path: [name], message: "required for the Gmail adapter" });
+  }
+}
+
 const envSchema = z
   .object({
     DATABASE_URL: databaseUrlSetting,
     ...shopifySettings,
     ...signInSessionSettings,
     /** Only behind a reverse proxy that appends X-Forwarded-For; otherwise a client could pick its own IP. */
-    TRUST_PROXY: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
+    TRUST_PROXY: trueOrFalse,
+    ...devToolsSettings,
+    ...gmailSettings,
+    /** How often the worker polls the Inbox, in seconds. */
+    INBOX_POLL_SECONDS: z.coerce.number().int().min(5).default(60),
   })
-  .superRefine(idleWithinAbsolute);
+  .superRefine((settings, ctx) => {
+    idleWithinAbsolute(settings, ctx);
+    noDevToolsInProduction(settings, ctx);
+    gmailSettingsForGmailAdapter(settings, ctx);
+  });
 
 export type Env = z.infer<typeof envSchema>;
 
