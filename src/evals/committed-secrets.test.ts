@@ -13,28 +13,28 @@ const committed = [
   ...filesIn("src/evals/cases"),
 ];
 
-describe("committed eval files", () => {
+const offendersIn = (files: string[]) =>
+  files.filter((f) => findCommittedSecret(readFileSync(join(root, f), "utf8")) !== null);
+
+describe("committed eval, Inbox and setup files", () => {
   it("hold no real address, API key or store token", () => {
     expect(committed.length).toBeGreaterThan(0);
-    const offenders = committed.filter((f) => findCommittedSecret(readFileSync(join(root, f), "utf8")) !== null);
-    expect(offenders).toEqual([]);
+    expect(offendersIn(committed)).toEqual([]);
   });
 
   it("include the recorded Gmail responses and the tests that use them, which hold no real address either", () => {
-    const recordedGmail = [
-      "src/inbox/testing/gmail-responses.ts",
-      "src/inbox/gmail-adapter.test.ts",
-      "src/inbox/gmail-access-token.test.ts",
-      "src/inbox/gmail-send.test.ts",
-    ];
-    const offenders = recordedGmail.filter((f) => findCommittedSecret(readFileSync(join(root, f), "utf8")) !== null);
-    expect(offenders).toEqual([]);
+    expect(
+      offendersIn([
+        "src/inbox/testing/gmail-responses.ts",
+        "src/inbox/gmail-adapter.test.ts",
+        "src/inbox/gmail-access-token.test.ts",
+        "src/inbox/gmail-send.test.ts",
+      ]),
+    ).toEqual([]);
   });
 
   it("include the setup docs, settings example, Compose file and Ticket fixtures, which hold no real address either", () => {
-    const setupFiles = ["README.md", ".env.example", "docker-compose.yml", "src/inbox/fixtures.ts"];
-    const offenders = setupFiles.filter((f) => findCommittedSecret(readFileSync(join(root, f), "utf8")) !== null);
-    expect(offenders).toEqual([]);
+    expect(offendersIn(["README.md", ".env.example", "docker-compose.yml", "src/inbox/fixtures.ts"])).toEqual([]);
   });
 
   it.each([
