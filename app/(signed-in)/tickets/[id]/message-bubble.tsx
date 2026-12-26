@@ -30,11 +30,15 @@ export function MessageBubble({ message }: { message: BubbleMessage }) {
   const bubble = useRef<HTMLDivElement>(null);
   const collapsed = useRef(false);
 
-  // Collapsing can shorten the page enough to scroll it; keep this bubble on screen.
+  // Collapsing can shorten the page enough to scroll it; bring the bubble back only if its top (where
+  // the toggle is) left the screen. A bottom still below the fold is left alone, so nothing jumps.
   useLayoutEffect(() => {
     if (!collapsed.current) return;
     collapsed.current = false;
-    bubble.current?.scrollIntoView({ block: "nearest" });
+    const el = bubble.current;
+    if (!el) return;
+    const { top } = el.getBoundingClientRect();
+    if (top < 0 || top > window.innerHeight) el.scrollIntoView({ block: "nearest" });
   }, [showFull]);
 
   const toggle = () => {
