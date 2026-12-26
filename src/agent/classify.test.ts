@@ -1,3 +1,4 @@
+import { NoOutputGeneratedError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
 import { classify } from "./classify";
@@ -120,6 +121,21 @@ describe("classify", () => {
     });
     await expect(classify(ticket(), deps(model))).rejects.toThrow("network down");
     expect(model.doGenerateCalls).toHaveLength(1);
+  });
+
+  it("records a call that gave no output and reported nothing back, with no usage and no time", async () => {
+    const model = new MockLanguageModelV4({
+      modelId: "test-model",
+      doGenerate: async () => {
+        throw new NoOutputGeneratedError();
+      },
+    });
+    const result = await classify(ticket(), deps(model));
+
+    expect(result.ok).toBe(false);
+    expect(result.modelCalls).toEqual(
+      [1, 2].map((attempt) => ({ role: "classify", modelId: "test-model", attempt, step: null, usage: undefined, elapsedMs: null })),
+    );
   });
 
   it("records usage for a failed attempt as well", async () => {

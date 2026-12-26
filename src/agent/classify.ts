@@ -45,7 +45,7 @@ export async function classify(ticket: TicketInput, deps: ClassifyDeps): Promise
   const prompt = renderClassifyPrompt(ticket, deps.config.historyCap);
 
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
-    const calls = recorder.attempt(attempt);
+    const thisAttempt = recorder.attempt(attempt);
     let output: Classification;
     try {
       const result = await generateText({
@@ -56,12 +56,12 @@ export async function classify(ticket: TicketInput, deps: ClassifyDeps): Promise
         maxRetries: 0,
         providerOptions: { openai: { reasoningEffort: "none" } },
         ...telemetryOptions("agent.classify", deps.sessionId),
-        ...calls.callbacks,
+        ...thisAttempt.callbacks,
       });
       output = result.output;
     } catch (error) {
       if (NoObjectGeneratedError.isInstance(error) || NoOutputGeneratedError.isInstance(error)) {
-        calls.noOutput();
+        thisAttempt.noOutput();
         continue;
       }
       throw error;

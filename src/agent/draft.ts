@@ -80,7 +80,7 @@ export async function draft(input: DraftInput, deps: DraftDeps): Promise<DraftOu
   const prompt = renderDraftPrompt({ ...input, plan, snapshot, policyIndex: deps.policy.index }, deps.config.historyCap);
 
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
-    const calls = recorder.attempt(attempt);
+    const thisAttempt = recorder.attempt(attempt);
     try {
       const result = await generateText({
         model: deps.model,
@@ -92,7 +92,7 @@ export async function draft(input: DraftInput, deps: DraftDeps): Promise<DraftOu
         maxRetries: 0,
         providerOptions: { openai: { reasoningEffort: "none" } },
         ...telemetryOptions("agent.draft", deps.sessionId),
-        ...calls.callbacks,
+        ...thisAttempt.callbacks,
       });
       const output = { ...result.output, reply: stripSectionTags(result.output.reply, deps.policy.index.map((s) => s.title)) };
       if (output.reply.trim() === "") continue;
@@ -101,7 +101,7 @@ export async function draft(input: DraftInput, deps: DraftDeps): Promise<DraftOu
       return { kind: "drafted", draft: output, toolCalls, toolResults, modelCalls };
     } catch (error) {
       if (NoObjectGeneratedError.isInstance(error) || NoOutputGeneratedError.isInstance(error)) {
-        calls.noOutput();
+        thisAttempt.noOutput();
         continue;
       }
       throw error;
