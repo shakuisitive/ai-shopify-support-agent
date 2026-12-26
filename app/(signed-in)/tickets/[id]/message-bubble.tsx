@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { MessageDirection } from "../../../../src/db/schema";
 
 export interface BubbleMessage {
@@ -19,13 +19,28 @@ export interface BubbleMessage {
 /**
  * One Message: a customer Message on the left in a grey bubble with an initials avatar, a store
  * Message on the right in an indigo bubble. It shows the new content, with a toggle for the full
- * text when that holds more (quoted history, or the part past the cut).
+ * text when that holds more (quoted history, or the part past the cut). The toggle sits in the header
+ * line, so it stays put whether the bubble is expanded or not.
  */
 export function MessageBubble({ message }: { message: BubbleMessage }) {
   const [showFull, setShowFull] = useState(false);
   const fromCustomer = message.direction === "inbound";
   const hasMore = message.fullText.trim() !== message.newContent.trim();
   const notes = [attachmentNote(message.attachmentCount), message.cutNote].filter((note) => note !== null);
+  const bubble = useRef<HTMLDivElement>(null);
+  const collapsed = useRef(false);
+
+  // Collapsing can shorten the page enough to scroll it; keep this bubble on screen.
+  useLayoutEffect(() => {
+    if (!collapsed.current) return;
+    collapsed.current = false;
+    bubble.current?.scrollIntoView({ block: "nearest" });
+  }, [showFull]);
+
+  const toggle = () => {
+    collapsed.current = showFull;
+    setShowFull(!showFull);
+  };
 
   return (
     <li className={cn("flex gap-3", fromCustomer ? "justify-start" : "justify-end")}>
@@ -38,32 +53,37 @@ export function MessageBubble({ message }: { message: BubbleMessage }) {
         </span>
       ) : null}
       <div
+        ref={bubble}
         className={cn(
-          "max-w-[85%] min-w-0 rounded-2xl px-4 py-2.5",
+          // A bubble that can expand keeps one width, so showing the full email only makes it taller.
+          hasMore ? "w-[85%]" : "max-w-[85%]",
+          "min-w-0 rounded-2xl px-4 py-2.5",
           fromCustomer ? "rounded-tl-sm bg-slate-100" : "rounded-tr-sm bg-indigo-50",
         )}
       >
-        <div className="mb-0.5 text-[11px] text-slate-500">
-          {message.sender} · {message.time}
+        <div className="mb-0.5 flex items-baseline gap-3 text-[11px] text-slate-500">
+          <span className="min-w-0 truncate">
+            {message.sender} · {message.time}
+          </span>
+          {hasMore ? (
+            <button
+              type="button"
+              aria-expanded={showFull}
+              onClick={toggle}
+              className="ml-auto shrink-0 cursor-pointer rounded-sm font-medium text-indigo-700 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-indigo-300"
+            >
+              {showFull ? "Show new content only" : "Show full email"}
+            </button>
+          ) : null}
         </div>
         <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">
           {showFull ? message.fullText : message.newContent}
         </p>
-        {notes.length > 0 || hasMore ? (
+        {notes.length > 0 ? (
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
             {notes.map((note) => (
               <span key={note}>{note}</span>
             ))}
-            {hasMore ? (
-              <button
-                type="button"
-                aria-expanded={showFull}
-                onClick={() => setShowFull((shown) => !shown)}
-                className="cursor-pointer font-medium text-indigo-700 hover:underline"
-              >
-                {showFull ? "Show new content only" : "Show full email"}
-              </button>
-            ) : null}
           </div>
         ) : null}
       </div>
