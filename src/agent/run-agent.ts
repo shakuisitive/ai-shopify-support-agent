@@ -43,6 +43,7 @@ const EMPTY: AgentResult = {
   snapshot: null,
   draft: null,
   toolCalls: [],
+  toolResults: [],
   actions: [],
   modelCalls: [],
   thresholdSides: null,
@@ -242,6 +243,7 @@ export async function runAgent(ticket: TicketInput, deps: AgentDeps): Promise<Ag
         actions,
         draft: drafted.draft,
         toolCalls: drafted.toolCalls,
+        toolResults: drafted.toolResults,
         thresholdSides,
         modelCalls: [...modelCalls, ...drafted.modelCalls],
       };

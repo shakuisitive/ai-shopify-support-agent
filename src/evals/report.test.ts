@@ -36,6 +36,7 @@ function result(route: Route, reasonCodes: ReasonCode[], confidence: number, thr
     snapshot: null,
     draft: null,
     toolCalls: [],
+    toolResults: [],
     actions: [],
     modelCalls: [],
     thresholdSides,

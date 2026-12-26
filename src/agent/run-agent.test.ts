@@ -539,6 +539,24 @@ describe("runAgent: what each model call records", () => {
     expect(result.modelCalls.map((c) => c.elapsedMs)).toEqual([120, 450, 6]);
   });
 
+  it("returns the Draft's tool calls with what each returned, in call order, an unknown section included", async () => {
+    const model = mockModel(
+      classification({ intents: ["policy_question"], orderNumbers: [] }),
+      toolStep("getPolicySection", { id: "warranty" }),
+      toolStep("getPolicySection", { id: "returns" }),
+      draftStep({ reply: "Returns are accepted for 30 days.", citedSectionIds: ["returns"] }),
+    );
+    const result = await runAgent(ticket({ messages: [message("What is your returns policy?")] }), deps(model));
+
+    expect(result.toolResults).toEqual([
+      { toolName: "getPolicySection", input: { id: "warranty" }, output: { error: "unknown_section" } },
+      { toolName: "getPolicySection", input: { id: "returns" }, output: expect.objectContaining({ id: "returns" }) },
+    ]);
+    expect(result.toolCalls).toEqual([
+      { toolName: "getPolicySection", input: { id: "warranty" } },
+      { toolName: "getPolicySection", input: { id: "returns" } },
+    ]);
+  });
 
   it("records a Draft call that gave no output and reported no usage, with no usage and no time", async () => {
     let calls = 0;

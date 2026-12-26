@@ -105,7 +105,10 @@ export interface AgentResult {
   reasonCodes: ReasonCode[];
   snapshot: Snapshot | null;
   draft: DraftResult | null;
+  /** What the Draft asked each tool, in call order. */
   toolCalls: DraftToolCall[];
+  /** The same calls with what each tool returned, an `unknown_section` answer included. */
+  toolResults: DraftToolResult[];
   /** Built payloads with caller-supplied ids. */
   actions: ActionPayload[];
   modelCalls: ModelCallRecord[];
