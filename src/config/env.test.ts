@@ -169,6 +169,7 @@ describe("loadEnv Inbox and dev tools settings", () => {
     expect(env.LOCAL_INBOX_ADDRESS).toBe("support@demo-store.test");
     expect(env.INBOX_BODY_MAX_CHARS).toBe(8000);
     expect(env.INBOX_RESYNC_MAX_PAGES).toBe(5);
+    expect(env.INBOX_POLL_SECONDS).toBe(60);
   });
 
   it("keeps explicit values, with the local address trimmed and lowercased", () => {
@@ -179,12 +180,14 @@ describe("loadEnv Inbox and dev tools settings", () => {
       LOCAL_INBOX_ADDRESS: " Help@Demo-Store.test ",
       INBOX_BODY_MAX_CHARS: "12000",
       INBOX_RESYNC_MAX_PAGES: "10",
+      INBOX_POLL_SECONDS: "5",
     });
     expect(env.INBOX_ADAPTER).toBe("local");
     expect(env.DEV_TOOLS).toBe(true);
     expect(env.LOCAL_INBOX_ADDRESS).toBe("help@demo-store.test");
     expect(env.INBOX_BODY_MAX_CHARS).toBe(12000);
     expect(env.INBOX_RESYNC_MAX_PAGES).toBe(10);
+    expect(env.INBOX_POLL_SECONDS).toBe(5);
   });
 
   it.each([
@@ -197,6 +200,9 @@ describe("loadEnv Inbox and dev tools settings", () => {
     ["INBOX_RESYNC_MAX_PAGES", "secret-looking-many"],
     ["INBOX_RESYNC_MAX_PAGES", "0"],
     ["INBOX_RESYNC_MAX_PAGES", "1.5"],
+    ["INBOX_POLL_SECONDS", "secret-looking-often"],
+    ["INBOX_POLL_SECONDS", "4"],
+    ["INBOX_POLL_SECONDS", "12.5"],
   ])("names %s, never its value, when it is %j", (name, value) => {
     const err = errorFor({ ...valid, [name]: value });
     expect(err.variables).toEqual([name]);

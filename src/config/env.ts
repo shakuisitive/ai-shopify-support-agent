@@ -123,6 +123,8 @@ const envSchema = z
     TRUST_PROXY: trueOrFalse,
     ...devToolsSettings,
     ...gmailSettings,
+    /** How often the worker polls the Inbox, in seconds. */
+    INBOX_POLL_SECONDS: z.coerce.number().int().min(5).default(60),
   })
   .superRefine((settings, ctx) => {
     idleWithinAbsolute(settings, ctx);

@@ -24,7 +24,7 @@ cp .env.example .env   # fill in the Shopify and Gmail values, or set INBOX_ADAP
 docker compose up --build
 ```
 
-The web container applies the committed migrations before it starts. Web is on http://localhost:3000 (`/api/health`), worker health on port 3001 inside the compose network.
+The web container applies the committed migrations before it starts, and the worker starts only once web is healthy, so it never reads a table before its migration has run. Web is on http://localhost:3000 (`/api/health`), worker health on port 3001 inside the compose network; it fails when the worker can't reach the database or its job queue. The worker polls the Inbox every `INBOX_POLL_SECONDS` (default 60).
 
 Create your first Operator. There is no default account; the CLI asks for the password twice, without echo:
 

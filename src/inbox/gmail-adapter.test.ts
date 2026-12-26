@@ -258,15 +258,16 @@ describe("Gmail adapter: listRecentInbox", () => {
       );
     });
 
-    const changes = await h.adapter.listRecentInbox(since);
+    const { changes, capped } = await h.adapter.listRecentInbox(since);
 
     expect(changes.map((c) => c.messageId)).toEqual(["18f0000000000e01", "18f0000000000e02", "18f0000000000e03"]);
+    expect(capped).toBe(false);
     expect(changes[0]).toEqual({ messageId: "18f0000000000e01", threadId: "18f00000000a0000", labels: ["INBOX"] });
     expect(h.calls[0]!.url.searchParams.get("q")).toBe(`in:inbox after:${Math.floor(since.getTime() / 1000)}`);
     expect(h.calls[1]!.url.searchParams.get("pageToken")).toBe("fake-list-page-2");
   });
 
-  it("stops after the configured number of pages", async () => {
+  it("stops after the configured number of pages and says it stopped early", async () => {
     let page = 0;
     const h = harness(
       (url) => {
@@ -277,16 +278,17 @@ describe("Gmail adapter: listRecentInbox", () => {
       { resyncMaxPages: 3 },
     );
 
-    const changes = await h.adapter.listRecentInbox(since);
+    const { changes, capped } = await h.adapter.listRecentInbox(since);
 
     expect(changes).toHaveLength(3);
+    expect(capped).toBe(true);
     expect(h.calls).toHaveLength(3);
   });
 
   it("returns nothing when no Inbox mail matches", async () => {
     const h = harness((url) => (path(url) === "/messages" ? json(recorded.inboxListEmpty) : undefined));
 
-    expect(await h.adapter.listRecentInbox(since)).toEqual([]);
+    expect(await h.adapter.listRecentInbox(since)).toEqual({ changes: [], capped: false });
   });
 });
 

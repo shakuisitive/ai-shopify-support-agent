@@ -1,8 +1,9 @@
 import type { Env } from "../config/env";
 import type { Db } from "../db/db";
 import { inbox } from "../db/schema";
+import type { InboxReader } from "./adapter";
 import { gmailAccessTokens } from "./gmail-access-token";
-import { gmailInboxAdapter, type GmailInboxReader } from "./gmail-adapter";
+import { gmailInboxAdapter } from "./gmail-adapter";
 import { decryptRefreshToken } from "./token-crypto";
 
 export type GmailInboxSettings = Pick<
@@ -21,7 +22,7 @@ export function gmailInbox(input: {
   settings: GmailInboxSettings;
   fetch: typeof fetch;
   now: () => number;
-}): GmailInboxReader | null {
+}): InboxReader | null {
   const { GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, INBOX_TOKEN_KEY, INBOX_RESYNC_MAX_PAGES } = input.settings;
   if (!GMAIL_CLIENT_ID || !GMAIL_CLIENT_SECRET || !INBOX_TOKEN_KEY) return null;
   const tokens = gmailAccessTokens({

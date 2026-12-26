@@ -38,11 +38,14 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.worker
+    # Every setting in .env reaches the worker, the Gmail and Inbox ones included.
     env_file: .env
     environment:
       DATABASE_URL: postgres://app:app@postgres:5432/app
+    # Web applies the migrations as it starts and is healthy only after, so the worker never reads
+    # tables that don't exist yet.
     depends_on:
-      postgres:
+      web:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/health"]

@@ -1,3 +1,5 @@
+import type { InboxAdapterKind } from "../db/schema";
+
 /**
  * One email as an Inbox adapter hands it to ingestion, whatever it came from (Gmail, the local
  * test inbox). Addresses are already parsed out of the headers.
@@ -46,6 +48,12 @@ export type ChangesSince =
   /** The history point is too old to read changes after; the caller resyncs. */
   | { kind: "history_expired" };
 
+/** Inbox messages for a resync, and whether the list stopped at `INBOX_RESYNC_MAX_PAGES` with more left. */
+export interface RecentInbox {
+  changes: InboxChange[];
+  capped: boolean;
+}
+
 export type SendResult =
   | { ok: true; messageId: string; threadId: string }
   /** `clear`: refused before sending. `unclear`: may or may not have gone out. */
@@ -53,9 +61,14 @@ export type SendResult =
 
 /** Everything the module needs from the Inbox. `INBOX_ADAPTER` picks Gmail or the local one. */
 export interface InboxAdapter {
+  /** Which Inbox this reads, so a sync never reads an Inbox recorded for the other adapter. */
+  readonly kind: InboxAdapterKind;
   listChangesSince(historyPoint: string): Promise<ChangesSince>;
-  /** Inbox messages newer than `since`, for the resync after `history_expired`. */
-  listRecentInbox(since: Date): Promise<InboxChange[]>;
+  /**
+   * Inbox messages newer than `since`, for the resync after `history_expired`. Their labels are
+   * a guess from the query; only the labels `getMessage` returns are to be filtered on.
+   */
+  listRecentInbox(since: Date): Promise<RecentInbox>;
   getMessage(messageId: string): Promise<ParsedMessage | { gone: true }>;
   currentHistoryPoint(): Promise<string>;
   profileAddress(): Promise<string>;
@@ -75,7 +88,7 @@ export interface InboxAdapter {
 /** The reading half, which is all a sync uses. */
 export type InboxReader = Pick<
   InboxAdapter,
-  "listChangesSince" | "getMessage" | "currentHistoryPoint" | "profileAddress"
+  "kind" | "listChangesSince" | "listRecentInbox" | "getMessage" | "currentHistoryPoint" | "profileAddress"
 >;
 
 /** Trimmed and lowercased; `+tags` are kept. */

@@ -233,6 +233,7 @@ describe("syncInbox with the local adapter", () => {
       outbound: 0,
       skipped: expect.objectContaining({ spam: 0 }),
       gone: 0,
+      resync: null,
     });
     expect(await syncInbox({ db: db(), adapter: adapter(), now: minutesLater(4), bodyMaxChars: 8000, log })).toMatchObject({
       outcome: "synced",

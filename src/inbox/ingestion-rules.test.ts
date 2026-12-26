@@ -87,6 +87,7 @@ describe("the ingestion filters", () => {
       outbound: 0,
       duplicate: 0,
       gone: 0,
+      resync: null,
       skipped: { ...noSkips, [reason]: 1 },
     });
     expect(await listTickets({ db: db() })).toEqual([]);

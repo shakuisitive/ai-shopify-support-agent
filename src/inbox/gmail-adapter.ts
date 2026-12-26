@@ -2,7 +2,6 @@ import { z } from "zod";
 import {
   InboxAdapterError,
   normaliseAddress,
-  type InboxAdapter,
   type InboxChange,
   type InboxReader,
   type ParsedMessage,
@@ -16,8 +15,6 @@ const REQUEST_TIMEOUT_MS = 30_000;
 /** Gmail reports some per-user usage limits as a 403 with one of these reasons. */
 const USAGE_LIMIT_REASONS = new Set(["rateLimitExceeded", "userRateLimitExceeded"]);
 
-/** The reads the Gmail Inbox supports so far: a sync's calls and the resync list. */
-export type GmailInboxReader = InboxReader & Pick<InboxAdapter, "listRecentInbox">;
 
 const labels = z.array(z.string()).optional();
 /** Gmail documents history ids as strings but may send numbers; the module keeps them as text. */
@@ -89,7 +86,7 @@ export function gmailInboxAdapter(input: {
   tokens: GmailAccessTokens;
   /** `INBOX_RESYNC_MAX_PAGES`: the most `messages.list` pages one resync reads. */
   resyncMaxPages: number;
-}): GmailInboxReader {
+}): InboxReader {
   async function get<T>(path: string, params: [string, string][], schema: z.ZodType<T>): Promise<T | typeof NOT_FOUND> {
     const token = await input.tokens.get();
     if (!token.ok) throw new InboxAdapterError(token.kind);
@@ -126,6 +123,8 @@ export function gmailInboxAdapter(input: {
   }
 
   return {
+    kind: "gmail",
+
     async listChangesSince(historyPoint) {
       const changes: InboxChange[] = [];
       const seen = new Set<string>();
@@ -162,6 +161,7 @@ export function gmailInboxAdapter(input: {
       const seen = new Set<string>();
       let pageToken: string | undefined;
       const query = `in:inbox after:${Math.floor(since.getTime() / 1000)}`;
+      let capped = false;
       for (let page = 0; page < input.resyncMaxPages; page++) {
         const list = await getFound(
           "/messages",
@@ -176,8 +176,10 @@ export function gmailInboxAdapter(input: {
         }
         pageToken = list.nextPageToken;
         if (!pageToken) break;
+        // Gmail lists newest first, so stopping here leaves the oldest mail unread.
+        capped = page === input.resyncMaxPages - 1;
       }
-      return changes;
+      return { changes, capped };
     },
 
     async getMessage(messageId) {

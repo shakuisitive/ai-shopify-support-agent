@@ -288,3 +288,35 @@ export const badRequest = {
     status: "INVALID_ARGUMENT",
   },
 };
+
+/**
+ * A plain-text email as `messages.get` returns it, for tests that need many messages. The sender
+ * must be a fake `@demo-store.test` address.
+ */
+export const plainMessage = (input: {
+  id: string;
+  threadId: string;
+  from: string;
+  labelIds?: string[];
+  internalDate: Date;
+  subject?: string;
+  text?: string;
+}) =>
+  message({
+    id: input.id,
+    threadId: input.threadId,
+    labelIds: input.labelIds ?? ["INBOX", "UNREAD"],
+    internalDate: String(input.internalDate.getTime()),
+    payload: {
+      partId: "",
+      mimeType: "text/plain",
+      filename: "",
+      headers: topHeaders([
+        { name: "From", value: input.from },
+        { name: "Subject", value: input.subject ?? "Where is my order?" },
+        { name: "Message-ID", value: `<${input.id}@mail.demo-store.test>` },
+        { name: "Content-Type", value: 'text/plain; charset="UTF-8"' },
+      ]),
+      body: { size: 0, data: utf8(input.text ?? "Hi, my order hasn't arrived yet.") },
+    },
+  });

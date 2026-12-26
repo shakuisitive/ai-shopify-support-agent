@@ -1,5 +1,5 @@
 import { randomUUIDv7 } from "node:crypto";
-import { asc, eq, gt, max } from "drizzle-orm";
+import { and, arrayContains, asc, eq, gt, max } from "drizzle-orm";
 import type { Db } from "../db/db";
 import { inbox, localInboxMessages, type InboxAdapterKind } from "../db/schema";
 import { normaliseAddress, type InboxReader } from "./adapter";
@@ -19,6 +19,8 @@ export function localInboxAdapter(input: { db: Db; address: string }): InboxRead
   }
 
   return {
+    kind: "local",
+
     async listChangesSince(historyPoint) {
       const after = Number(historyPoint);
       if (!Number.isSafeInteger(after) || after < 0) return { kind: "history_expired" };
@@ -37,6 +39,19 @@ export function localInboxAdapter(input: { db: Db; address: string }): InboxRead
         changes: rows.map(({ messageId, threadId, labels }) => ({ messageId, threadId, labels })),
         historyPoint: String(rows.at(-1)?.seq ?? after),
       };
+    },
+
+    async listRecentInbox(since) {
+      const rows = await db
+        .select({
+          messageId: localInboxMessages.gmailMessageId,
+          threadId: localInboxMessages.gmailThreadId,
+          labels: localInboxMessages.labels,
+        })
+        .from(localInboxMessages)
+        .where(and(arrayContains(localInboxMessages.labels, ["INBOX"]), gt(localInboxMessages.internalDate, since)))
+        .orderBy(asc(localInboxMessages.seq));
+      return { changes: rows, capped: false };
     },
 
     async getMessage(messageId) {

@@ -1,7 +1,13 @@
 import { createServer } from "node:http";
+import { PgBoss } from "pg-boss";
 import { loadEnv } from "../config/env.js";
+import { connectDb } from "../db/db.js";
 import { databaseReachable } from "../db/health.js";
+import { gmailInbox } from "../inbox/gmail-inbox.js";
+import { localInboxAdapter } from "../inbox/local-adapter.js";
+import { syncInbox } from "../inbox/sync.js";
 import { getStorePolicy } from "../store/policy/index.js";
+import { startInboxPolling } from "./inbox-poll.js";
 
 const env = loadEnv();
 
@@ -10,23 +16,95 @@ const env = loadEnv();
 getStorePolicy();
 
 const port = Number(process.env.WORKER_HEALTH_PORT ?? 3001);
+const RESTART_DELAY_MS = 10_000;
+const HEALTH_TIMEOUT_MS = 2_000;
+
+const { db, close: closeDb } = connectDb(env.DATABASE_URL);
+const adapter =
+  env.INBOX_ADAPTER === "gmail"
+    ? gmailInbox({ db, settings: env, fetch: globalThis.fetch, now: Date.now })
+    : localInboxAdapter({ db, address: env.LOCAL_INBOX_ADDRESS });
+// The env loader requires every Gmail setting for the Gmail adapter, so this can't happen.
+if (!adapter) throw new Error("the Gmail adapter needs its settings");
+const reader = adapter;
+
+/** Names only the error's class: a database error's message can quote query values such as addresses. */
+function errorName(error: unknown): string {
+  if (error instanceof Error) return error.name;
+  if (typeof error === "object" && error !== null) return error.constructor?.name ?? "object";
+  return typeof error;
+}
+
+async function poll(): Promise<void> {
+  try {
+    await syncInbox({
+      db,
+      adapter: reader,
+      now: new Date(),
+      bodyMaxChars: env.INBOX_BODY_MAX_CHARS,
+      log: (line) => console.log(line),
+    });
+  } catch (error) {
+    console.error(`inbox sync: failed (${errorName(error)})`);
+    // pg-boss stores a failed job's error, so this one carries nothing from the original.
+    // eslint-disable-next-line preserve-caught-error -- the original's message may quote addresses
+    throw new Error("inbox sync failed");
+  }
+}
+
+let boss: PgBoss | null = null;
+let stopping = false;
+
+/**
+ * Starts pg-boss, which creates and migrates its own schema (the worker only starts after web has
+ * applied ours), and the Inbox polling. Until it succeeds the health check fails and it tries again.
+ */
+async function startBoss(): Promise<void> {
+  const candidate = new PgBoss({ connectionString: env.DATABASE_URL, application_name: "worker" });
+  candidate.on("error", (error) => console.error(`pg-boss error: ${errorName(error)}`));
+  try {
+    await candidate.start();
+    await startInboxPolling({ boss: candidate, pollSeconds: env.INBOX_POLL_SECONDS, poll });
+    boss = candidate;
+    console.log(`worker polling the Inbox every ${env.INBOX_POLL_SECONDS}s`);
+  } catch (error) {
+    console.error(`pg-boss failed to start: ${errorName(error)}`);
+    await candidate.stop({ graceful: false }).catch(() => undefined);
+    if (!stopping) setTimeout(() => void startBoss(), RESTART_DELAY_MS);
+  }
+}
+
+/** pg-boss is started and its schema answers through its own connections. */
+async function bossReachable(): Promise<boolean> {
+  if (!boss) return false;
+  const timeout = new Promise<false>((resolve) => setTimeout(() => resolve(false), HEALTH_TIMEOUT_MS).unref());
+  return Promise.race([boss.isInstalled().catch(() => false), timeout]);
+}
 
 const server = createServer((req, res) => {
   if (req.url !== "/health") {
     res.writeHead(404).end();
     return;
   }
-  databaseReachable(env.DATABASE_URL).then((ok) => {
+  Promise.all([databaseReachable(env.DATABASE_URL), bossReachable()]).then(([database, jobs]) => {
+    const ok = database && jobs;
     res
       .writeHead(ok ? 200 : 503, { "content-type": "application/json" })
-      .end(JSON.stringify({ ok }));
+      .end(JSON.stringify({ ok, database, jobs }));
   });
 });
 
 server.listen(port, () => console.log(`worker health on :${port}`));
+void startBoss();
 
-function shutdown() {
-  server.close(() => process.exit(0));
+async function shutdown() {
+  if (stopping) return;
+  stopping = true;
+  server.close();
+  // Lets a running poll finish; its transaction commits or rolls back as a whole either way.
+  await boss?.stop({ graceful: true, timeout: 20_000 }).catch(() => undefined);
+  await closeDb().catch(() => undefined);
+  process.exit(0);
 }
-process.on("SIGTERM", shutdown);
-process.on("SIGINT", shutdown);
+process.on("SIGTERM", () => void shutdown());
+process.on("SIGINT", () => void shutdown());
