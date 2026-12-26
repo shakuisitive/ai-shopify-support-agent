@@ -43,8 +43,11 @@ function normaliseNewlines(text: string): string {
 }
 
 const ATTRIBUTION = /^\s*On\s.*\swrote:\s*$/;
-/** A wrapped attribution only counts when the joined line names the quoted sender's address. */
-const WRAPPED_ATTRIBUTION = /^\s*On\s.*<[^<>\s]+@[^<>\s]+>\s*wrote:\s*$/;
+/**
+ * A wrapped attribution only counts when the joined line names the quoted sender's address. Gmail may
+ * break the line right after the `<`, which leaves a space inside the brackets once joined.
+ */
+const WRAPPED_ATTRIBUTION = /^\s*On\s.*<\s*[^<>\s]+@[^<>\s]+>\s*wrote:\s*$/;
 
 /**
  * Removes `>`-quoted lines and `On … wrote:` attribution lines, including one a mail client
