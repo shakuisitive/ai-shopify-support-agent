@@ -74,7 +74,8 @@ export async function runTicketsFixtures(deps: {
  * `npm run tickets:reset`: deletes all Ticket data before a demo take, keeping the Inbox connection
  * and moving its sync point to now. Works with either adapter. The point is read through the
  * recorded Inbox's adapter (for Gmail, a live profile read); `adapterFor` returns null when that
- * adapter can't be built, and nothing is deleted, as when the read fails. With no Inbox recorded no adapter is needed. Returns the process exit code.
+ * adapter can't be built, and nothing is deleted, as when the read fails. With no Inbox recorded no
+ * adapter is needed. Returns the process exit code.
  */
 export async function runTicketsReset(deps: {
   args: readonly string[];

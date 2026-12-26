@@ -20,6 +20,11 @@ const USAGE_LIMIT_REASONS = new Set(["rateLimitExceeded", "userRateLimitExceeded
 export type GmailInboxReader = InboxReader & Pick<InboxAdapter, "listRecentInbox">;
 
 const labels = z.array(z.string()).optional();
+/** Gmail documents history ids as strings but may send numbers; the module keeps them as text. */
+const historyId = z.union([z.string(), z.number()]).transform(String);
+
+/** The `pageToken` query parameter, when there is a next page to read. */
+const pageParam = (pageToken: string | undefined): [string, string][] => (pageToken ? [["pageToken", pageToken]] : []);
 
 const historySchema = z.object({
   history: z
@@ -32,7 +37,7 @@ const historySchema = z.object({
     )
     .optional(),
   nextPageToken: z.string().optional(),
-  historyId: z.union([z.string(), z.number()]),
+  historyId,
 });
 
 const messageListSchema = z.object({
@@ -42,7 +47,7 @@ const messageListSchema = z.object({
 
 const profileSchema = z.object({
   emailAddress: z.string(),
-  historyId: z.union([z.string(), z.number()]),
+  historyId,
 });
 
 interface GmailPart {
@@ -132,7 +137,7 @@ export function gmailInboxAdapter(input: {
           [
             ["startHistoryId", historyPoint],
             ["historyTypes", "messageAdded"],
-            ...(pageToken ? [["pageToken", pageToken] as [string, string]] : []),
+            ...pageParam(pageToken),
           ],
           historySchema,
         );
@@ -146,7 +151,7 @@ export function gmailInboxAdapter(input: {
             changes.push({ messageId: message.id, threadId: message.threadId, labels: messageLabels });
           }
         }
-        latest = String(page.historyId);
+        latest = page.historyId;
         pageToken = page.nextPageToken;
       } while (pageToken);
       return { kind: "changes", changes, historyPoint: latest };
@@ -160,7 +165,7 @@ export function gmailInboxAdapter(input: {
       for (let page = 0; page < input.resyncMaxPages; page++) {
         const list = await getFound(
           "/messages",
-          [["q", query], ...(pageToken ? [["pageToken", pageToken] as [string, string]] : [])],
+          [["q", query], ...pageParam(pageToken)],
           messageListSchema,
         );
         for (const { id, threadId } of list.messages ?? []) {
@@ -182,7 +187,7 @@ export function gmailInboxAdapter(input: {
     },
 
     async currentHistoryPoint() {
-      return String((await getFound("/profile", [], profileSchema)).historyId);
+      return (await getFound("/profile", [], profileSchema)).historyId;
     },
 
     async profileAddress() {

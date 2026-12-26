@@ -63,6 +63,7 @@ describe("loadDevToolsEnv", () => {
     expect(env.GMAIL_CLIENT_SECRET).toBe("fake-secret");
     expect(env.INBOX_TOKEN_KEY).toEqual(Buffer.alloc(32, 3));
     expect(loadDevToolsEnv({ ...db, INBOX_ADAPTER: "gmail" }).INBOX_TOKEN_KEY).toBeUndefined();
+    expect(loadDevToolsEnv({ ...db, GMAIL_REDIRECT_URI: "not a url" })).not.toHaveProperty("GMAIL_REDIRECT_URI");
   });
 
   it("names a malformed token key, never its value", () => {

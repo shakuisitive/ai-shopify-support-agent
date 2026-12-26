@@ -10,9 +10,11 @@ const devToolsEnvSchema = z
     ...devToolsSettings,
     /**
      * Read only by `tickets:reset` on a Gmail Inbox, to ask Gmail for its current point. Optional:
-     * without them reset refuses on a Gmail Inbox and deletes nothing.
+     * without them reset refuses on a Gmail Inbox and deletes nothing. The redirect URI isn't read.
      */
-    ...gmailSettings,
+    GMAIL_CLIENT_ID: gmailSettings.GMAIL_CLIENT_ID,
+    GMAIL_CLIENT_SECRET: gmailSettings.GMAIL_CLIENT_SECRET,
+    INBOX_TOKEN_KEY: gmailSettings.INBOX_TOKEN_KEY,
     /**
      * Read only by `tickets:fixtures --match-seeded-orders`, which checks it there, so a bad value
      * never stops a reset or a default fixtures run.

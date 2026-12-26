@@ -8,7 +8,10 @@ const REQUEST_TIMEOUT_MS = 30_000;
 export type AccessTokenResult = { ok: true; accessToken: string } | { ok: false; kind: InboxFailureKind };
 
 export interface GmailAccessTokens {
-  /** A live access token, refreshed when the cached one is close to expiry. Never throws. */
+  /**
+   * A live access token, refreshed when the cached one is close to expiry. Google's answers and
+   * network failures come back as results; only an error reading the stored token is thrown.
+   */
   get(): Promise<AccessTokenResult>;
   /** Forgets the cached token, for when Gmail refused it before it was due to expire. */
   drop(): void;
