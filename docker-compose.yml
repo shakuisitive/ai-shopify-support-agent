@@ -22,6 +22,10 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgres://app:app@postgres:5432/app
+      # The image runs with NODE_ENV=production, which refuses DEV_TOOLS=true at start-up. Dev tools
+      # belong to `npm run dev:web` on the host, so a DEV_TOOLS=true left in .env must not stop web here.
+      # One command can still opt in with `docker compose exec -e NODE_ENV=development -e DEV_TOOLS=true`.
+      DEV_TOOLS: "false"
     ports:
       - "3000:3000"
     depends_on:
@@ -38,10 +42,12 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.worker
-    # Every setting in .env reaches the worker, the Gmail and Inbox ones included.
+    # Every setting in .env reaches the worker, the Gmail and Inbox ones included, except DEV_TOOLS.
     env_file: .env
     environment:
       DATABASE_URL: postgres://app:app@postgres:5432/app
+      # As for web: the image runs with NODE_ENV=production, so DEV_TOOLS from .env is never passed on.
+      DEV_TOOLS: "false"
     # Web applies the migrations as it starts and is healthy only after, so the worker never reads
     # tables that don't exist yet.
     depends_on:

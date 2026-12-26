@@ -31,6 +31,12 @@ describe("committed eval files", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("include the setup docs, settings example, Compose file and Ticket fixtures, which hold no real address either", () => {
+    const setupFiles = ["README.md", ".env.example", "docker-compose.yml", "src/inbox/fixtures.ts"];
+    const offenders = setupFiles.filter((f) => findCommittedSecret(readFileSync(join(root, f), "utf8")) !== null);
+    expect(offenders).toEqual([]);
+  });
+
   it.each([
     ["a Gmail address", `"from": "someone+dan@gmail.com"`],
     ["an OpenAI key", `"key": "sk-proj-abc123"`],
