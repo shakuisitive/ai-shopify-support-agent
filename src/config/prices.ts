@@ -54,6 +54,11 @@ export class UnknownModelError extends Error {
   }
 }
 
+/** Throws `UnknownModelError` when the table has no price for the model. */
+export function assertModelPriced(table: PriceTable, modelId: string): void {
+  if (!Object.hasOwn(table.models, modelId)) throw new UnknownModelError(modelId);
+}
+
 /** A USD amount in whole micro-dollars. */
 export const usdToMicros = (usd: number) => Math.round(usd * 1e6);
 
@@ -62,8 +67,8 @@ export const usdToMicros = (usd: number) => Math.round(usd * 1e6);
  * micro-dollars-per-1M-tokens products and rounds once at the end.
  */
 export function costMicros(table: PriceTable, modelId: string, usage: TokenUsage): number {
-  const price = table.models[modelId];
-  if (!price) throw new UnknownModelError(modelId);
+  assertModelPriced(table, modelId);
+  const price = table.models[modelId]!;
   const u = usageSchema.parse(usage);
   const uncached = u.inputTokens - u.cachedInputTokens;
   const scaled =

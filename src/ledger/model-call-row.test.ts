@@ -89,8 +89,8 @@ describe("modelCallRow token counts", () => {
       counts: { inputUncached: 100, inputCacheRead: 0, inputCacheWrite: 0, outputText: 25, outputReasoning: 5 },
     },
     {
-      name: "every count missing",
-      usage: callUsage({}),
+      name: "a report of zero tokens as present",
+      usage: callUsage({ input: 0, output: 0 }),
       counts: { inputUncached: 0, inputCacheRead: 0, inputCacheWrite: 0, outputText: 0, outputReasoning: 0 },
     },
     {
@@ -163,6 +163,20 @@ describe("modelCallRow with no usage reported", () => {
       elapsedMs: null,
       costMicros: 0,
       priceTableVersion: "test-1",
+    });
+  });
+
+  it("treats a usage report with every count left out as missing, keeping the report as given", () => {
+    const usage = callUsage({ raw: { note: "no usage" } });
+    expect(modelCallRow(prices, record({ usage }))).toMatchObject({
+      inputUncached: 0,
+      inputCacheRead: 0,
+      inputCacheWrite: 0,
+      outputText: 0,
+      outputReasoning: 0,
+      usageMissing: true,
+      rawUsage: usage,
+      costMicros: 0,
     });
   });
 });

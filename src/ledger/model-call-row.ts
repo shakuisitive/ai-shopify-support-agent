@@ -1,22 +1,27 @@
 import type { ModelCallRecord } from "../agent/result";
-import { costMicros, UnknownModelError, type PriceTable } from "../config/prices";
+import { assertModelPriced, costMicros, type PriceTable } from "../config/prices";
 
-export const MODEL_CALL_ROLES = ["classify", "classify_retry", "draft_step"] as const;
-export type ModelCallRowRole = (typeof MODEL_CALL_ROLES)[number];
+export { assertModelPriced };
 
-/** One model call as the Run ledger stores it. */
-export interface ModelCallRow {
-  role: ModelCallRowRole;
-  attempt: number;
-  /** The call's place within its Draft attempt, from 1. Null for Classify. */
-  step: number | null;
-  modelId: string;
+export type ModelCallRowRole = "classify" | "classify_retry" | "draft_step";
+
+/** A call's tokens, split the way they are priced. */
+export interface TokenSplit {
   inputUncached: number;
   inputCacheRead: number;
   inputCacheWrite: number;
   outputText: number;
   outputReasoning: number;
-  /** True when the call reported no usage; every count and the cost are then 0. */
+}
+
+/** One model call as the Run ledger stores it. */
+export interface ModelCallRow extends TokenSplit {
+  role: ModelCallRowRole;
+  attempt: number;
+  /** The call's place within its Draft attempt, from 1. Null for Classify. */
+  step: number | null;
+  modelId: string;
+  /** True when the call reported no token counts; every count and the cost are then 0. */
   usageMissing: boolean;
   /** The usage object exactly as the call reported it, provider `raw` included. Null when there was none. */
   rawUsage: unknown;
@@ -26,60 +31,66 @@ export interface ModelCallRow {
   priceTableVersion: string;
 }
 
-interface TokenSplit {
-  inputUncached: number;
-  inputCacheRead: number;
-  inputCacheWrite: number;
-  outputText: number;
-  outputReasoning: number;
-}
-
-/** A whole, non-negative count, or undefined when the provider left it out. */
-const count = (value: unknown): number | undefined =>
+/** A whole, non-negative token count, or undefined when the provider left it out. */
+const tokenCount = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
 
-const field = (value: unknown, key: string): unknown =>
+const prop = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined;
 
 /**
- * Reads a usage report in either shape the SDK uses: the per-call report `generateText` gives
- * (`inputTokens` a number, details under `inputTokenDetails` and `outputTokenDetails`), which is
- * what `runAgent` records, or the provider's nested one (`inputTokens.{ total, noCache, cacheRead,
- * cacheWrite }`, `outputTokens.{ total, text, reasoning }`). A count the provider left out is 0,
- * except that a missing uncached input count is the input total less the cache reads and writes,
- * and a missing text output count is the output total less the reasoning.
+ * Picks the token counts out of a usage report in either shape the SDK uses: the per-call report
+ * `generateText` gives (`inputTokens` a number, details under `inputTokenDetails` and
+ * `outputTokenDetails`), which is what `runAgent` records, or the provider's nested one
+ * (`inputTokens.{ total, noCache, cacheRead, cacheWrite }`, `outputTokens.{ total, text, reasoning }`).
  */
-function tokenSplit(usage: unknown): TokenSplit {
-  const input = field(usage, "inputTokens");
-  const output = field(usage, "outputTokens");
+function reportedCounts(usage: unknown) {
+  const input = prop(usage, "inputTokens");
+  const output = prop(usage, "outputTokens");
   const nested = typeof input === "object" || typeof output === "object";
-  const raw = nested
+  const inputDetails = prop(usage, "inputTokenDetails");
+  const outputDetails = prop(usage, "outputTokenDetails");
+  const counts = nested
     ? {
-        inputTotal: field(input, "total"),
-        noCache: field(input, "noCache"),
-        cacheRead: field(input, "cacheRead"),
-        cacheWrite: field(input, "cacheWrite"),
-        outputTotal: field(output, "total"),
-        text: field(output, "text"),
-        reasoning: field(output, "reasoning"),
+        inputTotal: prop(input, "total"),
+        noCache: prop(input, "noCache"),
+        cacheRead: prop(input, "cacheRead"),
+        cacheWrite: prop(input, "cacheWrite"),
+        outputTotal: prop(output, "total"),
+        text: prop(output, "text"),
+        reasoning: prop(output, "reasoning"),
       }
     : {
         inputTotal: input,
-        noCache: field(field(usage, "inputTokenDetails"), "noCacheTokens"),
-        cacheRead: field(field(usage, "inputTokenDetails"), "cacheReadTokens"),
-        cacheWrite: field(field(usage, "inputTokenDetails"), "cacheWriteTokens"),
+        noCache: prop(inputDetails, "noCacheTokens"),
+        cacheRead: prop(inputDetails, "cacheReadTokens"),
+        cacheWrite: prop(inputDetails, "cacheWriteTokens"),
         outputTotal: output,
-        text: field(field(usage, "outputTokenDetails"), "textTokens"),
-        reasoning: field(field(usage, "outputTokenDetails"), "reasoningTokens"),
+        text: prop(outputDetails, "textTokens"),
+        reasoning: prop(outputDetails, "reasoningTokens"),
       };
-  const inputCacheRead = count(raw.cacheRead) ?? 0;
-  const inputCacheWrite = count(raw.cacheWrite) ?? 0;
-  const outputReasoning = count(raw.reasoning) ?? 0;
+  return Object.fromEntries(Object.entries(counts).map(([k, v]) => [k, tokenCount(v)])) as Record<
+    keyof typeof counts,
+    number | undefined
+  >;
+}
+
+/**
+ * The call's token split, or null when the report holds no count at all. A count the provider left
+ * out is 0, except that a missing uncached input count is the input total less the cache reads and
+ * writes, and a missing text output count is the output total less the reasoning.
+ */
+function tokenSplit(usage: unknown): TokenSplit | null {
+  const c = reportedCounts(usage);
+  if (Object.values(c).every((v) => v === undefined)) return null;
+  const inputCacheRead = c.cacheRead ?? 0;
+  const inputCacheWrite = c.cacheWrite ?? 0;
+  const outputReasoning = c.reasoning ?? 0;
   return {
-    inputUncached: count(raw.noCache) ?? Math.max(0, (count(raw.inputTotal) ?? 0) - inputCacheRead - inputCacheWrite),
+    inputUncached: c.noCache ?? Math.max(0, (c.inputTotal ?? 0) - inputCacheRead - inputCacheWrite),
     inputCacheRead,
     inputCacheWrite,
-    outputText: count(raw.text) ?? Math.max(0, (count(raw.outputTotal) ?? 0) - outputReasoning),
+    outputText: c.text ?? Math.max(0, (c.outputTotal ?? 0) - outputReasoning),
     outputReasoning,
   };
 }
@@ -94,16 +105,17 @@ function roleOf(record: ModelCallRecord): ModelCallRowRole {
 /** Turns one `runAgent` model-call record into its ledger row, priced from the given table. Throws for an unpriced model. */
 export function modelCallRow(prices: PriceTable, record: ModelCallRecord): ModelCallRow {
   assertModelPriced(prices, record.modelId);
-  const usageMissing = record.usage === undefined || record.usage === null;
-  const tokens = usageMissing ? NO_TOKENS : tokenSplit(record.usage);
+  const reported = record.usage === undefined || record.usage === null ? null : record.usage;
+  const split = reported === null ? null : tokenSplit(reported);
+  const tokens = split ?? NO_TOKENS;
   return {
     role: roleOf(record),
     attempt: record.attempt,
     step: record.step,
     modelId: record.modelId,
     ...tokens,
-    usageMissing,
-    rawUsage: usageMissing ? null : record.usage,
+    usageMissing: split === null,
+    rawUsage: reported,
     elapsedMs: record.elapsedMs,
     // Cache writes are charged as ordinary input: the price table has no write price.
     costMicros: costMicros(prices, record.modelId, {
@@ -113,9 +125,4 @@ export function modelCallRow(prices: PriceTable, record: ModelCallRecord): Model
     }),
     priceTableVersion: prices.version,
   };
-}
-
-/** Throws `UnknownModelError` when the price table has no price for the model. */
-export function assertModelPriced(prices: PriceTable, modelId: string): void {
-  if (!Object.hasOwn(prices.models, modelId)) throw new UnknownModelError(modelId);
 }

@@ -54,7 +54,7 @@ export interface ModelCallRecord {
   attempt: number;
   /** The call's place within its Draft attempt, from 1. Null for Classify. */
   step: number | null;
-  /** The provider's raw usage object, untouched, for the Run ledger to price. Undefined when the call reported none. */
+  /** The usage the SDK reported for the call, untouched (the provider's own `raw` report inside it), for the Run ledger to price. Undefined when the call reported none. */
   usage: unknown;
   /** How long the call took, in whole milliseconds on the caller's clock. Null when the call reported nothing to time. */
   elapsedMs: number | null;
