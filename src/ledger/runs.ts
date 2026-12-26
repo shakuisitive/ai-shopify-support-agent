@@ -1,0 +1,233 @@
+import { asc, desc, eq } from "drizzle-orm";
+import { z } from "zod";
+import {
+  extractedSchema,
+  INTENTS,
+  MODEL_FLAGS,
+  REASON_CODES,
+  ROUTES,
+  type AgentResult,
+  type DraftToolResult,
+  type Extracted,
+  type Intent,
+  type ModelFlag,
+  type ReasonCode,
+  type Route,
+} from "../agent/result";
+import type { PriceTable } from "../config/prices";
+import type { Db } from "../db/db";
+import { modelCalls, RUN_OUTCOMES, runs, SNAPSHOT_OUTCOMES, type ModelCallRole, type RunOutcome } from "../db/schema";
+import { looksLikeUuid } from "../inbox/ticket-id";
+import { snapshotSchema, type Snapshot } from "../store/snapshot";
+import { modelCallRow } from "./model-call-row";
+
+export { RUN_OUTCOMES, type RunOutcome };
+
+/** A Run whose agent call threw: nothing came back but whether the worker should try again. */
+export interface ErrorRunResult {
+  outcome: "error";
+  retryable: boolean;
+}
+
+/** Where a Run's trace lives. The link is null when no project is set to build it from. */
+export interface RunTrace {
+  traceId: string;
+  traceUrl: string | null;
+}
+
+/** One model call of a recorded Run, as read back. */
+export interface StoredModelCall {
+  /** The call's place within its Run, from 1. */
+  seq: number;
+  role: ModelCallRole;
+  attempt: number;
+  step: number | null;
+  modelId: string;
+  inputUncached: number;
+  inputCacheRead: number;
+  inputCacheWrite: number;
+  outputText: number;
+  outputReasoning: number;
+  usageMissing: boolean;
+  rawUsage: unknown;
+  latencyMs: number | null;
+  costMicros: number;
+  priceTableVersion: string;
+  /** The Run's start instant. */
+  at: Date;
+}
+
+/** A recorded Run with its evidence and model calls. */
+export interface StoredRun {
+  id: string;
+  ticketId: string;
+  attempt: number;
+  rerunOfRunId: string | null;
+  startedAt: Date;
+  finishedAt: Date;
+  outcome: RunOutcome;
+  retryable: boolean;
+  intents: Intent[];
+  confidence: number | null;
+  extracted: Extracted | null;
+  flags: ModelFlag[];
+  /** Null only for an `error` Run. */
+  route: Route | null;
+  /** In the order routing produced them. */
+  reasonCodes: ReasonCode[];
+  snapshot: Snapshot | null;
+  reply: string | null;
+  citedSectionIds: string[];
+  rationale: string | null;
+  /** The Draft's tool calls in call order, each with what it returned. */
+  toolCalls: DraftToolResult[];
+  /** Whole micro-dollars: the sum of its model calls. */
+  costMicros: number;
+  trace: RunTrace | null;
+  modelCalls: StoredModelCall[];
+}
+
+const intentsSchema = z.array(z.enum(INTENTS));
+const flagsSchema = z.array(z.enum(MODEL_FLAGS));
+const reasonCodesSchema = z.array(z.enum(REASON_CODES));
+const routeSchema = z.enum(ROUTES);
+const toolCallsSchema = z.array(z.object({ toolName: z.string(), input: z.unknown(), output: z.unknown() }));
+
+const keepsSnapshot = (outcome: RunOutcome) => (SNAPSHOT_OUTCOMES as readonly RunOutcome[]).includes(outcome);
+
+/** The Run row's decision fields. An `error` Run has none of them. */
+function decisionFields(result: AgentResult | ErrorRunResult) {
+  if (result.outcome === "error") {
+    return {
+      intents: [],
+      confidence: null,
+      extracted: null,
+      flags: [],
+      route: null,
+      reasonCodes: [],
+      snapshot: null,
+      reply: null,
+      rationale: null,
+      citedSectionIds: [],
+      toolCalls: [],
+    };
+  }
+  const r = result as AgentResult;
+  return {
+    intents: intentsSchema.parse(r.intents),
+    confidence: r.confidence,
+    extracted: r.extracted === null ? null : extractedSchema.parse(r.extracted),
+    flags: flagsSchema.parse(r.flags),
+    route: routeSchema.parse(r.route),
+    reasonCodes: reasonCodesSchema.parse(r.reasonCodes),
+    // A Run that never checked its order keeps no Snapshot, so another customer's order is never kept.
+    snapshot: keepsSnapshot(r.outcome) && r.snapshot !== null ? snapshotSchema.parse(r.snapshot) : null,
+    reply: r.draft?.reply ?? null,
+    rationale: r.draft?.rationale ?? null,
+    citedSectionIds: r.draft?.citedSectionIds ?? [],
+    toolCalls: toolCallsSchema.parse(r.toolResults),
+  };
+}
+
+/**
+ * Records a finished Run and its priced model calls on the given handle, which may be an open
+ * transaction; it opens none of its own, so pass a transaction to make the Run commit or fail with
+ * the caller's other writes. The Run id is the caller's UUIDv7. Every model call is priced before
+ * anything is written, so an unpriced model id throws and writes nothing. Runs are never updated.
+ */
+export async function recordRun(input: {
+  db: Db;
+  runId: string;
+  ticketId: string;
+  result: AgentResult | ErrorRunResult;
+  startedAt: Date;
+  finishedAt: Date;
+  attempt: number;
+  rerunOfRunId?: string;
+  trace: RunTrace | null;
+  prices: PriceTable;
+}): Promise<{ runId: string; costMicros: number }> {
+  const { result } = input;
+  const calls = result.outcome === "error" ? [] : (result as AgentResult).modelCalls.map((c) => modelCallRow(input.prices, c));
+  const costMicros = calls.reduce((sum, c) => sum + c.costMicros, 0);
+
+  await input.db.insert(runs).values({
+    id: input.runId,
+    ticketId: input.ticketId,
+    attempt: input.attempt,
+    rerunOfRunId: input.rerunOfRunId ?? null,
+    startedAt: input.startedAt,
+    finishedAt: input.finishedAt,
+    outcome: result.outcome,
+    retryable: result.retryable,
+    ...decisionFields(result),
+    costMicros,
+    traceId: input.trace?.traceId ?? null,
+    traceUrl: input.trace?.traceUrl ?? null,
+  });
+  if (calls.length > 0) {
+    await input.db.insert(modelCalls).values(
+      calls.map(({ elapsedMs, ...call }, i) => ({
+        ...call,
+        runId: input.runId,
+        seq: i + 1,
+        latencyMs: elapsedMs,
+        at: input.startedAt,
+      })),
+    );
+  }
+  return { runId: input.runId, costMicros };
+}
+
+type RunRow = typeof runs.$inferSelect;
+
+async function readRun(db: Db, row: RunRow): Promise<StoredRun> {
+  const calls = await db.select().from(modelCalls).where(eq(modelCalls.runId, row.id)).orderBy(asc(modelCalls.seq));
+  return {
+    id: row.id,
+    ticketId: row.ticketId,
+    attempt: row.attempt,
+    rerunOfRunId: row.rerunOfRunId,
+    startedAt: row.startedAt,
+    finishedAt: row.finishedAt,
+    outcome: row.outcome,
+    retryable: row.retryable,
+    intents: intentsSchema.parse(row.intents),
+    confidence: row.confidence,
+    extracted: row.extracted === null ? null : extractedSchema.parse(row.extracted),
+    flags: flagsSchema.parse(row.flags),
+    route: row.route === null ? null : routeSchema.parse(row.route),
+    reasonCodes: reasonCodesSchema.parse(row.reasonCodes),
+    snapshot: row.snapshot === null ? null : snapshotSchema.parse(row.snapshot),
+    reply: row.reply,
+    citedSectionIds: row.citedSectionIds,
+    rationale: row.rationale,
+    toolCalls: toolCallsSchema.parse(row.toolCalls),
+    costMicros: row.costMicros,
+    trace: row.traceId === null ? null : { traceId: row.traceId, traceUrl: row.traceUrl },
+    modelCalls: calls.map(({ id: _id, runId: _runId, ...call }) => call),
+  };
+}
+
+/** A recorded Run with its model calls, tool calls, Snapshot and trace link, or null for an unknown id. */
+export async function getRun(input: { db: Db; runId: string }): Promise<StoredRun | null> {
+  if (!looksLikeUuid(input.runId)) return null;
+  const [row] = await input.db.select().from(runs).where(eq(runs.id, input.runId));
+  return row ? readRun(input.db, row) : null;
+}
+
+/** The Ticket's newest Run by start time, or null when it has none. */
+export async function latestRunForTicket(input: { db: Db; ticketId: string }): Promise<StoredRun | null> {
+  if (!looksLikeUuid(input.ticketId)) return null;
+  const [row] = await input.db
+    .select()
+    .from(runs)
+    .where(eq(runs.ticketId, input.ticketId))
+    .orderBy(desc(runs.startedAt), desc(runs.id))
+    .limit(1);
+  return row ? readRun(input.db, row) : null;
+}
+
+/** Whether the Run's thread was longer than the history cap, so the model did not see all of it. */
+export const wasHistoryTruncated = (run: Pick<StoredRun, "reasonCodes">): boolean =>
+  run.reasonCodes.includes("history_truncated");

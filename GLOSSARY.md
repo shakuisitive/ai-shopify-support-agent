@@ -24,6 +24,10 @@ _Avoid_: Side effect, mutation, task
 One pass of the agent over a **Ticket**. It produces the **Intents**, a **Route**, a draft reply and any proposed **Actions**. A Ticket can have several Runs.
 _Avoid_: Job, execution, session
 
+**Run ledger**:
+The permanent record of every **Run**: what it decided, the **Snapshot** it routed on, what the draft read and wrote, and each model call it made with that call's cost. A Run is written once when it finishes and never changed, and a Run's cost is the sum of its model calls.
+_Avoid_: Run log, history, audit log
+
 **Intent**:
 What the customer wants in a **Ticket**, from a closed list: order status, cancel order, refund request, address change, a question about the **Store policy**, or other. One email can carry several Intents.
 _Avoid_: Category, topic, request type
