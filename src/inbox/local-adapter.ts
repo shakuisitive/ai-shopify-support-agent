@@ -2,15 +2,20 @@ import { randomUUIDv7 } from "node:crypto";
 import { and, arrayContains, asc, eq, gt, max } from "drizzle-orm";
 import type { Db } from "../db/db";
 import { inbox, localInboxMessages, type InboxAdapterKind } from "../db/schema";
-import { normaliseAddress, type InboxReader } from "./adapter";
+import { normaliseAddress, type InboxAdapter, type InboxReader } from "./adapter";
 import { formatAddressHeader, parseAddressHeader } from "./address-header";
+import { isInboxConnected } from "./inbox-connection";
+import { isSendable } from "./send";
 
 /**
  * The dev and test Inbox: a table of fake mail read through the same calls as Gmail, so mail
  * queued here takes exactly the Gmail sync path. The history point is the mailbox's `seq`.
+ * `send` emails no one: it records the reply in the mailbox, labelled `SENT` and dated `now`,
+ * so the next sync reads it back the way Gmail's history reports our sends.
  */
-export function localInboxAdapter(input: { db: Db; address: string }): InboxReader {
+export function localInboxAdapter(input: { db: Db; address: string; now?: () => Date }): InboxAdapter {
   const { db } = input;
+  const now = input.now ?? (() => new Date());
   const address = normaliseAddress(input.address);
 
   async function currentHistoryPoint(): Promise<string> {
@@ -82,6 +87,45 @@ export function localInboxAdapter(input: { db: Db; address: string }): InboxRead
 
     async profileAddress() {
       return address;
+    },
+
+    async send(reply) {
+      if (!isSendable(reply)) return { ok: false, kind: "clear" };
+      if (!(await isInboxConnected(db, "local"))) return { ok: false, kind: "disconnected" };
+      const sent = await queueLocalMessage({
+        db,
+        message: {
+          threadId: reply.threadId,
+          labels: ["SENT"],
+          fromHeader: address,
+          toAddress: reply.to,
+          subject: reply.subject,
+          textBody: reply.body,
+          htmlBody: null,
+          internalDate: now(),
+          rfcMessageId: `<${randomUUIDv7()}@${address.split("@")[1]}>`,
+          inReplyTo: reply.inReplyTo,
+          references: reply.references,
+          actionId: reply.actionId,
+        },
+      });
+      return { ok: true, ...sent };
+    },
+
+    async getSentInternalDate(messageId) {
+      const [row] = await db
+        .select({ internalDate: localInboxMessages.internalDate })
+        .from(localInboxMessages)
+        .where(eq(localInboxMessages.gmailMessageId, messageId));
+      return row?.internalDate ?? null;
+    },
+
+    async listThreadActionIds(threadId) {
+      return db
+        .select({ messageId: localInboxMessages.gmailMessageId, actionId: localInboxMessages.actionId })
+        .from(localInboxMessages)
+        .where(eq(localInboxMessages.gmailThreadId, threadId))
+        .orderBy(asc(localInboxMessages.seq));
     },
   };
 }

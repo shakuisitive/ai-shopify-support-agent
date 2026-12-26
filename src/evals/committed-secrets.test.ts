@@ -25,6 +25,7 @@ describe("committed eval files", () => {
       "src/inbox/testing/gmail-responses.ts",
       "src/inbox/gmail-adapter.test.ts",
       "src/inbox/gmail-access-token.test.ts",
+      "src/inbox/gmail-send.test.ts",
     ];
     const offenders = recordedGmail.filter((f) => findCommittedSecret(readFileSync(join(root, f), "utf8")) !== null);
     expect(offenders).toEqual([]);

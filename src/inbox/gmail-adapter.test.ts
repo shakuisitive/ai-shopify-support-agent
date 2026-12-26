@@ -37,7 +37,12 @@ function harness(route: Route, options: { resyncMaxPages?: number; tokenAnswer?:
     fetch: fakeFetch,
     now: () => Date.parse("2026-12-25T10:00:00Z"),
   });
-  const adapter = gmailInboxAdapter({ fetch: fakeFetch, tokens, resyncMaxPages: options.resyncMaxPages ?? 5 });
+  const adapter = gmailInboxAdapter({
+    fetch: fakeFetch,
+    tokens,
+    resyncMaxPages: options.resyncMaxPages ?? 5,
+    connection: { isConnected: async () => true, markDisconnected: async () => {} },
+  });
   return { adapter, calls, issued: () => issued };
 }
 

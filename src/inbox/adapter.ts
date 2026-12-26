@@ -54,6 +54,19 @@ export interface RecentInbox {
   capped: boolean;
 }
 
+/** A plain-text reply into a thread. Build it for a Ticket with `replyArguments`. */
+export interface SendInput {
+  threadId: string;
+  /** The customer's address, from the latest inbound Message's `From:`. */
+  to: string;
+  subject: string;
+  inReplyTo: string | null;
+  references: string | null;
+  body: string;
+  /** Sent as `X-Action-Id`, so reconcile can find the reply in the thread. */
+  actionId: string;
+}
+
 export type SendResult =
   | { ok: true; messageId: string; threadId: string }
   /** `clear`: refused before sending. `unclear`: may or may not have gone out. */
@@ -72,16 +85,14 @@ export interface InboxAdapter {
   getMessage(messageId: string): Promise<ParsedMessage | { gone: true }>;
   currentHistoryPoint(): Promise<string>;
   profileAddress(): Promise<string>;
-  send(input: {
-    threadId: string;
-    to: string;
-    subject: string;
-    inReplyTo: string | null;
-    references: string | null;
-    body: string;
-    actionId: string;
-  }): Promise<SendResult>;
+  /**
+   * Sends a reply into its thread. Refuses with `disconnected` without trying while the Inbox isn't
+   * connected, and marks it disconnected when Google refuses the grant. Never throws for Gmail's answers.
+   */
+  send(input: SendInput): Promise<SendResult>;
+  /** A sent message's `internalDate`, or null when it no longer exists. Reads throw {@link InboxAdapterError}. */
   getSentInternalDate(messageId: string): Promise<Date | null>;
+  /** A thread's messages, oldest first, with their `X-Action-Id`; empty for an unknown thread. */
   listThreadActionIds(threadId: string): Promise<{ messageId: string; actionId: string | null }[]>;
 }
 

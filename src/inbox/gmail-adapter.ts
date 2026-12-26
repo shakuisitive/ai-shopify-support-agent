@@ -2,13 +2,15 @@ import { z } from "zod";
 import {
   InboxAdapterError,
   normaliseAddress,
+  type InboxAdapter,
   type InboxChange,
-  type InboxReader,
   type ParsedMessage,
+  type SendResult,
 } from "./adapter";
 import { parseAddressHeader } from "./address-header";
 import type { GmailAccessTokens } from "./gmail-access-token";
 import { decodeCharset, decodeEncodedWords } from "./mime-text";
+import { isSendable, replyMime } from "./send";
 
 const API = "https://gmail.googleapis.com/gmail/v1/users/me";
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -72,20 +74,51 @@ const messageSchema = z.object({
   payload: partSchema,
 });
 
+/** `messages.get` with `format=minimal`: no headers or body. */
+const minimalMessageSchema = z.object({ internalDate: z.string().regex(/^\d+$/) });
+
+/** `threads.get` with `format=metadata`, asking for `X-Action-Id` only. */
+const threadSchema = z.object({
+  messages: z
+    .array(
+      z.object({
+        id: z.string(),
+        payload: z.object({ headers: z.array(z.object({ name: z.string(), value: z.string() })).optional() }).optional(),
+      }),
+    )
+    .optional(),
+});
+
+const sentSchema = z.object({ id: z.string().min(1), threadId: z.string().min(1) });
+
 const NOT_FOUND = Symbol("not found");
+const CLEAR: SendResult = { ok: false, kind: "clear" };
+const UNCLEAR: SendResult = { ok: false, kind: "unclear" };
+const DISCONNECTED: SendResult = { ok: false, kind: "disconnected" };
+
+/** Whether the store Inbox is connected, and marking it disconnected once Google refuses the grant. */
+export interface InboxConnection {
+  isConnected(): Promise<boolean>;
+  markDisconnected(): Promise<void>;
+}
 
 /**
  * The store Inbox over the Gmail REST API, through an injected `fetch` and access-token provider.
  * Reads fail with an {@link InboxAdapterError}: `disconnected` when the grant is gone, `transient`
  * for network errors, timeouts, 5xx and rate limits, `unexpected` otherwise. A 404 is an answer, not
  * a failure: an expired history point or a message that no longer exists.
+ *
+ * `send` never throws for Gmail's answers. Google 4xx other than auth is `clear`; a 401 is retried
+ * once with a fresh token, and a second 401 or a refused grant is `disconnected` (the Inbox is marked
+ * so). Timeouts, connection errors, 5xx and a sent answer without a message id are `unclear`.
  */
 export function gmailInboxAdapter(input: {
   fetch: typeof fetch;
   tokens: GmailAccessTokens;
   /** `INBOX_RESYNC_MAX_PAGES`: the most `messages.list` pages one resync reads. */
   resyncMaxPages: number;
-}): InboxReader {
+  connection: InboxConnection;
+}): InboxAdapter {
   async function get<T>(path: string, params: [string, string][], schema: z.ZodType<T>): Promise<T | typeof NOT_FOUND> {
     const token = await input.tokens.get();
     if (!token.ok) throw new InboxAdapterError(token.kind);
@@ -193,6 +226,64 @@ export function gmailInboxAdapter(input: {
 
     async profileAddress() {
       return normaliseAddress((await getFound("/profile", [], profileSchema)).emailAddress);
+    },
+
+    async send(reply) {
+      if (!isSendable(reply)) return CLEAR;
+      if (!(await input.connection.isConnected())) return DISCONNECTED;
+      const body = JSON.stringify({ raw: Buffer.from(replyMime(reply), "utf8").toString("base64url"), threadId: reply.threadId });
+      // A 401 means Gmail took nothing, so one retry with a fresh token can't send twice.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const token = await input.tokens.get();
+        if (!token.ok) {
+          if (token.kind !== "disconnected") return CLEAR;
+          await input.connection.markDisconnected();
+          return DISCONNECTED;
+        }
+        let response: Response;
+        try {
+          response = await input.fetch(`${API}/messages/send`, {
+            method: "POST",
+            headers: { authorization: `Bearer ${token.accessToken}`, "content-type": "application/json" },
+            body,
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          });
+        } catch {
+          return UNCLEAR;
+        }
+        if (response.status === 401) {
+          input.tokens.drop();
+          continue;
+        }
+        if (response.status >= 400 && response.status < 500) return CLEAR;
+        if (!response.ok) return UNCLEAR;
+        const sent = sentSchema.safeParse(await response.json().catch(() => undefined));
+        if (!sent.success) return UNCLEAR;
+        return { ok: true, messageId: sent.data.id, threadId: sent.data.threadId };
+      }
+      await input.connection.markDisconnected();
+      return DISCONNECTED;
+    },
+
+    async getSentInternalDate(messageId) {
+      const message = await get(`/messages/${encodeURIComponent(messageId)}`, [["format", "minimal"]], minimalMessageSchema);
+      return message === NOT_FOUND ? null : new Date(Number(message.internalDate));
+    },
+
+    async listThreadActionIds(threadId) {
+      const thread = await get(
+        `/threads/${encodeURIComponent(threadId)}`,
+        [
+          ["format", "metadata"],
+          ["metadataHeaders", "X-Action-Id"],
+        ],
+        threadSchema,
+      );
+      if (thread === NOT_FOUND) return [];
+      return (thread.messages ?? []).map((message) => ({
+        messageId: message.id,
+        actionId: message.payload ? header(message.payload, "X-Action-Id") : null,
+      }));
     },
   };
 }

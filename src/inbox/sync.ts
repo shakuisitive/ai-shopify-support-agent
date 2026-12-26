@@ -1,8 +1,9 @@
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Db } from "../db/db";
 import { inbox } from "../db/schema";
 import { InboxAdapterError, type InboxChange, type InboxReader, type ParsedMessage } from "./adapter";
 import { SKIP_REASONS, type SkipReason } from "./filters";
+import { markInboxDisconnected } from "./inbox-connection";
 import { ingestMessage } from "./ingest";
 
 export type SyncResult =
@@ -84,10 +85,7 @@ export async function syncInbox(input: {
   } catch (error) {
     if (!(error instanceof InboxAdapterError)) throw error;
     if (error.kind === "disconnected") {
-      await db
-        .update(inbox)
-        .set({ state: "disconnected", disconnectedAt: now })
-        .where(and(eq(inbox.id, true), eq(inbox.state, "connected")));
+      await markInboxDisconnected(db, now);
       log("inbox sync: disconnected");
       return { outcome: "disconnected" };
     }

@@ -1,9 +1,10 @@
 import type { Env } from "../config/env";
 import type { Db } from "../db/db";
 import { inbox } from "../db/schema";
-import type { InboxReader } from "./adapter";
+import type { InboxAdapter } from "./adapter";
 import { gmailAccessTokens } from "./gmail-access-token";
 import { gmailInboxAdapter } from "./gmail-adapter";
+import { isInboxConnected, markInboxDisconnected } from "./inbox-connection";
 import { decryptRefreshToken } from "./token-crypto";
 
 export type GmailInboxSettings = Pick<
@@ -22,7 +23,7 @@ export function gmailInbox(input: {
   settings: GmailInboxSettings;
   fetch: typeof fetch;
   now: () => number;
-}): InboxReader | null {
+}): InboxAdapter | null {
   const { GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, INBOX_TOKEN_KEY, INBOX_RESYNC_MAX_PAGES } = input.settings;
   if (!GMAIL_CLIENT_ID || !GMAIL_CLIENT_SECRET || !INBOX_TOKEN_KEY) return null;
   const tokens = gmailAccessTokens({
@@ -38,5 +39,13 @@ export function gmailInbox(input: {
     fetch: input.fetch,
     now: input.now,
   });
-  return gmailInboxAdapter({ fetch: input.fetch, tokens, resyncMaxPages: INBOX_RESYNC_MAX_PAGES });
+  return gmailInboxAdapter({
+    fetch: input.fetch,
+    tokens,
+    resyncMaxPages: INBOX_RESYNC_MAX_PAGES,
+    connection: {
+      isConnected: () => isInboxConnected(input.db, "gmail"),
+      markDisconnected: () => markInboxDisconnected(input.db, new Date(input.now())),
+    },
+  });
 }
