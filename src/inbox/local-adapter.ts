@@ -5,7 +5,7 @@ import { inbox, localInboxMessages, type InboxAdapterKind } from "../db/schema";
 import { normaliseAddress, type InboxAdapter, type InboxReader } from "./adapter";
 import { formatAddressHeader, parseAddressHeader } from "./address-header";
 import { isInboxConnected } from "./inbox-connection";
-import { isSendable } from "./send";
+import { refusalBeforeSending } from "./send";
 
 /**
  * The dev and test Inbox: a table of fake mail read through the same calls as Gmail, so mail
@@ -90,8 +90,8 @@ export function localInboxAdapter(input: { db: Db; address: string; now?: () => 
     },
 
     async send(reply) {
-      if (!isSendable(reply)) return { ok: false, kind: "clear" };
-      if (!(await isInboxConnected(db, "local"))) return { ok: false, kind: "disconnected" };
+      const refusal = await refusalBeforeSending(reply, () => isInboxConnected(db, "local"));
+      if (refusal) return refusal;
       const sent = await queueLocalMessage({
         db,
         message: {

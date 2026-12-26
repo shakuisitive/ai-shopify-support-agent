@@ -45,7 +45,7 @@ beforeEach(async () => {
 });
 
 describe("local send", () => {
-  it("records the reply in the local mailbox, and sync stores it once as our own send", async () => {
+  it("records the reply in the local adapter's table, and sync stores it once as our own send", async () => {
     const { sent } = await reply(ticket.ticketId);
     expect(sent).toEqual({ ok: true, messageId: expect.stringMatching(/^local-message-/), threadId: ticket.threadId });
 

@@ -29,13 +29,14 @@ type Answer = Response | Error;
  * and its posted bodies are kept. Other Gmail calls go to `route`.
  */
 function fakeGoogle(route: (path: string, url: URL) => Answer | undefined = () => undefined) {
-  const state = { grantRevoked: false, sendAnswers: [] as Answer[] };
+  const state = { grantRevoked: false, sendAnswers: [] as Answer[], tokenAnswer: null as (() => Response) | null };
   const sends: { body: { raw: string; threadId: string }; authorization: string | null }[] = [];
   let issued = 0;
   const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
     if (url.href === "https://oauth2.googleapis.com/token") {
       if (state.grantRevoked) return Response.json({ error: "invalid_grant" }, { status: 400 });
+      if (state.tokenAnswer) return state.tokenAnswer();
       issued++;
       return Response.json({ access_token: `fake-access-${issued}`, expires_in: 3599, token_type: "Bearer" });
     }
@@ -133,7 +134,7 @@ async function sendReply(ticketId: string, body = "Your order ships tomorrow.\n\
 }
 
 describe("Gmail send", () => {
-  it("posts a plain-text UTF-8 reply into the Ticket's thread, threaded on the latest customer email", async () => {
+  it("posts a plain-text UTF-8 reply into the Ticket's thread, threaded on the latest inbound Message", async () => {
     const ticketId = await carolTicket();
 
     expect(await sendReply(ticketId, "Héllo Carol,\nit ships tomorrow.")).toEqual({ ok: true, messageId: SENT_ID, threadId: THREAD_ID });
@@ -156,7 +157,7 @@ describe("Gmail send", () => {
     expect(mime.body).toBe("Héllo Carol,\r\nit ships tomorrow.");
   });
 
-  it("sends to the From: address even when the customer's email asked for replies elsewhere", async () => {
+  it("sends to the From: address even when the inbound Message's Reply-To differs", async () => {
     // The recorded email has From: carol+orders@demo-store.test and Reply-To: someone-else@demo-store.test.
     const recordedGmail = fakeGoogle((path) =>
       path === "/messages/18f0000000000b01" ? Response.json(recorded.plainAndHtmlMessage) : undefined,
@@ -196,7 +197,7 @@ describe("Gmail send", () => {
     expect(decodeEncodedWords(header)).toBe(`Re: ${subject}`);
   });
 
-  it("starts References from the latest email's Message-ID when that email had none", async () => {
+  it("starts References from the latest inbound Message's Message-ID when it had no References", async () => {
     const ticketId = await carolTicket({ followUpReferences: null });
 
     await sendReply(ticketId);
@@ -212,13 +213,16 @@ describe("Gmail send", () => {
     expect(google.sends).toHaveLength(0);
   });
 
-  it("refuses a recipient that isn't one plain address without calling Gmail", async () => {
-    const ticketId = await carolTicket();
-    const args = await replyArguments({ db: db(), ticketId, body: "Hi", actionId: ACTION_ID });
+  it.each(["carol@demo-store.test, x@demo-store.test", "Carol <carol@demo-store.test>", "carol\r\nBcc: x@demo-store.test", "cärol@demo-store.test"])(
+    "refuses the recipient %j, which isn't one plain ASCII address, without calling Gmail",
+    async (to) => {
+      const ticketId = await carolTicket();
+      const args = await replyArguments({ db: db(), ticketId, body: "Hi", actionId: ACTION_ID });
 
-    expect(await adapter().send({ ...args!, to: "carol@demo-store.test, x@demo-store.test" })).toEqual({ ok: false, kind: "clear" });
-    expect(google.sends).toHaveLength(0);
-  });
+      expect(await adapter().send({ ...args!, to })).toEqual({ ok: false, kind: "clear" });
+      expect(google.sends).toHaveLength(0);
+    },
+  );
 
   it("keeps a line break in a stored header from starting a new header", async () => {
     const ticketId = await carolTicket();
@@ -278,6 +282,21 @@ describe("Gmail send failures", () => {
     expect((await db().select().from(inbox))[0]).toMatchObject({ state: "disconnected", disconnectedAt: now });
   });
 
+  it("is disconnected, and marks the Inbox so, when the grant lacks the scope to send", async () => {
+    expect(await sendWith(Response.json(recorded.insufficientScope, { status: 403 }))).toEqual({ ok: false, kind: "disconnected" });
+
+    expect((await db().select().from(inbox))[0]).toMatchObject({ state: "disconnected", disconnectedAt: now });
+  });
+
+  it("is clear when the token refresh fails before anything is sent", async () => {
+    const ticketId = await carolTicket();
+    google.state.tokenAnswer = () => new Response("unavailable", { status: 503 });
+
+    expect(await sendReply(ticketId)).toEqual({ ok: false, kind: "clear" });
+    expect(google.sends).toHaveLength(0);
+    expect((await db().select().from(inbox))[0]).toMatchObject({ state: "connected" });
+  });
+
   it("is disconnected, and marks the Inbox so, when Google refuses the stored grant", async () => {
     const ticketId = await carolTicket();
     google.state.grantRevoked = true;
@@ -315,7 +334,7 @@ describe("replyArguments", () => {
     ).toBeNull();
   });
 
-  it("answers the latest customer email, not a later reply of ours", async () => {
+  it("answers the latest inbound Message, not a later outbound one", async () => {
     const ticketId = await carolTicket();
     await ingestMessage({
       db: db(),

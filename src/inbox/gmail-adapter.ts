@@ -10,10 +10,12 @@ import {
 import { parseAddressHeader } from "./address-header";
 import type { GmailAccessTokens } from "./gmail-access-token";
 import { decodeCharset, decodeEncodedWords } from "./mime-text";
-import { isSendable, replyMime } from "./send";
+import { refusalBeforeSending, replyMime } from "./send";
 
 const API = "https://gmail.googleapis.com/gmail/v1/users/me";
 const REQUEST_TIMEOUT_MS = 30_000;
+/** Gmail refuses a token granted without the scope a call needs as a 403 with this reason. */
+const MISSING_SCOPE_REASON = "insufficientPermissions";
 /** Gmail reports some per-user usage limits as a 403 with one of these reasons. */
 const USAGE_LIMIT_REASONS = new Set(["rateLimitExceeded", "userRateLimitExceeded"]);
 
@@ -108,9 +110,11 @@ export interface InboxConnection {
  * for network errors, timeouts, 5xx and rate limits, `unexpected` otherwise. A 404 is an answer, not
  * a failure: an expired history point or a message that no longer exists.
  *
- * `send` never throws for Gmail's answers. Google 4xx other than auth is `clear`; a 401 is retried
- * once with a fresh token, and a second 401 or a refused grant is `disconnected` (the Inbox is marked
- * so). Timeouts, connection errors, 5xx and a sent answer without a message id are `unclear`.
+ * `send` never throws for Gmail's answers. Google 4xx other than auth is `clear`, and so is a token
+ * refresh that fails for any other reason than a refused grant, since nothing was sent. A 401 is
+ * retried once with a fresh token; a second 401, a grant without the send scope or a refused grant
+ * is `disconnected`, and the Inbox is marked so. Timeouts, connection errors, 5xx and a sent answer
+ * without a message id are `unclear`.
  */
 export function gmailInboxAdapter(input: {
   fetch: typeof fetch;
@@ -229,8 +233,8 @@ export function gmailInboxAdapter(input: {
     },
 
     async send(reply) {
-      if (!isSendable(reply)) return CLEAR;
-      if (!(await input.connection.isConnected())) return DISCONNECTED;
+      const refusal = await refusalBeforeSending(reply, input.connection.isConnected);
+      if (refusal) return refusal;
       const body = JSON.stringify({ raw: Buffer.from(replyMime(reply), "utf8").toString("base64url"), threadId: reply.threadId });
       // A 401 means Gmail took nothing, so one retry with a fresh token can't send twice.
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -255,7 +259,11 @@ export function gmailInboxAdapter(input: {
           input.tokens.drop();
           continue;
         }
-        if (response.status >= 400 && response.status < 500) return CLEAR;
+        if (response.status >= 400 && response.status < 500) {
+          if (response.status !== 403 || !hasReason(await response.json().catch(() => undefined), MISSING_SCOPE_REASON)) return CLEAR;
+          await input.connection.markDisconnected();
+          return DISCONNECTED;
+        }
         if (!response.ok) return UNCLEAR;
         const sent = sentSchema.safeParse(await response.json().catch(() => undefined));
         if (!sent.success) return UNCLEAR;
@@ -288,11 +296,16 @@ export function gmailInboxAdapter(input: {
   };
 }
 
+const errorReasons = z.object({ error: z.object({ errors: z.array(z.object({ reason: z.string() })) }) });
+
 function isUsageLimit(body: unknown): boolean {
-  const reasons = z
-    .object({ error: z.object({ errors: z.array(z.object({ reason: z.string() })) }) })
-    .safeParse(body);
+  const reasons = errorReasons.safeParse(body);
   return reasons.success && reasons.data.error.errors.some((e) => USAGE_LIMIT_REASONS.has(e.reason));
+}
+
+function hasReason(body: unknown, reason: string): boolean {
+  const reasons = errorReasons.safeParse(body);
+  return reasons.success && reasons.data.error.errors.some((e) => e.reason === reason);
 }
 
 function header(part: GmailPart, name: string): string | null {

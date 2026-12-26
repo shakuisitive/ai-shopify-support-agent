@@ -1,14 +1,14 @@
 import { and, desc, eq } from "drizzle-orm";
 import type { Db } from "../db/db";
 import { messages, tickets } from "../db/schema";
-import type { ParsedMessage, SendInput } from "./adapter";
+import type { ParsedMessage, SendInput, SendResult, SentReply } from "./adapter";
 import { looksLikeUuid } from "./ticket-id";
 
 /**
  * What `send` needs to reply into a Ticket's thread, from its stored data: the latest inbound
  * Message's `From:` address (never `Reply-To`, which ingestion doesn't keep), `In-Reply-To` = its
  * `Message-ID`, `References` = its `References` plus its `Message-ID`, and the Ticket subject with
- * one `Re: `. Null when the Ticket doesn't exist or has no customer email.
+ * one `Re: `. Null when the Ticket doesn't exist or has no inbound Message.
  */
 export async function replyArguments(input: {
   db: Db;
@@ -53,7 +53,7 @@ function replySubject(subject: string): string {
  */
 export function sentReplyMessage(input: {
   send: SendInput;
-  sent: { messageId: string; threadId: string };
+  sent: SentReply;
   inboxAddress: string;
   internalDate: Date;
 }): ParsedMessage {
@@ -75,15 +75,22 @@ export function sentReplyMessage(input: {
   };
 }
 
-/** One plain address: no display name, list, spaces or line breaks. */
-const PLAIN_ADDRESS = /^[^\s<>,;:"()[\]\\@]+@[^\s<>,;:"()[\]\\@]+$/;
+/** One plain ASCII address: no display name, list, spaces, line breaks or characters that need encoding. */
+const PLAIN_ADDRESS = /^[!#-'*+\-/-9=?A-Z^-~]+(?:\.[!#-'*+\-/-9=?A-Z^-~]+)*@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
 
 /**
- * Whether a reply can be sent as given: one plain recipient address and a uuid Action id, so
- * neither can add a recipient or a header. Anything else is refused before Gmail is called.
+ * Why a reply is refused before anything is sent, or null to send it. A recipient that isn't one
+ * plain address or an Action id that isn't a uuid is `clear`, so neither can add a recipient or a
+ * header, and every reply we send carries an `X-Action-Id` ingestion recognises. An Inbox that
+ * isn't connected is `disconnected`. Both adapters check this first.
  */
-export function isSendable(input: SendInput): boolean {
-  return PLAIN_ADDRESS.test(input.to) && looksLikeUuid(input.actionId);
+export async function refusalBeforeSending(
+  input: SendInput,
+  isConnected: () => Promise<boolean>,
+): Promise<Extract<SendResult, { ok: false }> | null> {
+  if (!PLAIN_ADDRESS.test(input.to) || !looksLikeUuid(input.actionId)) return { ok: false, kind: "clear" };
+  if (!(await isConnected())) return { ok: false, kind: "disconnected" };
+  return null;
 }
 
 /**

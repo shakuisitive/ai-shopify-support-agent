@@ -67,8 +67,14 @@ export interface SendInput {
   actionId: string;
 }
 
+/** The Gmail ids of a sent reply. */
+export interface SentReply {
+  messageId: string;
+  threadId: string;
+}
+
 export type SendResult =
-  | { ok: true; messageId: string; threadId: string }
+  | ({ ok: true } & SentReply)
   /** `clear`: refused before sending. `unclear`: may or may not have gone out. */
   | { ok: false; kind: "clear" | "unclear" | "disconnected" };
 

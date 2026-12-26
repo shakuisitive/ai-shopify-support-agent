@@ -280,6 +280,16 @@ export const unauthenticated = {
   },
 };
 
+/** A token granted without the scope a call needs, such as sending. */
+export const insufficientScope = {
+  error: {
+    code: 403,
+    message: "Request had insufficient authentication scopes.",
+    errors: [{ message: "Insufficient Permission", domain: "global", reason: "insufficientPermissions" }],
+    status: "PERMISSION_DENIED",
+  },
+};
+
 export const badRequest = {
   error: {
     code: 400,
