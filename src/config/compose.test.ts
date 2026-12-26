@@ -11,7 +11,7 @@ function services(text: string): Map<string, string[]> {
   for (const line of text.split(/\r?\n/)) {
     if (/^\S/.test(line)) current = null;
     const name = /^ {2}([\w-]+):\s*$/.exec(line);
-    if (name) found.set(name[1], (current = []));
+    if (name?.[1]) found.set(name[1], (current = []));
     else if (current && line.startsWith("    ")) current.push(line);
   }
   return found;
@@ -25,7 +25,7 @@ function environment(lines: string[]): Record<string, string> {
   for (const line of lines.slice(start + 1)) {
     if (!line.startsWith("      ")) break;
     const entry = /^ {6}([A-Z0-9_]+):\s*"?([^"]*)"?\s*$/.exec(line);
-    if (entry) entries[entry[1]] = entry[2];
+    if (entry?.[1]) entries[entry[1]] = entry[2] ?? "";
   }
   return entries;
 }
