@@ -82,6 +82,8 @@ export const devToolsSettings = {
   LOCAL_INBOX_ADDRESS: z.string().trim().toLowerCase().pipe(z.email()).default(DEFAULT_LOCAL_INBOX_ADDRESS),
   /** The cap on a Message's new content, the words left once quoted history is removed. */
   INBOX_BODY_MAX_CHARS: z.coerce.number().int().positive().default(8000),
+  /** The most `messages.list` pages one resync reads after the history point has expired. */
+  INBOX_RESYNC_MAX_PAGES: z.coerce.number().int().positive().default(5),
 };
 
 /** Exactly 32 bytes in base64 is 43 characters and one `=` of padding. */

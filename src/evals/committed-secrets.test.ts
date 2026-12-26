@@ -20,6 +20,16 @@ describe("committed eval files", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("include the recorded Gmail responses and the tests that use them, which hold no real address either", () => {
+    const recordedGmail = [
+      "src/inbox/testing/gmail-responses.ts",
+      "src/inbox/gmail-adapter.test.ts",
+      "src/inbox/gmail-access-token.test.ts",
+    ];
+    const offenders = recordedGmail.filter((f) => findCommittedSecret(readFileSync(join(root, f), "utf8")) !== null);
+    expect(offenders).toEqual([]);
+  });
+
   it.each([
     ["a Gmail address", `"from": "someone+dan@gmail.com"`],
     ["an OpenAI key", `"key": "sk-proj-abc123"`],

@@ -1,12 +1,18 @@
 import { z } from "zod";
-import { databaseUrlSetting, devToolsSettings, noDevToolsInProduction } from "./env";
+import { databaseUrlSetting, devToolsSettings, gmailSettings, noDevToolsInProduction } from "./env";
 import { parseSettings } from "./parse-settings";
 
-// No Shopify settings on purpose: resetting and loading fixtures touch only the database.
+// No Shopify settings on purpose: loading fixtures touches only the database, and resetting only
+// the database and, for a Gmail Inbox, Gmail's profile.
 const devToolsEnvSchema = z
   .object({
     DATABASE_URL: databaseUrlSetting,
     ...devToolsSettings,
+    /**
+     * Read only by `tickets:reset` on a Gmail Inbox, to ask Gmail for its current point. Optional:
+     * without them reset refuses on a Gmail Inbox and deletes nothing.
+     */
+    ...gmailSettings,
     /**
      * Read only by `tickets:fixtures --match-seeded-orders`, which checks it there, so a bad value
      * never stops a reset or a default fixtures run.

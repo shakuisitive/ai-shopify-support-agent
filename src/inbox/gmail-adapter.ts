@@ -1,0 +1,254 @@
+import { z } from "zod";
+import {
+  InboxAdapterError,
+  normaliseAddress,
+  type InboxAdapter,
+  type InboxChange,
+  type InboxReader,
+  type ParsedMessage,
+} from "./adapter";
+import { parseAddressHeader } from "./address-header";
+import type { GmailAccessTokens } from "./gmail-access-token";
+import { decodeCharset, decodeEncodedWords } from "./mime-text";
+
+const API = "https://gmail.googleapis.com/gmail/v1/users/me";
+const REQUEST_TIMEOUT_MS = 30_000;
+/** Gmail reports some per-user usage limits as a 403 with one of these reasons. */
+const USAGE_LIMIT_REASONS = new Set(["rateLimitExceeded", "userRateLimitExceeded"]);
+
+/** The reads the Gmail Inbox supports so far: a sync's calls and the resync list. */
+export type GmailInboxReader = InboxReader & Pick<InboxAdapter, "listRecentInbox">;
+
+const labels = z.array(z.string()).optional();
+
+const historySchema = z.object({
+  history: z
+    .array(
+      z.object({
+        messagesAdded: z
+          .array(z.object({ message: z.object({ id: z.string(), threadId: z.string(), labelIds: labels }) }))
+          .optional(),
+      }),
+    )
+    .optional(),
+  nextPageToken: z.string().optional(),
+  historyId: z.union([z.string(), z.number()]),
+});
+
+const messageListSchema = z.object({
+  messages: z.array(z.object({ id: z.string(), threadId: z.string() })).optional(),
+  nextPageToken: z.string().optional(),
+});
+
+const profileSchema = z.object({
+  emailAddress: z.string(),
+  historyId: z.union([z.string(), z.number()]),
+});
+
+interface GmailPart {
+  mimeType?: string | undefined;
+  filename?: string | undefined;
+  headers?: { name: string; value: string }[] | undefined;
+  body?: { data?: string | undefined; attachmentId?: string | undefined } | undefined;
+  parts?: GmailPart[] | undefined;
+}
+
+const partSchema: z.ZodType<GmailPart> = z.lazy(() =>
+  z.object({
+    mimeType: z.string().optional(),
+    filename: z.string().optional(),
+    headers: z.array(z.object({ name: z.string(), value: z.string() })).optional(),
+    body: z.object({ data: z.string().optional(), attachmentId: z.string().optional() }).optional(),
+    parts: z.array(partSchema).optional(),
+  }),
+);
+
+const messageSchema = z.object({
+  id: z.string(),
+  threadId: z.string(),
+  labelIds: labels,
+  internalDate: z.string().regex(/^\d+$/),
+  payload: partSchema,
+});
+
+const NOT_FOUND = Symbol("not found");
+
+/**
+ * The store Inbox over the Gmail REST API, through an injected `fetch` and access-token provider.
+ * Reads fail with an {@link InboxAdapterError}: `disconnected` when the grant is gone, `transient`
+ * for network errors, timeouts, 5xx and rate limits, `unexpected` otherwise. A 404 is an answer, not
+ * a failure: an expired history point or a message that no longer exists.
+ */
+export function gmailInboxAdapter(input: {
+  fetch: typeof fetch;
+  tokens: GmailAccessTokens;
+  /** `INBOX_RESYNC_MAX_PAGES`: the most `messages.list` pages one resync reads. */
+  resyncMaxPages: number;
+}): GmailInboxReader {
+  async function get<T>(path: string, params: [string, string][], schema: z.ZodType<T>): Promise<T | typeof NOT_FOUND> {
+    const token = await input.tokens.get();
+    if (!token.ok) throw new InboxAdapterError(token.kind);
+    const url = `${API}${path}${params.length > 0 ? `?${new URLSearchParams(params).toString()}` : ""}`;
+    let response: Response;
+    try {
+      response = await input.fetch(url, {
+        headers: { authorization: `Bearer ${token.accessToken}` },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch {
+      throw new InboxAdapterError("transient");
+    }
+    if (response.status === 404) return NOT_FOUND;
+    if (response.status === 401) {
+      // Refused before its expiry: the next call refreshes, and a revoked grant then shows as invalid_grant.
+      input.tokens.drop();
+      throw new InboxAdapterError("transient");
+    }
+    if (response.status === 429 || response.status >= 500) throw new InboxAdapterError("transient");
+    const body: unknown = await response.json().catch(() => undefined);
+    if (response.status === 403 && isUsageLimit(body)) throw new InboxAdapterError("transient");
+    if (!response.ok) throw new InboxAdapterError("unexpected");
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) throw new InboxAdapterError("unexpected");
+    return parsed.data;
+  }
+
+  /** A call whose target always exists, so a 404 is a failure. */
+  async function getFound<T>(path: string, params: [string, string][], schema: z.ZodType<T>): Promise<T> {
+    const result = await get(path, params, schema);
+    if (result === NOT_FOUND) throw new InboxAdapterError("unexpected");
+    return result;
+  }
+
+  return {
+    async listChangesSince(historyPoint) {
+      const changes: InboxChange[] = [];
+      const seen = new Set<string>();
+      let pageToken: string | undefined;
+      let latest: string;
+      do {
+        const page = await get(
+          "/history",
+          [
+            ["startHistoryId", historyPoint],
+            ["historyTypes", "messageAdded"],
+            ...(pageToken ? [["pageToken", pageToken] as [string, string]] : []),
+          ],
+          historySchema,
+        );
+        if (page === NOT_FOUND) return { kind: "history_expired" };
+        for (const entry of page.history ?? []) {
+          for (const { message } of entry.messagesAdded ?? []) {
+            const messageLabels = message.labelIds ?? [];
+            // A draft autosave is never mail to ingest, and fetching it may 404 a moment later.
+            if (messageLabels.includes("DRAFT") || seen.has(message.id)) continue;
+            seen.add(message.id);
+            changes.push({ messageId: message.id, threadId: message.threadId, labels: messageLabels });
+          }
+        }
+        latest = String(page.historyId);
+        pageToken = page.nextPageToken;
+      } while (pageToken);
+      return { kind: "changes", changes, historyPoint: latest };
+    },
+
+    async listRecentInbox(since) {
+      const changes: InboxChange[] = [];
+      const seen = new Set<string>();
+      let pageToken: string | undefined;
+      const query = `in:inbox after:${Math.floor(since.getTime() / 1000)}`;
+      for (let page = 0; page < input.resyncMaxPages; page++) {
+        const list = await getFound(
+          "/messages",
+          [["q", query], ...(pageToken ? [["pageToken", pageToken] as [string, string]] : [])],
+          messageListSchema,
+        );
+        for (const { id, threadId } of list.messages ?? []) {
+          if (seen.has(id)) continue;
+          seen.add(id);
+          // `messages.list` carries no labels; the query matched Inbox mail, and the fetch reads the full set.
+          changes.push({ messageId: id, threadId, labels: ["INBOX"] });
+        }
+        pageToken = list.nextPageToken;
+        if (!pageToken) break;
+      }
+      return changes;
+    },
+
+    async getMessage(messageId) {
+      const message = await get(`/messages/${encodeURIComponent(messageId)}`, [["format", "full"]], messageSchema);
+      if (message === NOT_FOUND) return { gone: true };
+      return parseGmailMessage(message);
+    },
+
+    async currentHistoryPoint() {
+      return String((await getFound("/profile", [], profileSchema)).historyId);
+    },
+
+    async profileAddress() {
+      return normaliseAddress((await getFound("/profile", [], profileSchema)).emailAddress);
+    },
+  };
+}
+
+function isUsageLimit(body: unknown): boolean {
+  const reasons = z
+    .object({ error: z.object({ errors: z.array(z.object({ reason: z.string() })) }) })
+    .safeParse(body);
+  return reasons.success && reasons.data.error.errors.some((e) => USAGE_LIMIT_REASONS.has(e.reason));
+}
+
+function header(part: GmailPart, name: string): string | null {
+  const wanted = name.toLowerCase();
+  return part.headers?.find((h) => h.name.toLowerCase() === wanted)?.value ?? null;
+}
+
+function charsetOf(part: GmailPart): string | null {
+  const contentType = header(part, "Content-Type");
+  const match = contentType ? /charset\s*=\s*"?([^";\s]+)"?/i.exec(contentType) : null;
+  return match ? match[1]! : null;
+}
+
+/** Turns Gmail's `format=full` message into the shape ingestion takes. */
+function parseGmailMessage(message: z.infer<typeof messageSchema>): ParsedMessage {
+  const { payload } = message;
+  let text: string | null = null;
+  let html: string | null = null;
+  let attachmentCount = 0;
+
+  const visit = (part: GmailPart) => {
+    // Counted, never fetched; a forwarded email attached as a file counts once.
+    if ((part.filename ?? "") !== "" || part.body?.attachmentId) {
+      attachmentCount++;
+      return;
+    }
+    if (part.parts) {
+      part.parts.forEach(visit);
+      return;
+    }
+    const data = part.body?.data;
+    if (data === undefined) return;
+    const mimeType = (part.mimeType ?? "").toLowerCase();
+    if (mimeType === "text/plain" && text === null) text = decodeCharset(Buffer.from(data, "base64url"), charsetOf(part));
+    if (mimeType === "text/html" && html === null) html = decodeCharset(Buffer.from(data, "base64url"), charsetOf(part));
+  };
+  visit(payload);
+
+  const from = header(payload, "From");
+  return {
+    gmailMessageId: message.id,
+    gmailThreadId: message.threadId,
+    labels: message.labelIds ?? [],
+    from: from === null ? null : parseAddressHeader(from),
+    autoSubmitted: header(payload, "Auto-Submitted"),
+    precedence: header(payload, "Precedence"),
+    internalDate: new Date(Number(message.internalDate)),
+    rfcMessageId: header(payload, "Message-ID"),
+    references: header(payload, "References"),
+    subject: decodeEncodedWords(header(payload, "Subject") ?? ""),
+    text,
+    html,
+    attachmentCount,
+    actionId: header(payload, "X-Action-Id"),
+  };
+}

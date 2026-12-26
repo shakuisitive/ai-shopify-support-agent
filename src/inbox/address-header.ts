@@ -1,4 +1,5 @@
 import { normaliseAddress, type ParsedAddress } from "./adapter";
+import { decodeEncodedWords } from "./mime-text";
 
 const ADDRESS = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+$/;
 
@@ -26,11 +27,13 @@ export function parseAddressHeader(header: string): ParsedAddress | null {
   return ADDRESS.test(address) ? { address, name } : null;
 }
 
+/** The display name unquoted, with RFC 2047 encoded words decoded (as mail clients also do inside quotes). */
 function displayName(raw: string): string | null {
   let name = raw.trim();
   if (name.length >= 2 && name.startsWith('"') && name.endsWith('"')) {
     name = name.slice(1, -1).replace(/\\(.)/g, "$1").trim();
   }
+  name = decodeEncodedWords(name).trim();
   return name === "" ? null : name;
 }
 

@@ -22,6 +22,7 @@ describe("loadDevToolsEnv", () => {
       INBOX_ADAPTER: "gmail",
       LOCAL_INBOX_ADDRESS: "support@demo-store.test",
       INBOX_BODY_MAX_CHARS: 8000,
+      INBOX_RESYNC_MAX_PAGES: 5,
     });
   });
 
@@ -33,6 +34,7 @@ describe("loadDevToolsEnv", () => {
         DEV_TOOLS: "true",
         INBOX_ADAPTER: "local",
         INBOX_BODY_MAX_CHARS: "500",
+        INBOX_RESYNC_MAX_PAGES: "2",
         SEED_CUSTOMER_EMAIL_BASE: "fake.base",
         SHOPIFY_STORE_DOMAIN: "not a store",
         OPENAI_API_KEY: "sk-x",
@@ -44,8 +46,29 @@ describe("loadDevToolsEnv", () => {
       INBOX_ADAPTER: "local",
       LOCAL_INBOX_ADDRESS: "support@demo-store.test",
       INBOX_BODY_MAX_CHARS: 500,
+      INBOX_RESYNC_MAX_PAGES: 2,
       SEED_CUSTOMER_EMAIL_BASE: "fake.base",
     });
+  });
+
+  it("reads the Gmail client values and token key when set, and needs none of them", () => {
+    const key = Buffer.alloc(32, 3).toString("base64");
+    const env = loadDevToolsEnv({
+      ...db,
+      GMAIL_CLIENT_ID: "fake-client.apps.googleusercontent.com",
+      GMAIL_CLIENT_SECRET: "fake-secret",
+      INBOX_TOKEN_KEY: key,
+    });
+    expect(env.GMAIL_CLIENT_ID).toBe("fake-client.apps.googleusercontent.com");
+    expect(env.GMAIL_CLIENT_SECRET).toBe("fake-secret");
+    expect(env.INBOX_TOKEN_KEY).toEqual(Buffer.alloc(32, 3));
+    expect(loadDevToolsEnv({ ...db, INBOX_ADAPTER: "gmail" }).INBOX_TOKEN_KEY).toBeUndefined();
+  });
+
+  it("names a malformed token key, never its value", () => {
+    const err = errorFor({ ...db, INBOX_TOKEN_KEY: "secret-looking-short-key" });
+    expect(err.variables).toEqual(["INBOX_TOKEN_KEY"]);
+    expect(err.message).not.toContain("secret-looking");
   });
 
   it("refuses dev tools in production, naming DEV_TOOLS and never its value", () => {

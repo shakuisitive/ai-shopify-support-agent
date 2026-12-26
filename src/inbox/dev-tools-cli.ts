@@ -1,7 +1,7 @@
 import type { DevToolsEnv } from "../config/dev-tools-env";
 import type { Db } from "../db/db";
 import { inbox, type InboxAdapterKind } from "../db/schema";
-import type { InboxReader } from "./adapter";
+import { InboxAdapterError, type InboxFailureKind, type InboxReader } from "./adapter";
 import { devToolsRefusal, type DevToolsRefusal } from "./dev-tools";
 import { loadFixtures, type LoadFixturesError } from "./fixtures-loader";
 import { resetTicketData } from "./reset";
@@ -13,6 +13,12 @@ export type DevToolsCliSettings = Omit<DevToolsEnv, "DATABASE_URL">;
 const MATCH_SEEDED_ORDERS = "--match-seeded-orders";
 const FIXTURES_USAGE = `usage: npm run tickets:fixtures -- [${MATCH_SEEDED_ORDERS}]`;
 const RESET_USAGE = "usage: npm run tickets:reset";
+
+const RESET_READ_FAILURES: Record<InboxFailureKind, string> = {
+  disconnected: "Gmail refused the stored connection, so nothing was deleted. Reconnect Gmail on the Inbox settings page first.",
+  transient: "Gmail couldn't be reached or is busy, so nothing was deleted. Try again in a moment.",
+  unexpected: "Gmail gave an answer reset couldn't read, so nothing was deleted.",
+};
 
 const REFUSALS: Record<DevToolsRefusal, string> = {
   dev_tools_off: "Dev tools are off. Set DEV_TOOLS=true (never in production) to use them.",
@@ -67,8 +73,8 @@ export async function runTicketsFixtures(deps: {
 /**
  * `npm run tickets:reset`: deletes all Ticket data before a demo take, keeping the Inbox connection
  * and moving its sync point to now. Works with either adapter. The point is read through the
- * recorded Inbox's adapter; `adapterFor` returns null when that adapter can't be built, and
- * nothing is deleted. With no Inbox recorded no adapter is needed. Returns the process exit code.
+ * recorded Inbox's adapter (for Gmail, a live profile read); `adapterFor` returns null when that
+ * adapter can't be built, and nothing is deleted, as when the read fails. With no Inbox recorded no adapter is needed. Returns the process exit code.
  */
 export async function runTicketsReset(deps: {
   args: readonly string[];
@@ -92,10 +98,18 @@ export async function runTicketsReset(deps: {
   const [recorded] = await db.select({ adapter: inbox.adapter }).from(inbox);
   const adapter = recorded ? deps.adapterFor(recorded.adapter) : null;
   if (recorded && !adapter) {
-    err.write(`Can't read the ${recorded.adapter} Inbox's current sync point, so nothing was deleted.\n`);
+    const needs = recorded.adapter === "gmail" ? " A Gmail Inbox needs GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET and INBOX_TOKEN_KEY." : "";
+    err.write(`Can't read the ${recorded.adapter} Inbox's current sync point, so nothing was deleted.${needs}\n`);
     return 1;
   }
-  const deleted = await resetTicketData({ db, adapter, now: deps.now });
+  let deleted;
+  try {
+    deleted = await resetTicketData({ db, adapter, now: deps.now });
+  } catch (error) {
+    if (!(error instanceof InboxAdapterError)) throw error;
+    err.write(`${RESET_READ_FAILURES[error.kind]}\n`);
+    return 1;
+  }
   out.write(
     `Deleted ${deleted.tickets} Tickets and ${deleted.messages} Messages. ` +
       `${recorded ? "The Inbox connection was kept and its sync point moved to now." : "No Inbox is connected."}\n`,

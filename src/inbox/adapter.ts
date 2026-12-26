@@ -82,3 +82,20 @@ export type InboxReader = Pick<
 export function normaliseAddress(address: string): string {
   return address.trim().toLowerCase();
 }
+
+/**
+ * Why an Inbox call failed. `disconnected`: the stored grant is revoked or unreadable, so only a
+ * reconnect helps. `transient`: a network error, timeout, 5xx or rate limit; the next poll retries.
+ * `unexpected`: any other refusal or an answer of the wrong shape.
+ */
+export type InboxFailureKind = "disconnected" | "transient" | "unexpected";
+
+/** Thrown by an adapter's reads. The message names only the kind, never a token, address or id. */
+export class InboxAdapterError extends Error {
+  readonly kind: InboxFailureKind;
+  constructor(kind: InboxFailureKind) {
+    super(`Inbox read failed: ${kind}`);
+    this.name = "InboxAdapterError";
+    this.kind = kind;
+  }
+}

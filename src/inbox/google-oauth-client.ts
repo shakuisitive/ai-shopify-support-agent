@@ -2,7 +2,8 @@
 export const GMAIL_MODIFY_SCOPE = "https://www.googleapis.com/auth/gmail.modify";
 
 const AUTHORIZATION_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
-const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
+/** Where codes and refresh tokens are traded for access tokens. */
+export const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const PROFILE_ENDPOINT = "https://gmail.googleapis.com/gmail/v1/users/me/profile";
 
 /** The Google calls connecting needs. Tests build the real one over a fake `fetch`. */

@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import { useTestDb } from "../db/testing/test-db";
 import { inbox } from "../db/schema";
 import { runTicketsFixtures, runTicketsReset, type DevToolsCliSettings } from "./dev-tools-cli";
+import { gmailInbox } from "./gmail-inbox";
 import { localInboxAdapter } from "./local-adapter";
 import { listTickets } from "./queries";
+import * as recorded from "./testing/gmail-responses";
+import { encryptRefreshToken } from "./token-crypto";
 
 const db = useTestDb();
 const now = new Date("2026-12-25T15:00:00Z");
@@ -17,6 +20,7 @@ const settings: DevToolsCliSettings = {
   INBOX_ADAPTER: "local",
   LOCAL_INBOX_ADDRESS: "support@demo-store.test",
   INBOX_BODY_MAX_CHARS: 8000,
+  INBOX_RESYNC_MAX_PAGES: 5,
   SEED_CUSTOMER_EMAIL_BASE: FAKE_BASE,
 };
 
@@ -156,6 +160,86 @@ describe("tickets:reset", () => {
     expect(asked).toEqual(["gmail"]);
     expect(await listTickets({ db: db() })).toEqual([]);
     expect((await db().select().from(inbox))[0]).toMatchObject({ adapter: "gmail", historyPoint: "98765" });
+  });
+
+  describe("on a connected Gmail Inbox", () => {
+    const tokenKey = Buffer.alloc(32, 9);
+    const gmailSettings = {
+      GMAIL_CLIENT_ID: "fake-client.apps.googleusercontent.com",
+      GMAIL_CLIENT_SECRET: "fake-client-secret",
+      INBOX_TOKEN_KEY: tokenKey,
+      INBOX_RESYNC_MAX_PAGES: 5,
+    };
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+    /** A fake Google: the token endpoint answers `tokenAnswer`, the profile is the recorded one. */
+    function fakeGoogle(tokenAnswer: () => Response | Error) {
+      const refreshTokensSent: (string | null)[] = [];
+      const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input);
+        if (url === "https://oauth2.googleapis.com/token") {
+          refreshTokensSent.push(new URLSearchParams(String(init?.body)).get("refresh_token"));
+          const answer = tokenAnswer();
+          if (answer instanceof Error) throw answer;
+          return answer;
+        }
+        if (url === "https://gmail.googleapis.com/gmail/v1/users/me/profile") return json(recorded.profile);
+        throw new Error("unexpected request");
+      }) as typeof globalThis.fetch;
+      return { fetch, refreshTokensSent };
+    }
+
+    async function recordGmailInbox() {
+      await fixtures();
+      await db()
+        .update(inbox)
+        .set({ adapter: "gmail", refreshTokenEncrypted: encryptRefreshToken("fake-refresh-token", tokenKey) });
+    }
+
+    const resetWith = (fetch: typeof globalThis.fetch, settings: Parameters<typeof gmailInbox>[0]["settings"] = gmailSettings) =>
+      reset({ INBOX_ADAPTER: "gmail" }, (kind) =>
+        kind === "gmail" ? gmailInbox({ db: db(), settings, fetch, now: () => later.getTime() }) : null,
+      );
+
+    it("moves the point to Gmail's current one, read with the stored refresh token", async () => {
+      await recordGmailInbox();
+      const google = fakeGoogle(() => json({ access_token: "fake-access", expires_in: 3599, token_type: "Bearer" }));
+
+      const { code, err } = await resetWith(google.fetch);
+
+      expect(err).toBe("");
+      expect(code).toBe(0);
+      expect(google.refreshTokensSent).toEqual(["fake-refresh-token"]);
+      expect(await listTickets({ db: db() })).toEqual([]);
+      expect((await db().select().from(inbox))[0]).toMatchObject({ adapter: "gmail", historyPoint: "500300" });
+    });
+
+    it.each([
+      ["Google reports the grant revoked", () => json({ error: "invalid_grant" }, 400), /Reconnect Gmail/],
+      ["Google can't be reached", () => new TypeError("fetch failed"), /try again/i],
+    ])("deletes nothing, with one line, when %s", async (_case, answer, message) => {
+      await recordGmailInbox();
+
+      const { code, err } = await resetWith(fakeGoogle(answer).fetch);
+
+      expect(code).toBe(1);
+      expect(err).toMatch(message);
+      expect(err.trim().split("\n")).toHaveLength(1);
+      expect(await listTickets({ db: db() })).toHaveLength(9);
+    });
+
+    it("deletes nothing when the Gmail settings aren't set, naming them", async () => {
+      await recordGmailInbox();
+      const google = fakeGoogle(() => new Error("never called"));
+
+      const { code, err } = await resetWith(google.fetch, { ...gmailSettings, INBOX_TOKEN_KEY: undefined });
+
+      expect(code).toBe(1);
+      expect(err).toMatch(/INBOX_TOKEN_KEY/);
+      expect(google.refreshTokensSent).toEqual([]);
+      expect(await listTickets({ db: db() })).toHaveLength(9);
+    });
   });
 
   it("deletes nothing when no adapter can read the recorded Inbox's point", async () => {
