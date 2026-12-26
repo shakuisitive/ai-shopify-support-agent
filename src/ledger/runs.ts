@@ -112,20 +112,19 @@ function decisionFields(result: AgentResult | ErrorRunResult) {
       toolCalls: [],
     };
   }
-  const r = result as AgentResult;
   return {
-    intents: intentsSchema.parse(r.intents),
-    confidence: r.confidence,
-    extracted: r.extracted === null ? null : extractedSchema.parse(r.extracted),
-    flags: flagsSchema.parse(r.flags),
-    route: routeSchema.parse(r.route),
-    reasonCodes: reasonCodesSchema.parse(r.reasonCodes),
+    intents: intentsSchema.parse(result.intents),
+    confidence: result.confidence,
+    extracted: result.extracted === null ? null : extractedSchema.parse(result.extracted),
+    flags: flagsSchema.parse(result.flags),
+    route: routeSchema.parse(result.route),
+    reasonCodes: reasonCodesSchema.parse(result.reasonCodes),
     // A Run that never checked its order keeps no Snapshot, so another customer's order is never kept.
-    snapshot: keepsSnapshot(r.outcome) && r.snapshot !== null ? snapshotSchema.parse(r.snapshot) : null,
-    reply: r.draft?.reply ?? null,
-    rationale: r.draft?.rationale ?? null,
-    citedSectionIds: r.draft?.citedSectionIds ?? [],
-    toolCalls: toolCallsSchema.parse(r.toolResults),
+    snapshot: keepsSnapshot(result.outcome) && result.snapshot !== null ? snapshotSchema.parse(result.snapshot) : null,
+    reply: result.draft?.reply ?? null,
+    rationale: result.draft?.rationale ?? null,
+    citedSectionIds: result.draft?.citedSectionIds ?? [],
+    toolCalls: toolCallsSchema.parse(result.toolResults),
   };
 }
 
@@ -148,7 +147,7 @@ export async function recordRun(input: {
   prices: PriceTable;
 }): Promise<{ runId: string; costMicros: number }> {
   const { result } = input;
-  const calls = result.outcome === "error" ? [] : (result as AgentResult).modelCalls.map((c) => modelCallRow(input.prices, c));
+  const calls = result.outcome === "error" ? [] : result.modelCalls.map((c) => modelCallRow(input.prices, c));
   const costMicros = calls.reduce((sum, c) => sum + c.costMicros, 0);
 
   await input.db.insert(runs).values({

@@ -1,9 +1,12 @@
 import { sql } from "drizzle-orm";
 import { pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
+import { priceTable } from "../config/prices";
 import { useTestDb } from "../db/testing/test-db";
 import { inbox, tickets } from "../db/schema";
+import { getRun, recordRun } from "../ledger/runs";
 import { simulateEmail, type DevToolsSettings } from "./dev-tools";
+import { markMessagesProcessed } from "./hand-off";
 import { localInboxAdapter } from "./local-adapter";
 import { getTicketThread, listTickets } from "./queries";
 import { registerTicketDataTable, resetTicketData } from "./reset";
@@ -82,6 +85,45 @@ describe("resetTicketData", () => {
 
     expect(result).toMatchObject({ outcome: "synced", ingested: 0, duplicate: 0 });
     expect(await listTickets({ db: db() })).toEqual([]);
+  });
+
+  it("deletes recorded Runs and their model calls, including a Run that handled a Message", async () => {
+    const ticketId = await simulate("Where is my order?");
+    const runId = "0193f9c0-0000-7000-8000-000000000002";
+    await recordRun({
+      db: db(),
+      runId,
+      ticketId,
+      result: {
+        intents: [],
+        confidence: null,
+        extracted: null,
+        flags: [],
+        route: "escalate",
+        reasonCodes: ["classify_failed"],
+        snapshot: null,
+        draft: null,
+        toolCalls: [],
+        toolResults: [],
+        actions: [],
+        modelCalls: [{ role: "classify", modelId: "gpt-6-luna", attempt: 1, step: null, usage: undefined, elapsedMs: null }],
+        thresholdSides: null,
+        retryable: false,
+        outcome: "classify_failed",
+      },
+      startedAt: now,
+      finishedAt: now,
+      attempt: 1,
+      trace: null,
+      prices: priceTable,
+    });
+    const thread = await getTicketThread({ db: db(), ticketId });
+    await markMessagesProcessed({ db: db(), messageIds: thread!.messages.map((m) => m.id), runId, now });
+
+    await resetTicketData({ db: db(), adapter: adapter(), now: later });
+
+    expect(await listTickets({ db: db() })).toEqual([]);
+    expect(await getRun({ db: db(), runId })).toBeNull();
   });
 
   it("works with no Inbox recorded", async () => {

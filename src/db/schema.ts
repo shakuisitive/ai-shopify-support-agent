@@ -17,7 +17,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
-import { OUTCOMES, ROUTES } from "../agent/result";
+import { OUTCOMES, ROUTES, type Route } from "../agent/result";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer | Uint8Array }>({
   dataType: () => "bytea",
@@ -284,7 +284,7 @@ export const runs = pgTable(
     extracted: jsonb("extracted"),
     flags: text("flags").array().notNull(),
     /** Null only for an `error` Run, which never reached routing. */
-    route: text("route"),
+    route: text("route").$type<Route>(),
     /** In the order routing produced them. `history_truncated` among them marks a capped thread. */
     reasonCodes: text("reason_codes").array().notNull(),
     snapshot: jsonb("snapshot"),
