@@ -3,6 +3,7 @@ import { Button } from "../../components/ui/button";
 import { appDb } from "../../src/db/app-db";
 import { listTickets, queueOfStatus, type TicketListRow } from "../../src/inbox/queries";
 import { requireOperator } from "../../src/operators/require-operator";
+import { ticketsNeedYouLabel } from "./home-text";
 import { queueFromParam, ticketHref } from "./_workspace/queues";
 import { waitText } from "./_workspace/wait-time";
 import { Workspace } from "./_workspace/workspace";
@@ -17,12 +18,13 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     listTickets({ db, queue: "needs_operator" }),
   ]);
   const longest = longestWaiting(awaiting[0], handedToYou[0]);
+  const needYou = awaiting.length + handedToYou.length;
 
   return (
     <Workspace operatorName={operator.name} queue={queue} now={now}>
       <div className="flex flex-1 flex-col items-center justify-center p-10 text-center">
-        <div className="text-5xl font-semibold tracking-tight tabular-nums">{awaiting.length + handedToYou.length}</div>
-        <div className="mt-1 text-slate-500">Tickets need you</div>
+        <div className="text-5xl font-semibold tracking-tight tabular-nums">{needYou}</div>
+        <div className="mt-1 text-slate-500">{ticketsNeedYouLabel(needYou)}</div>
         <div className="mt-6 flex gap-8 text-sm">
           <div>
             <b className="text-amber-700">{awaiting.length}</b> awaiting approval
