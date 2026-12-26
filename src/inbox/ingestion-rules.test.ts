@@ -215,6 +215,58 @@ describe("mail from the Inbox address with SENT", () => {
   });
 });
 
+describe("a Message whose Message-ID is already stored on its Ticket", () => {
+  const replyId = "<reply-1@mail.demo-store.test>";
+
+  it("is a duplicate when the store's reply arrives again under another Gmail id, in a later sync", async () => {
+    const { threadId } = await queue();
+    await sync();
+    const reply = {
+      threadId,
+      labels: ["SENT"],
+      fromHeader: `"Demo Store" <${inboxAddress}>`,
+      subject: "Re: Where is my order?",
+      textBody: "It ships tomorrow.",
+      internalDate: minutesLater(10),
+      rfcMessageId: replyId,
+    };
+    await queue(reply);
+    expect(await sync({ at: minutesLater(11) })).toMatchObject({ outbound: 1, duplicate: 0 });
+    await queue(reply);
+
+    expect(await sync({ at: minutesLater(12) })).toMatchObject({ outbound: 0, duplicate: 1 });
+    expect((await onlyThread()).messages.map((m) => m.direction)).toEqual(["inbound", "outbound"]);
+  });
+
+  it("is a duplicate for a customer's email too, in the same sync", async () => {
+    const { threadId } = await queue({ rfcMessageId: "<first@demo-store.test>" });
+    await sync();
+    const followUp = { threadId, rfcMessageId: "<second@demo-store.test>", internalDate: minutesLater(5) };
+    await queue(followUp);
+    await queue(followUp);
+
+    expect(await sync({ at: minutesLater(6) })).toMatchObject({ ingested: 1, duplicate: 1 });
+    expect((await onlyThread()).messages).toHaveLength(2);
+  });
+
+  it("is stored when the same Message-ID is on another Ticket", async () => {
+    await queue({ rfcMessageId: replyId });
+    await queue({ rfcMessageId: replyId });
+
+    expect(await sync()).toMatchObject({ ingested: 2, duplicate: 0 });
+    expect(await listTickets({ db: db() })).toHaveLength(2);
+  });
+
+  it("is stored each time when it has no Message-ID", async () => {
+    const { threadId } = await queue();
+    await sync();
+    await queue({ threadId, rfcMessageId: null, internalDate: minutesLater(5) });
+    await queue({ threadId, rfcMessageId: null, internalDate: minutesLater(5) });
+
+    expect(await sync({ at: minutesLater(6) })).toMatchObject({ ingested: 2, duplicate: 0 });
+  });
+});
+
 async function moveTo(ticketId: string, to: TicketStatus) {
   const result = await transitionTicketStatus({
     db: db(),
@@ -296,6 +348,33 @@ describe("a Message body", () => {
     await sync();
 
     expect((await onlyThread()).messages[0]?.newContent).toBe("It's a medium.");
+  });
+
+  it("drops a Gmail attribution line wrapped right after the < of the sender's address", async () => {
+    await queue({
+      textBody: [
+        "Thanks, that works for me.",
+        "",
+        "On Sat, Dec 26, 2026 at 11:48 PM Alice Morgan <",
+        "alice@demo-store.test> wrote:",
+        "",
+        "> Could you change the delivery address?",
+      ].join("\n"),
+    });
+    await sync();
+
+    const { newContent } = (await onlyThread()).messages[0]!;
+    expect(newContent).toBe("Thanks, that works for me.");
+    expect(newContent).not.toContain("alice@demo-store.test");
+  });
+
+  it("drops a wrapped Gmail attribution line that ends the email", async () => {
+    await queue({
+      textBody: ["Thanks, that works for me.", "", "On Sat, Dec 26, 2026 at 11:48 PM Alice Morgan <", "alice@demo-store.test> wrote:"].join("\n"),
+    });
+    await sync();
+
+    expect((await onlyThread()).messages[0]?.newContent).toBe("Thanks, that works for me.");
   });
 
   it("keeps a customer's own line that starts with On, even above one ending in wrote:", async () => {

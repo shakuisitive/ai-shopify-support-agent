@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/db";
 import { messages, tickets, type MessageDirection, type TicketStatus } from "../db/schema";
 import type { ParsedMessage } from "./adapter";
@@ -9,7 +9,7 @@ import { looksLikeUuid } from "./ticket-id";
 
 export type IngestResult =
   | { kind: "ingested"; direction: MessageDirection; ticketId: string; messageId: string; newTicket: boolean }
-  /** The Gmail message id is already stored. */
+  /** The Gmail message id is already stored, or the Message-ID header is already on the same Ticket. */
   | { kind: "duplicate" }
   | { kind: "skipped"; reason: SkipReason };
 
@@ -33,7 +33,8 @@ class AlreadyStored extends Error {}
  * an `X-Action-Id` it is one of our own sends and keeps that Action id. Without one it is an
  * Operator's reply typed in Gmail, which marks the Ticket `answered` unless it is `executing` or
  * `closed` (or already `answered`). Only our sender sets that header, so a malformed one still means
- * a reply reached the customer, and it is treated as an Operator's reply. A Gmail message id seen before is ignored.
+ * a reply reached the customer, and it is treated as an Operator's reply. A Gmail message id seen before is
+ * ignored, and so is a Message-ID header already stored on the same Ticket.
  */
 export async function ingestMessage(input: {
   db: Db;
@@ -66,6 +67,15 @@ export async function ingestMessage(input: {
         .where(eq(tickets.gmailThreadId, message.gmailThreadId))
         .for("update");
       const newTicket = !ticket;
+      // Gmail can expose one email under two message ids; its Message-ID header is the same.
+      if (ticket && message.rfcMessageId) {
+        const [sameEmail] = await tx
+          .select({ id: messages.id })
+          .from(messages)
+          .where(and(eq(messages.ticketId, ticket.id), eq(messages.rfcMessageId, message.rfcMessageId)))
+          .limit(1);
+        if (sameEmail) return { kind: "duplicate" } as const;
+      }
       if (!ticket) {
         if (direction === "outbound") return { kind: "skipped", reason: "outbound_unknown_thread" } as const;
         [ticket] = await tx
