@@ -4,9 +4,10 @@ import { describe, expect, it } from "vitest";
 import type { AgentResult } from "../agent/result";
 import type { TicketInput } from "../agent/ticket-input";
 import { priceTable } from "../config/prices";
-import { actions, messages, tickets } from "../db/schema";
+import { actions, messages, runs, tickets } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
 import { ingestMessage } from "../inbox/ingest";
+import { transitionTicketStatus } from "../inbox/status";
 import { parsedMessage } from "../inbox/testing/parsed-message";
 import { auditTrailForTicket } from "../ledger/audit-entries";
 import { getRun } from "../ledger/runs";
@@ -112,6 +113,7 @@ describe("processTicket", () => {
       await expect(processTicket({ ticketId, deps })).resolves.toEqual({ kind: "unknown_ticket" });
 
       expect(asked).toEqual([]);
+      expect(await db().select().from(runs)).toEqual([]);
       expect(logged).toHaveLength(1);
       expect(logged[0]).toContain(ticketId);
     },
@@ -207,6 +209,20 @@ describe("processTicket", () => {
     expect((await actionsOf(runId)).map((a) => a.state)).toEqual(["approved"]);
     expect((await ticketRow(ticketId)).status).toBe("executing");
     expect(logged.some((line) => line.includes(runId))).toBe(true);
+  });
+
+  it("sends no executeRun for an Auto Run whose Ticket was answered while the agent ran, as it stored no Actions", async () => {
+    const { ticketId } = await customerWrites("thread-answered-mid-run");
+    const { deps, sent } = depsWith(async () => {
+      await transitionTicketStatus({ db: db(), ticketId, from: "processing", to: "answered", actor: { by: "ingestion" }, now: at(30) });
+      return result();
+    });
+
+    const runId = await ranRunId(await processTicket({ ticketId, deps }));
+
+    expect(await actionsOf(runId)).toEqual([]);
+    expect((await ticketRow(ticketId)).status).toBe("answered");
+    expect(sent).toEqual([]);
   });
 
   it("hands an Escalate Run to the Operator with its first Reason code, keeping the Draft as the suggestion", async () => {

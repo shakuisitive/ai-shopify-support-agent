@@ -74,7 +74,7 @@ export async function processTicket(input: { ticketId: string; deps: ProcessTick
   const target = ROUTE_TARGETS[result.route];
   const planned = actionsForRun(result, { ticketId, newActionId: deps.newId });
 
-  await db.transaction(async (tx) => {
+  const storedActions = await db.transaction(async (tx) => {
     await recordRun({ db: tx, runId, ticketId, result, startedAt, finishedAt, attempt: 1, trace: null, prices: deps.prices });
     await markMessagesProcessed({ db: tx, messageIds, runId, now: finishedAt });
     const moved = await transitionTicketStatus({
@@ -90,12 +90,12 @@ export async function processTicket(input: { ticketId: string; deps: ProcessTick
       throw new Error(`processTicket: the Ticket couldn't move to ${target.ticket} (${moved.why})`);
     }
     // A Ticket that left `processing` while the agent ran keeps its new status and gets no plan.
-    if (moved.changed && target.actions !== null) {
-      await createActions({ db: tx, runId, actions: planned, state: target.actions, actor: ROUTING_RULES, now: finishedAt });
-    }
+    if (!moved.changed || target.actions === null) return 0;
+    await createActions({ db: tx, runId, actions: planned, state: target.actions, actor: ROUTING_RULES, now: finishedAt });
+    return planned.length;
   });
 
-  if (result.route === "auto" && planned.length > 0) {
+  if (result.route === "auto" && storedActions > 0) {
     try {
       await deps.jobs.executeRun({ runId });
     } catch (error) {
