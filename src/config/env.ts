@@ -132,33 +132,37 @@ export const modelSettings = {
   LMNR_PROJECT_API_KEY: nonEmpty.optional(),
 };
 
-const envSchema = z
-  .object({
-    DATABASE_URL: databaseUrlSetting,
-    ...shopifySettings,
-    ...signInSessionSettings,
-    /** Only behind a reverse proxy that appends X-Forwarded-For; otherwise a client could pick its own IP. */
-    TRUST_PROXY: trueOrFalse,
-    ...devToolsSettings,
-    ...gmailSettings,
-    /** How often the worker polls the Inbox, in seconds. */
-    INBOX_POLL_SECONDS: z.coerce.number().int().min(5).default(60),
-    ...modelSettings,
-    /** Needed to build trace links. */
-    LMNR_PROJECT_ID: nonEmpty.optional(),
-    /** How many days Laminar keeps a trace; older Runs' links are shown as likely expired. */
-    TRACE_RETENTION_DAYS: z
-      .string()
-      .regex(/^\d+$/, "must be a whole number of days")
-      .transform(Number)
-      .pipe(z.number().int().positive())
-      .default(DEFAULT_TRACE_RETENTION_DAYS),
-  })
-  .superRefine((settings, ctx) => {
-    idleWithinAbsolute(settings, ctx);
-    noDevToolsInProduction(settings, ctx);
-    gmailSettingsForGmailAdapter(settings, ctx);
-  });
+/** Every setting the web app and the worker share. */
+export const appSettings = {
+  DATABASE_URL: databaseUrlSetting,
+  ...shopifySettings,
+  ...signInSessionSettings,
+  /** Only behind a reverse proxy that appends X-Forwarded-For; otherwise a client could pick its own IP. */
+  TRUST_PROXY: trueOrFalse,
+  ...devToolsSettings,
+  ...gmailSettings,
+  /** How often the worker polls the Inbox, in seconds. */
+  INBOX_POLL_SECONDS: z.coerce.number().int().min(5).default(60),
+  ...modelSettings,
+  /** Needed to build trace links. */
+  LMNR_PROJECT_ID: nonEmpty.optional(),
+  /** How many days Laminar keeps a trace; older Runs' links are shown as likely expired. */
+  TRACE_RETENTION_DAYS: z
+    .string()
+    .regex(/^\d+$/, "must be a whole number of days")
+    .transform(Number)
+    .pipe(z.number().int().positive())
+    .default(DEFAULT_TRACE_RETENTION_DAYS),
+};
+
+/** The checks across the shared settings, which any loader holding `appSettings` runs too. */
+export function appSettingsRules(settings: z.output<z.ZodObject<typeof appSettings>>, ctx: z.RefinementCtx): void {
+  idleWithinAbsolute(settings, ctx);
+  noDevToolsInProduction(settings, ctx);
+  gmailSettingsForGmailAdapter(settings, ctx);
+}
+
+const envSchema = z.object(appSettings).superRefine(appSettingsRules);
 
 export type Env = z.infer<typeof envSchema>;
 
