@@ -47,10 +47,7 @@ export function ticketResolution(input: {
 }): Resolution | null {
   if (input.status !== "answered" && input.status !== "closed") return null;
 
-  const runOfAction = new Map<string, string>();
-  for (const e of input.entries) {
-    if (e.actionId !== null && e.runId !== null && !runOfAction.has(e.actionId)) runOfAction.set(e.actionId, e.runId);
-  }
+  const runOfAction = runsOfActions(input.entries);
   const withdrawn = withdrawnRunIds(input.entries, runOfAction);
   const runs = input.runs.filter((run) => !withdrawn.has(run.id));
   // Only entries about an Action go with a withdrawn Run; a Ticket status change always counts.
@@ -76,8 +73,27 @@ export function ticketResolution(input: {
   return null;
 }
 
-/** The Runs that made at least one Action and saw every one of them end `superseded` or `stale`. */
-function withdrawnRunIds(entries: readonly ResolutionEntry[], runOfAction: ReadonlyMap<string, string>): Set<string> {
+/** The audit entry fields that decide which Runs are withdrawn. */
+export type WithdrawalEntry = Pick<ResolutionEntry, "kind" | "runId" | "actionId" | "toState">;
+
+/** The Run that made each Action, from the first entry naming both. */
+function runsOfActions(entries: readonly WithdrawalEntry[]): Map<string, string> {
+  const runOfAction = new Map<string, string>();
+  for (const e of entries) {
+    if (e.actionId !== null && e.runId !== null && !runOfAction.has(e.actionId)) runOfAction.set(e.actionId, e.runId);
+  }
+  return runOfAction;
+}
+
+/**
+ * The withdrawn Runs: those that made at least one Action and saw every one of them end
+ * `superseded` or `stale`. `entries` are audit entries oldest first, and must hold every entry
+ * about each Action they name.
+ */
+export function withdrawnRunIds(
+  entries: readonly WithdrawalEntry[],
+  runOfAction: ReadonlyMap<string, string> = runsOfActions(entries),
+): Set<string> {
   const lastState = new Map<string, ActionState | TicketStatus>();
   for (const e of entries) {
     if (e.actionId !== null && (e.kind === "action_state" || e.kind === "send_retried")) lastState.set(e.actionId, e.toState);
