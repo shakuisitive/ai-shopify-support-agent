@@ -37,8 +37,8 @@ const WITHDRAWN_STATES: readonly (ActionState | TicketStatus)[] = ["superseded",
  * - Edited: the Operator edited a reply;
  * - Approved: the Operator approved a waiting Action;
  * - Auto-resolved: every sent Action was created `approved` by the routing rules.
- * A withdrawn Run (every Action it made ended `superseded` or `stale`), and every entry about it,
- * counts towards nothing. An answered or closed Ticket that shows none of these has none.
+ * A withdrawn Run (every Action it made ended `superseded` or `stale`), and every entry about its
+ * Actions, counts towards nothing; Ticket status changes always count. An answered or closed Ticket that shows none of these has none.
  */
 export function ticketResolution(input: {
   status: TicketStatus;
@@ -51,12 +51,13 @@ export function ticketResolution(input: {
   for (const e of input.entries) {
     if (e.actionId !== null && e.runId !== null && !runOfAction.has(e.actionId)) runOfAction.set(e.actionId, e.runId);
   }
-  const runOf = (e: ResolutionEntry): string | null => e.runId ?? (e.actionId === null ? null : (runOfAction.get(e.actionId) ?? null));
   const withdrawn = withdrawnRunIds(input.entries, runOfAction);
   const runs = input.runs.filter((run) => !withdrawn.has(run.id));
+  // Only entries about an Action go with a withdrawn Run; a Ticket status change always counts.
   const entries = input.entries.filter((e) => {
-    const runId = runOf(e);
-    return runId === null || !withdrawn.has(runId);
+    if (e.actionId === null) return true;
+    const runId = e.runId ?? runOfAction.get(e.actionId);
+    return runId === undefined || !withdrawn.has(runId);
   });
 
   if (runs.some((run) => run.route === "escalate") || entries.some(isOperatorHandling)) return "operator_handled";
@@ -65,11 +66,11 @@ export function ticketResolution(input: {
     (e) => isActionMove(e) && e.fromState === "awaiting_approval" && e.toState === "approved" && e.actor === "operator",
   );
   if (approvedByOperator) return "approved";
-  const sent = new Set(entries.filter((e) => isActionMove(e) && e.toState === "succeeded").map((e) => e.actionId!));
+  const sent = new Set(entries.filter((e) => isActionMove(e) && e.toState === "succeeded").map((e) => e.actionId));
   const autoCreated = new Set(
     entries
       .filter((e) => isActionMove(e) && e.fromState === null && e.toState === "approved" && e.actor === "routing_rules")
-      .map((e) => e.actionId!),
+      .map((e) => e.actionId),
   );
   if (sent.size > 0 && [...sent].every((id) => autoCreated.has(id))) return "auto_resolved";
   return null;
@@ -113,7 +114,8 @@ function isOperatorHandling(entry: ResolutionEntry): boolean {
   }
 }
 
-const isActionMove = (entry: ResolutionEntry): boolean => entry.kind === "action_state" && entry.actionId !== null;
+const isActionMove = (entry: ResolutionEntry): entry is ResolutionEntry & { actionId: string } =>
+  entry.kind === "action_state" && entry.actionId !== null;
 
 /**
  * The Resolution of each listed Ticket, read in three queries whatever the number of Tickets: their
@@ -146,10 +148,10 @@ export async function resolutionsForTickets(input: {
       .where(inArray(auditEntries.ticketId, ticketIds))
       .orderBy(asc(auditEntries.at), asc(auditEntries.id)),
   ]);
-  const runsByTicket = groupBy(
+  const runsByTicket = groupByTicket(
     runRows.map((row) => ({ ticketId: row.ticketId, item: { id: row.id, route: parseRoute(row.route) } })),
   );
-  const entriesByTicket = groupBy(
+  const entriesByTicket = groupByTicket(
     entryRows.map(({ ticketId, ...entry }) => ({
       ticketId,
       item: {
@@ -171,7 +173,7 @@ export async function resolutionsForTickets(input: {
   );
 }
 
-function groupBy<T>(rows: readonly { ticketId: string; item: T }[]): Map<string, T[]> {
+function groupByTicket<T>(rows: readonly { ticketId: string; item: T }[]): Map<string, T[]> {
   const groups = new Map<string, T[]>();
   for (const row of rows) {
     const group = groups.get(row.ticketId);

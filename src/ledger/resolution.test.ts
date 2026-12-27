@@ -228,6 +228,19 @@ const rows: Row[] = [
     expected: "auto_resolved",
   },
   {
+    name: "an Operator's Close naming a withdrawn Run still makes the Ticket Operator-handled",
+    status: "closed",
+    runs: [approvalRun(RUN_1), autoRun(RUN_2)],
+    entries: [
+      created(SEND_1, RUN_1, "awaiting_approval"),
+      moved(SEND_1, RUN_1, "awaiting_approval", "superseded", "ingestion"),
+      ...autoSent(SEND_2, RUN_2),
+      status("executing", "answered", "executor"),
+      { ...status("answered", "closed", "operator"), runId: RUN_1 },
+    ],
+    expected: "operator_handled",
+  },
+  {
     name: "a Run with one Action left standing is not withdrawn",
     status: "answered",
     runs: [approvalRun()],
