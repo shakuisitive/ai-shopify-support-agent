@@ -28,7 +28,7 @@ import {
 } from "../db/schema";
 import { looksLikeUuid } from "../inbox/ticket-id";
 import { snapshotSchema, type Snapshot } from "../store/snapshot";
-import { modelCallRow } from "./model-call-row";
+import { modelCallRow, type TokenSplit } from "./model-call-row";
 import { traceLikelyExpired } from "./trace-retention";
 
 export { RUN_OUTCOMES, type RunOutcome };
@@ -190,6 +190,11 @@ export async function recordRun(input: {
 
 type RunRow = typeof runs.$inferSelect;
 
+const parseRoute = (route: string | null): Route | null => (route === null ? null : routeSchema.parse(route));
+
+const traceOf = (row: Pick<RunRow, "traceId" | "traceUrl">): RunTrace | null =>
+  row.traceId === null ? null : { traceId: row.traceId, traceUrl: row.traceUrl };
+
 async function readRun(db: Db, row: RunRow): Promise<StoredRun> {
   const calls = await db.select().from(modelCalls).where(eq(modelCalls.runId, row.id)).orderBy(asc(modelCalls.seq));
   return {
@@ -205,7 +210,7 @@ async function readRun(db: Db, row: RunRow): Promise<StoredRun> {
     confidence: row.confidence,
     extracted: row.extracted === null ? null : extractedSchema.parse(row.extracted),
     flags: flagsSchema.parse(row.flags),
-    route: row.route === null ? null : routeSchema.parse(row.route),
+    route: parseRoute(row.route),
     reasonCodes: reasonCodesSchema.parse(row.reasonCodes),
     snapshot: row.snapshot === null ? null : snapshotSchema.parse(row.snapshot),
     reply: row.reply,
@@ -213,7 +218,7 @@ async function readRun(db: Db, row: RunRow): Promise<StoredRun> {
     rationale: row.rationale,
     toolCalls: toolCallsSchema.parse(row.toolCalls),
     costMicros: row.costMicros,
-    trace: row.traceId === null ? null : { traceId: row.traceId, traceUrl: row.traceUrl },
+    trace: traceOf(row),
     modelCalls: calls.map(({ id: _id, runId: _runId, ...call }) => call),
   };
 }
@@ -241,20 +246,11 @@ export async function latestRunForTicket(input: { db: Db; ticketId: string }): P
 export const wasHistoryTruncated = (run: Pick<StoredRun, "reasonCodes">): boolean =>
   run.reasonCodes.includes("history_truncated");
 
-/** Token counts summed over model calls. */
-export interface TokenTotals {
-  inputUncached: number;
-  inputCacheRead: number;
-  inputCacheWrite: number;
-  outputText: number;
-  outputReasoning: number;
-}
-
 /** What one model-call role cost within a Run. */
 export interface RoleCost {
   role: ModelCallRole;
   calls: number;
-  tokens: TokenTotals;
+  tokens: TokenSplit;
   /** Whole micro-dollars. */
   costMicros: number;
 }
@@ -272,7 +268,7 @@ export interface TicketRun {
   reasonCodes: ReasonCode[];
   /** Only the roles the Run used, in call-role order: Classify, its retry, then Draft steps. */
   roles: RoleCost[];
-  tokens: TokenTotals;
+  tokens: TokenSplit;
   /** Whole micro-dollars. */
   costMicros: number;
   trace: RunTrace | null;
@@ -280,9 +276,9 @@ export interface TicketRun {
   traceLikelyExpired: boolean;
 }
 
-const noTokens = (): TokenTotals => ({ inputUncached: 0, inputCacheRead: 0, inputCacheWrite: 0, outputText: 0, outputReasoning: 0 });
+const noTokens = (): TokenSplit => ({ inputUncached: 0, inputCacheRead: 0, inputCacheWrite: 0, outputText: 0, outputReasoning: 0 });
 
-function addTokens(into: TokenTotals, more: TokenTotals): void {
+function addTokens(into: TokenSplit, more: TokenSplit): void {
   into.inputUncached += more.inputUncached;
   into.inputCacheRead += more.inputCacheRead;
   into.inputCacheWrite += more.inputCacheWrite;
@@ -330,14 +326,10 @@ export async function runsForTicket(input: {
     const roles = byRole
       .filter((r) => r.runId === row.id)
       .sort((a, b) => MODEL_CALL_ROLES.indexOf(a.role) - MODEL_CALL_ROLES.indexOf(b.role))
-      .map(({ role, calls, costMicros, ...counts }) => {
-        const tokens = noTokens();
-        addTokens(tokens, counts);
-        return { role, calls, tokens, costMicros };
-      });
+      .map(({ runId: _runId, role, calls, costMicros, ...tokens }) => ({ role, calls, tokens, costMicros }));
     const tokens = noTokens();
     for (const r of roles) addTokens(tokens, r.tokens);
-    const trace = row.traceId === null ? null : { traceId: row.traceId, traceUrl: row.traceUrl };
+    const trace = traceOf(row);
     return {
       id: row.id,
       attempt: row.attempt,
@@ -345,7 +337,7 @@ export async function runsForTicket(input: {
       startedAt: row.startedAt,
       finishedAt: row.finishedAt,
       outcome: row.outcome,
-      route: row.route === null ? null : routeSchema.parse(row.route),
+      route: parseRoute(row.route),
       reasonCodes: reasonCodesSchema.parse(row.reasonCodes),
       roles,
       tokens,
@@ -393,7 +385,7 @@ export async function latestRouteForTickets(input: { db: Db; ticketIds: readonly
       {
         runId: row.runId,
         outcome: row.outcome,
-        route: row.route === null ? null : routeSchema.parse(row.route),
+        route: parseRoute(row.route),
         reasonCodes: reasonCodesSchema.parse(row.reasonCodes),
       },
     ]),
@@ -405,7 +397,7 @@ export async function costForTickets(input: { db: Db; ticketIds: readonly string
   const ticketIds = input.ticketIds.filter(looksLikeUuid);
   if (ticketIds.length === 0) return 0;
   const [row] = await input.db
-    .select({ costMicros: sql<number>`coalesce(sum(${runs.costMicros}), 0)`.mapWith(Number) })
+    .select({ costMicros: summed(runs.costMicros) })
     .from(runs)
     .where(inArray(runs.ticketId, ticketIds));
   return row?.costMicros ?? 0;
