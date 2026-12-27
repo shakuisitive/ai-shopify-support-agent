@@ -21,6 +21,7 @@ import { createApprovalQueues, pgBossApprovalJobs, startApprovalWorkers } from "
 import { startInboxPolling } from "./inbox-poll.js";
 import { laminarTracingPort } from "./laminar-tracing.js";
 import { assertConfiguredModelPriced } from "./model-price-check.js";
+import { withoutDetails } from "./without-details.js";
 
 // Refuses to start without the OpenAI key or with an invalid setting, naming it but never its value.
 const env = loadWorkerEnv();
@@ -68,21 +69,12 @@ const agent = ticketAgent({
 });
 const log = (line: string) => console.log(line);
 
-async function poll(): Promise<void> {
-  try {
-    await syncInbox({
-      db,
-      adapter: inboxReader,
-      now: new Date(),
-      bodyMaxChars: env.INBOX_BODY_MAX_CHARS,
-      log,
-    });
-  } catch (error) {
-    console.error(`inbox sync: failed (${errorName(error)})`);
-    // pg-boss stores a failed job's error, so this one carries nothing from the original.
-    // eslint-disable-next-line preserve-caught-error -- the original's message may quote addresses
-    throw new Error("inbox sync failed");
-  }
+const logError = (line: string) => console.error(line);
+
+function poll(): Promise<void> {
+  return withoutDetails("inbox sync", logError, async () => {
+    await syncInbox({ db, adapter: inboxReader, now: new Date(), bodyMaxChars: env.INBOX_BODY_MAX_CHARS, log });
+  });
 }
 
 let boss: PgBoss | null = null;
@@ -155,7 +147,8 @@ async function shutdown() {
   stopping = true;
   server.close();
   for (const stop of stopRequeueChecks) stop();
-  // Lets a running poll or Run finish; its transaction commits or rolls back as a whole either way.
+  // Gives a running poll or Run up to 20s. Either way its transaction commits or rolls back whole; a
+  // Run cut off here commits nothing, so its Messages stay unprocessed for the sweep to send again.
   await boss?.stop({ graceful: true, timeout: 20_000 }).catch(() => undefined);
   await closeDb().catch(() => undefined);
   // Sends the last spans; bounded because Laminar's own export timeout is 30s.

@@ -1,7 +1,7 @@
 import type { PgBoss } from "pg-boss";
 import type { ApprovalJobs } from "../approval/jobs";
-import { errorName } from "../shared/error-name";
 import { startRepeatingJob } from "./repeating-job";
+import { withoutDetails } from "./without-details";
 
 export const PROCESS_TICKET_QUEUE = "process-ticket";
 export const EXECUTE_RUN_QUEUE = "execute-run";
@@ -13,7 +13,7 @@ export const SWEEP_SINGLETON_KEY = "sweep";
 const PROCESS_TICKET_CONCURRENCY = 2;
 
 /**
- * Creates the queues the approval jobs are sent to, so a send never fails for want of its queue.
+ * Creates the job queues the approval jobs are sent to, so a send never fails for want of its queue.
  *
  * `processTicket` is `stately` with the Ticket id as its singleton key: one job queued and one
  * running per Ticket, so a second send while one is queued returns null and two Runs never overlap
@@ -61,7 +61,7 @@ function ticketIdOf(data: unknown): string | null {
 }
 
 /**
- * Works the `processTicket` queue and starts the sweep's chain, one pass every `sweepSeconds` (see
+ * Works the `processTicket` job queue and starts the sweep's chain, one pass every `sweepSeconds` (see
  * `startRepeatingJob`). Call `createApprovalQueues` first. Returns a function that stops the sweep's
  * requeue check.
  */
@@ -76,7 +76,6 @@ export async function startApprovalWorkers(input: {
   log: (line: string) => void;
   /** How often the worker looks for due jobs. pg-boss's default is 2 seconds. */
   pollingIntervalSeconds?: number;
-  requeueCheckSeconds?: number;
 }): Promise<{ stop: () => void }> {
   const { boss, log } = input;
   const pollingIntervalSeconds = input.pollingIntervalSeconds ?? 2;
@@ -87,14 +86,7 @@ export async function startApprovalWorkers(input: {
       log("processTicket: a job with no Ticket id, completed without running");
       return;
     }
-    try {
-      await input.processTicket(ticketId);
-    } catch (error) {
-      log(`processTicket: failed for Ticket ${ticketId} (${errorName(error)})`);
-      // pg-boss stores a failed job's error, so this one carries nothing from the original.
-      // eslint-disable-next-line preserve-caught-error -- the original's message may quote a customer's words
-      throw new Error("processTicket failed");
-    }
+    await withoutDetails(`processTicket for Ticket ${ticketId}`, log, () => input.processTicket(ticketId));
   });
 
   return startRepeatingJob({
@@ -102,18 +94,9 @@ export async function startApprovalWorkers(input: {
     queue: SWEEP_QUEUE,
     singletonKey: SWEEP_SINGLETON_KEY,
     everySeconds: input.sweepSeconds,
-    run: async () => {
-      try {
-        await input.sweep();
-      } catch (error) {
-        log(`sweep: failed (${errorName(error)})`);
-        // eslint-disable-next-line preserve-caught-error -- the original's message may quote query values
-        throw new Error("sweep failed");
-      }
-    },
+    run: () => withoutDetails("sweep", log, input.sweep),
     // One pass reads a few ids and sends a job per waiting Ticket.
     expireInSeconds: 5 * 60,
     pollingIntervalSeconds,
-    requeueCheckSeconds: input.requeueCheckSeconds,
   });
 }

@@ -14,7 +14,7 @@ export interface SweepDeps {
  * One pass of the periodic checks that keep work from being stranded by a lost job or a crash.
  *
  * Sends `processTicket` for every Ticket with a customer Message no Run has handled, oldest waiting
- * first. The queue keeps one job per Ticket, so a Ticket already queued is left as it is; a Ticket
+ * first. The job queue keeps one job per Ticket, so a Ticket already queued is left as it is; a Ticket
  * whose job was lost is picked up here. A failed send is counted and left for the next pass.
  */
 export async function sweep(deps: SweepDeps): Promise<void> {

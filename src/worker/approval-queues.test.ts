@@ -59,7 +59,7 @@ function heldRuns() {
   return { started, release, fail, handler };
 }
 
-describe("the processTicket queue", () => {
+describe("the processTicket job queue", () => {
   it("keeps one queued job per Ticket: a second send while one is queued returns null", async () => {
     expect(await sendProcessTicket(boss, { ticketId: TICKET_A })).not.toBeNull();
     expect(await sendProcessTicket(boss, { ticketId: TICKET_A })).toBeNull();
