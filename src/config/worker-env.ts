@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { appSettings, appSettingsRules } from "./env";
+import type { RetryDelaysSeconds } from "../approval/attempts";
 import { parseSettings } from "./parse-settings";
 
 /** Settings only the worker reads. The web app's loader leaves them out, so it never sees the OpenAI key. */
@@ -8,6 +9,18 @@ const workerSettings = {
   OPENAI_API_KEY: z.string().min(1),
   /** How often the sweep looks for stranded work, in seconds; at least 5, like the Inbox poll. */
   SWEEP_SECONDS: z.coerce.number().int().min(5).default(30),
+  /**
+   * The waits before the second and third attempt of a Run that couldn't reach the store or whose
+   * agent call threw, in whole seconds above 0, like `60,300`.
+   */
+  STORE_RETRY_DELAYS_SECONDS: z
+    .string()
+    .regex(/^\s*[1-9]\d*\s*,\s*[1-9]\d*\s*$/)
+    .transform((value): RetryDelaysSeconds => {
+      const [first, second] = value.split(",").map(Number);
+      return [first ?? 0, second ?? 0];
+    })
+    .default([60, 300]),
 };
 
 const workerEnvSchema = z.object({ ...appSettings, ...workerSettings }).superRefine(appSettingsRules);

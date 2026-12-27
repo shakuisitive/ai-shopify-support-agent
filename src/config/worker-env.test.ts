@@ -46,6 +46,23 @@ describe("loadWorkerEnv", () => {
     expect(error.message).not.toContain(value);
   });
 
+  it("waits 60 then 300 seconds between store-outage attempts by default", () => {
+    expect(loadWorkerEnv(valid).STORE_RETRY_DELAYS_SECONDS).toEqual([60, 300]);
+  });
+
+  it("keeps explicit store-outage delays, spaces allowed", () => {
+    expect(loadWorkerEnv({ ...valid, STORE_RETRY_DELAYS_SECONDS: "5, 20" }).STORE_RETRY_DELAYS_SECONDS).toEqual([5, 20]);
+  });
+
+  it.each(["60", "60,300,900", "abc,300", "0,300", "60,-1", "1.5,3", "60,,300"])(
+    "names STORE_RETRY_DELAYS_SECONDS, never its value, for %j",
+    (value) => {
+      const error = errorFor({ ...valid, STORE_RETRY_DELAYS_SECONDS: value });
+      expect(error.variables).toEqual(["STORE_RETRY_DELAYS_SECONDS"]);
+      expect(error.message).not.toContain(value);
+    },
+  );
+
   it("checks the app settings as the web app does, and never prints a value", () => {
     const error = errorFor({ ...valid, DATABASE_URL: "not a url", OPENAI_API_KEY: undefined });
     expect(error.variables.sort()).toEqual(["DATABASE_URL", "OPENAI_API_KEY"]);
@@ -59,5 +76,6 @@ describe("loadEnv in the web app", () => {
     const env = loadEnv({ ...valid, SWEEP_SECONDS: "10" });
     expect(env).not.toHaveProperty("OPENAI_API_KEY");
     expect(env).not.toHaveProperty("SWEEP_SECONDS");
+    expect(env).not.toHaveProperty("STORE_RETRY_DELAYS_SECONDS");
   });
 });
