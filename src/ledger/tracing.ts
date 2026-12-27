@@ -1,0 +1,123 @@
+/**
+ * Optional tracing for the worker's Runs and execution jobs. Laminar is reached only through a
+ * `TracingPort`, so this module never loads its SDK: the worker passes the real port, tests pass a
+ * stand-in. Tracing is best effort. With no key, or if Laminar fails in any way, the work still runs
+ * once and its value comes back with a null trace.
+ */
+import type { Env } from "../config/env";
+import type { RunTrace } from "./runs";
+import { traceLink } from "./trace-links";
+
+/** The tracing SDK as this module sees it. */
+export interface TracingPort {
+  /** Starts the SDK with the project key and makes it receive the AI SDK's telemetry. */
+  start(projectApiKey: string): Promise<void>;
+  /** Runs `work` inside a new span with the session id; the work's own error comes back out unchanged. */
+  inSpan<T>(span: { name: string; sessionId: string }, work: () => Promise<T>): Promise<T>;
+  /** The trace id of the span open in the current context, or null. */
+  traceId(): string | null;
+  /** Sends any spans still buffered. */
+  stop(): Promise<void>;
+}
+
+export type TracingSettings = Partial<Pick<Env, "LMNR_PROJECT_API_KEY" | "LMNR_PROJECT_ID">>;
+
+export interface Traced<T> {
+  value: T;
+  trace: RunTrace | null;
+}
+
+export interface Tracing {
+  /** False when there is no key or Laminar failed to start. */
+  readonly enabled: boolean;
+  /** Runs `work` inside a trace whose session is `sessionId` (the Ticket id) and returns its value and trace. */
+  withTrace<T>(span: { sessionId: string; name: string }, work: () => Promise<T>): Promise<Traced<T>>;
+  /** Sends buffered spans before the process exits. Never throws. */
+  stop(): Promise<void>;
+}
+
+/** Names only the error's class: a message could quote a request, a key or a customer's words. */
+function errorName(error: unknown): string {
+  return error instanceof Error ? error.name : typeof error;
+}
+
+/** What an inactive or non-recording span reports instead of a trace id. */
+const NO_TRACE = /^[0-]*$/;
+
+const untraced: Tracing = {
+  enabled: false,
+  withTrace: async (_span, work) => ({ value: await work(), trace: null }),
+  stop: async () => undefined,
+};
+
+/**
+ * Starts tracing for the process when a Laminar key is set. Call it once, at start-up; without a key
+ * it does not touch the port at all.
+ */
+export async function startTracing(
+  settings: TracingSettings,
+  port: TracingPort,
+  log: (line: string) => void = console.log,
+): Promise<Tracing> {
+  const projectApiKey = settings.LMNR_PROJECT_API_KEY;
+  if (!projectApiKey) {
+    log("tracing: off (LMNR_PROJECT_API_KEY not set)");
+    return untraced;
+  }
+  try {
+    await port.start(projectApiKey);
+  } catch (error) {
+    log(`tracing: off, Laminar failed to start (${errorName(error)})`);
+    return untraced;
+  }
+  log(settings.LMNR_PROJECT_ID ? "tracing: on" : "tracing: on, without links (LMNR_PROJECT_ID not set)");
+
+  const readTraceId = (): string | null => {
+    try {
+      const id = port.traceId();
+      return id && !NO_TRACE.test(id) ? id : null;
+    } catch {
+      return null;
+    }
+  };
+
+  async function withTrace<T>(span: { sessionId: string; name: string }, work: () => Promise<T>): Promise<Traced<T>> {
+    let traceId: string | null = null;
+    let settled: { ok: true; value: T } | { ok: false; error: unknown } | undefined;
+    try {
+      await port.inSpan({ name: span.name, sessionId: span.sessionId }, async () => {
+        traceId = readTraceId();
+        try {
+          settled = { ok: true, value: await work() };
+          return settled.value;
+        } catch (error) {
+          settled = { ok: false, error };
+          throw error; // so the span records the failure
+        }
+      });
+    } catch (error) {
+      // The work's own error is rethrown below; anything else is Laminar's and is only reported.
+      if (settled === undefined || settled.ok) log(`tracing: span failed (${errorName(error)})`);
+    }
+    // Laminar failed before the work started: run it untraced, still exactly once.
+    if (settled === undefined) return { value: await work(), trace: null };
+    if (!settled.ok) throw settled.error;
+    const id: string | null = traceId;
+    return {
+      value: settled.value,
+      trace: id === null ? null : { traceId: id, traceUrl: traceLink({ projectId: settings.LMNR_PROJECT_ID, traceId: id }) },
+    };
+  }
+
+  return {
+    enabled: true,
+    withTrace,
+    stop: async () => {
+      try {
+        await port.stop();
+      } catch (error) {
+        log(`tracing: flush failed (${errorName(error)})`);
+      }
+    },
+  };
+}

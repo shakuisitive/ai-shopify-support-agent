@@ -7,8 +7,10 @@ import { databaseReachable } from "../db/health.js";
 import { gmailInbox } from "../inbox/gmail-inbox.js";
 import { localInboxAdapter } from "../inbox/local-adapter.js";
 import { syncInbox } from "../inbox/sync.js";
+import { startTracing } from "../ledger/tracing.js";
 import { getStorePolicy } from "../store/policy/index.js";
 import { startInboxPolling } from "./inbox-poll.js";
+import { laminarTracingPort } from "./laminar-tracing.js";
 import { assertConfiguredModelPriced } from "./model-price-check.js";
 
 const env = loadEnv();
@@ -20,9 +22,15 @@ getStorePolicy();
 // Likewise a model with no price would leave every Run's cost unknown, so refuse it before reporting healthy.
 assertConfiguredModelPriced(priceTable, env.MODEL_ID);
 
+// Before any model call, so the AI SDK's telemetry reaches Laminar. Off without a key; a Laminar
+// failure here or later only leaves the work untraced. Runs and execution jobs go through
+// `tracing.withTrace`.
+const tracing = await startTracing(env, laminarTracingPort);
+
 const port = Number(process.env.WORKER_HEALTH_PORT ?? 3001);
 const RESTART_DELAY_MS = 10_000;
 const HEALTH_TIMEOUT_MS = 2_000;
+const TRACING_FLUSH_TIMEOUT_MS = 5_000;
 
 const { db, close: closeDb } = connectDb(env.DATABASE_URL);
 const adapter =
@@ -112,6 +120,8 @@ async function shutdown() {
   // Lets a running poll finish; its transaction commits or rolls back as a whole either way.
   await boss?.stop({ graceful: true, timeout: 20_000 }).catch(() => undefined);
   await closeDb().catch(() => undefined);
+  // Sends the last spans; bounded because Laminar's own export timeout is 30s.
+  await Promise.race([tracing.stop(), new Promise((resolve) => setTimeout(resolve, TRACING_FLUSH_TIMEOUT_MS).unref())]);
   process.exit(0);
 }
 process.on("SIGTERM", () => void shutdown());
