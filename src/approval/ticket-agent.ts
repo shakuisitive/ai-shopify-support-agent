@@ -3,6 +3,7 @@ import type { LanguageModel } from "ai";
 import type { AgentResult } from "../agent/result";
 import { runAgent, type AgentDeps } from "../agent/run-agent";
 import type { TicketInput } from "../agent/ticket-input";
+import type { AgentRunOptions } from "./process-ticket";
 
 /**
  * `runAgent` bound for `processTicket`: the given Store and model, the store clock and timezone,
@@ -15,7 +16,7 @@ export function ticketAgent(deps: {
   model: LanguageModel;
   timeZone: string;
   now: () => Date;
-}): (ticket: TicketInput, options: { modelCallsAllowed: boolean }) => Promise<AgentResult> {
+}): (ticket: TicketInput, options: AgentRunOptions) => Promise<AgentResult> {
   return (ticket, options) =>
     runAgent(ticket, {
       store: deps.store,

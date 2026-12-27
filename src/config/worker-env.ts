@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { appSettings, appSettingsRules } from "./env";
-import type { RetryDelaysSeconds } from "../approval/attempts";
 import { parseSettings } from "./parse-settings";
 
 /** Settings only the worker reads. The web app's loader leaves them out, so it never sees the OpenAI key. */
@@ -16,7 +15,7 @@ const workerSettings = {
   STORE_RETRY_DELAYS_SECONDS: z
     .string()
     .regex(/^\s*[1-9]\d*\s*,\s*[1-9]\d*\s*$/)
-    .transform((value): RetryDelaysSeconds => {
+    .transform((value): readonly [number, number] => {
       const [first, second] = value.split(",").map(Number);
       return [first ?? 0, second ?? 0];
     })
