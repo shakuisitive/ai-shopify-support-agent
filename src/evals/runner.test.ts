@@ -4,12 +4,19 @@ import { join } from "node:path";
 import { createOpenAI } from "@ai-sdk/openai";
 import { MockLanguageModelV4 } from "ai/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ModelCallRecord } from "../agent/result";
 import { parsePriceTable } from "../config/prices";
+import { tickets } from "../db/schema";
+import { useTestDb } from "../db/testing/test-db";
+import { appSpendMicros } from "../ledger/spend";
+import { recordRun } from "../ledger/runs";
+import { closedPortUrl } from "../db/testing/unreachable";
+import { appSpendFromDatabaseUrl, readAppSpend } from "./app-spend";
 import { evalCases } from "./cases";
 import type { EvalCase } from "./eval-case";
 import type { LaminarEvaluation, LaminarPort } from "./laminar";
-import { scoreRun } from "./run-summary";
-import { AGENT_PROVIDER, cacheKeysInUse, parseEvalArgs, replayOnlyModel, runEvals, selectCases, type EvalCaseReport } from "./runner";
+import { describeProjection, describeRunSpend, scoreRun } from "./run-summary";
+import { AGENT_PROVIDER, cacheKeysInUse, parseEvalArgs, replayOnlyModel, runEvals, selectCases, type EvalCaseReport, type SpendSettings } from "./runner";
 import { appendSpend, DEMO_RUN_USAGE, readSpendTotalMicros, SpendCapError, type SpendProjection } from "./spend";
 
 const PROVIDER = AGENT_PROVIDER;
@@ -58,7 +65,7 @@ beforeEach(() => {
 });
 
 /** The price table, an uncapped ledger in the test's folder, and a clock that stands still so Runs compare equal. */
-const metered = (spend: { capMicros?: number; force?: boolean; onProjected?: (p: SpendProjection) => void } = {}) => ({
+const metered = (spend: Partial<Omit<SpendSettings, "ledgerFile">> = {}) => ({
   prices,
   spend: { ledgerFile, force: false, now: () => new Date("2026-12-19T12:00:00Z"), ...spend },
   monotonicMs: () => 0,
@@ -293,6 +300,8 @@ describe("spend metering", () => {
           estimate: { source: "demo", runs: 0, usage: DEMO_RUN_USAGE },
           // 2 Runs × (2,346 input at $0.10/1M + 164 output at $0.50/1M) = 633.2 µ$, rounded once.
           projectedMicros: 633,
+          evalSpentMicros: 0,
+          appSpend: { counted: false, reason: "no-database-url" },
           spentSoFarMicros: 0,
         },
       },
@@ -411,6 +420,158 @@ describe("spend metering", () => {
     await runEvals({ ...metered(), cases: [ALICE], models: { agent: replayOnlyModel({ provider: PROVIDER, modelId: MODEL_ID }) }, cacheMode: "replay", cacheDir: dir });
 
     expect(existsSync(ledgerFile)).toBe(false);
+  });
+});
+
+describe("app spend", () => {
+  const db = useTestDb();
+  const TICKET = "01900000-0000-7000-8000-0000000000a1";
+  const RUN = "01900000-0000-7000-8000-000000000001";
+
+  /** A Run the app recorded with one classify call: 100,000 in at $0.10/1M + 10,000 out at $0.50/1M = 15,000 µ$. */
+  async function appRunCosting15000() {
+    const at = new Date("2026-12-18T09:00:00Z");
+    await db().insert(tickets).values({
+      id: TICKET,
+      gmailThreadId: "thread-a1",
+      subject: "Where is my order?",
+      customerEmail: "dana@demo-store.test",
+      createdAt: at,
+      status: "processing",
+      statusChangedAt: at,
+      statusChangedBy: "ingestion",
+      lastMessageAt: at,
+    });
+    const classify: ModelCallRecord = {
+      role: "classify",
+      modelId: MODEL_ID,
+      attempt: 1,
+      step: null,
+      usage: {
+        inputTokens: 100_000,
+        inputTokenDetails: { noCacheTokens: 100_000, cacheReadTokens: 0, cacheWriteTokens: undefined },
+        outputTokens: 10_000,
+        outputTokenDetails: { textTokens: 10_000, reasoningTokens: 0 },
+        totalTokens: 110_000,
+      },
+      elapsedMs: 800,
+    };
+    await recordRun({
+      db: db(),
+      runId: RUN,
+      ticketId: TICKET,
+      result: {
+        intents: ["other"],
+        confidence: 0.4,
+        extracted: null,
+        flags: [],
+        route: "escalate",
+        reasonCodes: [],
+        snapshot: null,
+        draft: null,
+        toolCalls: [],
+        toolResults: [],
+        actions: [],
+        modelCalls: [classify],
+        thresholdSides: null,
+        retryable: false,
+        outcome: "completed",
+      },
+      startedAt: at,
+      finishedAt: new Date(at.getTime() + 5000),
+      attempt: 1,
+      trace: null,
+      prices,
+    });
+  }
+
+  const fromTestDb = () => readAppSpend({ db: db(), timeoutMs: 5_000 });
+
+  it("adds the database's app spend to the projection and the running total, and writes only eval spend to the ledger", async () => {
+    spentSoFar(5_000);
+    await appRunCosting15000();
+    const model = labeledModel(ALICE);
+    let projection: SpendProjection | undefined;
+
+    const report = await runEvals({
+      ...metered({ appSpend: fromTestDb, onProjected: (p) => (projection = p) }),
+      cases: [ALICE],
+      models: { agent: model },
+      cacheMode: "live",
+      cacheDir: dir,
+    });
+
+    expect(projection).toMatchObject({ evalSpentMicros: 5_000, appSpend: { counted: true, micros: 15_000 }, spentSoFarMicros: 20_000 });
+    const spentMicros = Math.round(18.2 * model.doGenerateCalls.length);
+    expect(report.spend).toMatchObject({ spentMicros, totalMicros: 20_000 + spentMicros });
+    expect(readSpendTotalMicros(ledgerFile)).toBe(5_000 + spentMicros);
+    expect(await appSpendMicros({ db: db() })).toBe(15_000);
+    expect(describeProjection(projection!, undefined)).toContain("spent so far $0.0200 (evals $0.0050 + app $0.0150)");
+    expect(describeRunSpend(report.spend!, model.doGenerateCalls.length)).toContain("total spent $0.0200 (evals $0.0050 + app $0.0150)");
+  });
+
+  it("refuses a run that the app spend takes past the cap, though the eval ledger alone is under it", async () => {
+    spentSoFar(990_000);
+    await appRunCosting15000();
+    const model = labeledModel(ALICE);
+
+    const run = runEvals({ ...metered({ capMicros: 1_000_000, appSpend: fromTestDb }), cases: [ALICE], models: { agent: model }, cacheMode: "live", cacheDir: dir });
+
+    await expect(run).rejects.toThrow(/\$1\.0050 spent so far/);
+    expect(model.doGenerateCalls).toHaveLength(0);
+  });
+
+  it("says app spend is not counted with no database setting, and checks the cap against the eval ledger alone", async () => {
+    spentSoFar(990_000);
+    await appRunCosting15000();
+    let projection: SpendProjection | undefined;
+
+    const report = await runEvals({
+      ...metered({ capMicros: 1_000_000, onProjected: (p) => (projection = p) }),
+      cases: [ALICE],
+      models: { agent: labeledModel(ALICE) },
+      cacheMode: "live",
+      cacheDir: dir,
+    });
+
+    expect(projection).toMatchObject({ evalSpentMicros: 990_000, appSpend: { counted: false, reason: "no-database-url" }, spentSoFarMicros: 990_000 });
+    expect(report.spend!.totalMicros).toBe(990_000 + report.spend!.spentMicros);
+    expect(describeProjection(projection!, 1_000_000)).toContain("app spend not counted (no DATABASE_URL)");
+    expect(describeRunSpend(report.spend!, 0)).toContain("evals only: app spend not counted (no DATABASE_URL); the cap is $1.0000");
+  });
+
+  it("carries on with the eval ledger alone when the database can't be reached, and says so", async () => {
+    spentSoFar(5_000);
+    const unreachable = await closedPortUrl();
+    let projection: SpendProjection | undefined;
+
+    const report = await runEvals({
+      ...metered({ appSpend: () => appSpendFromDatabaseUrl(unreachable, 2_000), onProjected: (p) => (projection = p) }),
+      cases: [ALICE],
+      models: { agent: labeledModel(ALICE) },
+      cacheMode: "live",
+      cacheDir: dir,
+    });
+
+    expect(report.cases[0]!.run.kind).toBe("completed");
+    expect(projection).toMatchObject({ appSpend: { counted: false, reason: "unreachable" }, spentSoFarMicros: 5_000 });
+    expect(describeProjection(projection!, undefined)).toContain("app spend not counted (database unreachable)");
+  });
+
+  it("never asks for app spend in a replay", async () => {
+    await runEvals({ ...metered(), cases: [ALICE], models: { agent: labeledModel(ALICE) }, cacheMode: "live", cacheDir: dir });
+    const appSpend = vi.fn(fromTestDb);
+
+    const replayed = await runEvals({
+      ...metered({ appSpend }),
+      cases: [ALICE],
+      models: { agent: replayOnlyModel({ provider: PROVIDER, modelId: MODEL_ID }) },
+      cacheMode: "replay",
+      cacheDir: dir,
+    });
+
+    expect(replayed.spend).toBeNull();
+    expect(appSpend).not.toHaveBeenCalled();
   });
 });
 

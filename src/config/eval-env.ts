@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { modelSettings } from "./env";
+import { databaseUrlSetting, modelSettings } from "./env";
 import { parseSettings } from "./parse-settings";
 
 export { DEFAULT_MODEL_ID } from "./env";
@@ -7,6 +7,8 @@ export { DEFAULT_MODEL_ID } from "./env";
 const evalEnvSchema = z.object({
   OPENAI_API_KEY: z.string().min(1).optional(),
   ...modelSettings,
+  /** Live runs add the app's model spend from this database to the cap check. Replay never reads it. */
+  DATABASE_URL: databaseUrlSetting.optional(),
 });
 
 export type EvalEnv = z.infer<typeof evalEnvSchema>;

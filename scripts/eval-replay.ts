@@ -1,4 +1,5 @@
-// Runs eval cases from the committed model cache only: no provider, no API key, no .env, no network.
+// Runs eval cases from the committed model cache only: no provider, no API key, no .env, no network,
+// no database.
 // The replies of judge cases that would be sent get the judge's recorded score, compared with the
 // committed hand scores when there are any. Each Run is scored against its labels and the metrics
 // go through the full-set gate: any case or judge score without a recorded answer, or any gated

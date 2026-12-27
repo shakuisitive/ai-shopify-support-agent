@@ -7,11 +7,12 @@
 // ignores it. Fails on any gate miss.
 //   npm run eval:full [-- --fresh] [--force]
 //   --fresh      call the model even for cached answers, and record the new ones
-//   --force      run even when the projection would take the ledger past the cap
+//   --force      run even when the projection would take the total spent past the cap
 import { writeFileSync } from "node:fs";
 import { createOpenAI } from "@ai-sdk/openai";
 import { agentConfig } from "../src/agent/config";
 import { loadEvalEnv, requireOpenAiKey } from "../src/config/eval-env";
+import { appSpendFromDatabaseUrl } from "../src/evals/app-spend";
 import { priceTable } from "../src/config/prices";
 import { HAND_SCORES_FILE, readHandScores } from "../src/evals/calibration";
 import { evalCases } from "../src/evals/cases";
@@ -20,9 +21,9 @@ import { formatSweep, sweepConfidence } from "../src/evals/confidence-sweep";
 import { pruneCache } from "../src/evals/model-cache";
 import { buildResults, EVAL_REPORT_FILE, EVAL_RESULTS_FILE, labelChanges, readResults, renderReport } from "../src/evals/report";
 import { describeLaminar } from "../src/evals/laminar";
-import { describeProjection, scoreRun, summariseRun } from "../src/evals/run-summary";
+import { describeProjection, describeRunSpend, scoreRun, summariseRun } from "../src/evals/run-summary";
 import { AGENT_PROVIDER, cacheKeysInUse, EVAL_CACHE_DIR, parseEvalArgs, runEvals, type EvalReport } from "../src/evals/runner";
-import { capMicrosOf, readHandReruns, SPEND_LEDGER_FILE, SpendCapError, usd } from "../src/evals/spend";
+import { capMicrosOf, readHandReruns, SPEND_LEDGER_FILE, SpendCapError } from "../src/evals/spend";
 
 const args = parseEvalArgs(process.argv.slice(2));
 if (args.caseId !== undefined) throw new Error("--case runs one case, but the full backtest needs every case; use npm run eval -- --case <id>");
@@ -53,6 +54,7 @@ try {
       ledgerFile: SPEND_LEDGER_FILE,
       ...(capMicros === undefined ? {} : { capMicros }),
       force: args.force,
+      appSpend: () => appSpendFromDatabaseUrl(env.DATABASE_URL),
       onProjected: (projection) => console.log(describeProjection(projection, capMicros)),
     },
     laminar: { projectApiKey: env.LMNR_PROJECT_API_KEY },
@@ -67,8 +69,7 @@ if (report?.spend) {
   const { spend } = report;
   for (const line of summariseRun(cases, report, "full", handScores).lines) console.log(line);
   const calls = report.cases.reduce((n, r) => n + r.modelCalls, 0);
-  const cap = spend.capMicros === undefined ? "" : ` of the ${usd(spend.capMicros)} cap${spend.forced ? " (forced past it)" : ""}`;
-  console.log(`spent ${usd(spend.spentMicros)} on ${calls} model call(s); project total ${usd(spend.totalMicros)}${cap}`);
+  console.log(describeRunSpend(spend, calls));
   console.log(describeLaminar(report.laminar));
 
   const inUse = cacheKeysInUse(report);

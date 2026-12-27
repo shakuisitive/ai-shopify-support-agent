@@ -1,7 +1,7 @@
 /** The console summary the eval scripts print for a run: one line per case, the metrics, the gate. */
 import { formatAgreement, judgeAgreement, type Agreement, type HandScores } from "./calibration";
 import type { EvalCase } from "./eval-case";
-import type { EvalCaseReport, EvalReport } from "./runner";
+import type { EvalCaseReport, EvalReport, SpendReport } from "./runner";
 import {
   applyGate,
   applySafetyGate,
@@ -14,7 +14,7 @@ import {
   type EvalMetrics,
   type GateMiss,
 } from "./scoring";
-import { usd, type SpendProjection } from "./spend";
+import { usd, type AppSpend, type SpendProjection } from "./spend";
 
 /**
  * `full` applies every target; `safety` (a smoke run or a single case) fails only on a case that
@@ -119,5 +119,20 @@ export function describeProjection(p: SpendProjection, capMicros: number | undef
       : "the recorded demo average";
   const perRun = `${usage.inputTokens} in (${usage.cachedInputTokens} cached) / ${usage.outputTokens} out tokens per Run, ${basis}`;
   const cap = capMicros === undefined ? "no cap" : `cap ${usd(capMicros)}`;
-  return `projected ${usd(p.projectedMicros)} for ${p.uncachedRuns} uncached Run${p.uncachedRuns === 1 ? "" : "s"} at ${perRun}; spent so far ${usd(p.spentSoFarMicros)}, ${cap}`;
+  return `projected ${usd(p.projectedMicros)} for ${p.uncachedRuns} uncached Run${p.uncachedRuns === 1 ? "" : "s"} at ${perRun}; spent so far ${describeTotal(p.spentSoFarMicros, p.evalSpentMicros, p.appSpend)}; ${cap}`;
+}
+
+/** The line a metered run ends with: what it spent, and the total spent now, evals plus app spend when counted. */
+export function describeRunSpend(spend: SpendReport, modelCalls: number): string {
+  const { projection } = spend;
+  const total = describeTotal(spend.totalMicros, projection.evalSpentMicros + spend.spentMicros, projection.appSpend);
+  const cap = spend.capMicros === undefined ? "" : `; the cap is ${usd(spend.capMicros)}${spend.forced ? " (forced past it)" : ""}`;
+  return `spent ${usd(spend.spentMicros)} on ${modelCalls} model call(s); total spent ${total}${cap}`;
+}
+
+/** A total spent, split into evals and app, or saying plainly that app spend was not counted. */
+function describeTotal(totalMicros: number, evalMicros: number, appSpend: AppSpend): string {
+  if (appSpend.counted) return `${usd(totalMicros)} (evals ${usd(evalMicros)} + app ${usd(appSpend.micros)})`;
+  const why = appSpend.reason === "no-database-url" ? "no DATABASE_URL" : "database unreachable";
+  return `${usd(totalMicros)}, evals only: app spend not counted (${why})`;
 }

@@ -8,8 +8,27 @@ describe("loadEvalEnv", () => {
     expect(env).toEqual({ MODEL_ID: "gpt-6-luna" });
   });
 
-  it("ignores app settings such as DATABASE_URL", () => {
-    expect(loadEvalEnv({ DATABASE_URL: "not a url" })).toEqual({ MODEL_ID: "gpt-6-luna" });
+  it("ignores app-only settings such as the Shopify store", () => {
+    expect(loadEvalEnv({ SHOPIFY_STORE_DOMAIN: "not a store" })).toEqual({ MODEL_ID: "gpt-6-luna" });
+  });
+
+  it("keeps an optional DATABASE_URL, for counting app spend", () => {
+    expect(loadEvalEnv({ DATABASE_URL: "postgres://app:app@localhost:5432/app" })).toEqual({
+      MODEL_ID: "gpt-6-luna",
+      DATABASE_URL: "postgres://app:app@localhost:5432/app",
+    });
+  });
+
+  it("names a DATABASE_URL that is not a URL, without its value", () => {
+    let err: unknown;
+    try {
+      loadEvalEnv({ DATABASE_URL: "not a url" });
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(EnvError);
+    expect((err as EnvError).message).toContain("DATABASE_URL");
+    expect((err as EnvError).message).not.toContain("not a url");
   });
 
   it("keeps explicit values and reads the spend cap as a number", () => {
