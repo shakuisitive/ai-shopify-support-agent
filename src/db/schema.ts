@@ -93,8 +93,13 @@ export type TicketStatus = (typeof TICKET_STATUSES)[number];
 export const INBOX_ADAPTERS = ["gmail", "local"] as const;
 export type InboxAdapterKind = (typeof INBOX_ADAPTERS)[number];
 
-/** Who made a Ticket's last status change: an Operator, ingestion, or a system actor later modules name. */
-export type StatusActor = "operator" | "ingestion" | "routing_rules" | "executor" | "sweep" | "reconcile";
+/** Reason codes that belong to the Ticket rather than to a Run. */
+export const TICKET_REASON_CODES = ["rejected", "action_failed", "order_changed", "reopened"] as const;
+export type TicketReasonCode = (typeof TICKET_REASON_CODES)[number];
+
+/** Who changes a Ticket's status or an Action's state: an Operator, named by id, or a part of the system. */
+export const ACTORS = ["operator", "ingestion", "routing_rules", "executor", "sweep", "reconcile"] as const;
+export type StatusActor = (typeof ACTORS)[number];
 
 export const MESSAGE_DIRECTIONS = ["inbound", "outbound"] as const;
 export type MessageDirection = (typeof MESSAGE_DIRECTIONS)[number];
@@ -356,5 +361,79 @@ export const modelCalls = pgTable(
     ),
     check("model_calls_cost_not_negative", sql`${t.costMicros} >= 0`),
     unique("model_calls_run_id_seq_unique").on(t.runId, t.seq),
+  ],
+);
+
+/**
+ * The nine Action states. All are terminal except `unknown`, which an Operator resolves to
+ * `succeeded` or `failed`. A new Action starts `awaiting_approval`, or `approved` when the routing
+ * rules approved it.
+ */
+export const ACTION_STATES = [
+  "awaiting_approval",
+  "approved",
+  "executing",
+  "succeeded",
+  "failed",
+  "unknown",
+  "rejected",
+  "superseded",
+  "stale",
+] as const;
+export type ActionState = (typeof ACTION_STATES)[number];
+
+/**
+ * What an audit entry records: an Action's state change, a Ticket's status change, an Operator's
+ * edit to a reply, or a failed send retried as a new Action.
+ */
+export const AUDIT_ENTRY_KINDS = ["action_state", "ticket_status", "reply_edited", "send_retried"] as const;
+export type AuditEntryKind = (typeof AUDIT_ENTRY_KINDS)[number];
+
+/**
+ * One fact in a Ticket's trail, appended in the same transaction as the change it records and never
+ * updated or deleted. The id is a UUIDv7, so ids sort by time.
+ */
+export const auditEntries = pgTable(
+  "audit_entries",
+  {
+    id: uuid("id").primaryKey().$defaultFn(() => randomUUIDv7()),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+    kind: text("kind").$type<AuditEntryKind>().notNull(),
+    ticketId: uuid("ticket_id")
+      .notNull()
+      .references(() => tickets.id),
+    runId: uuid("run_id").references(() => runs.id),
+    /** No foreign key yet: the Actions table does not exist so far. */
+    actionId: uuid("action_id"),
+    /** For `send_retried`: the failed Action the new one retries. */
+    relatedActionId: uuid("related_action_id"),
+    actor: text("actor").$type<StatusActor>().notNull(),
+    /** Set exactly when the actor is `operator`. */
+    operatorId: uuid("operator_id").references(() => operators.id),
+    /** Null when the entry records a creation. */
+    fromState: text("from_state"),
+    /** An Action state, or a Ticket status for `ticket_status` entries. */
+    toState: text("to_state").notNull(),
+    /** A Run-level or Ticket-level Reason code. */
+    reasonCode: text("reason_code"),
+    note: text("note"),
+    /** What an outside call returned, or reconcile's evidence; its shape depends on the kind. */
+    detail: jsonb("detail"),
+    traceId: text("trace_id"),
+  },
+  (t) => [
+    check("audit_entries_kind", sql`${t.kind} in (${quotedList(AUDIT_ENTRY_KINDS)})`),
+    check("audit_entries_actor", sql`${t.actor} in (${quotedList(ACTORS)})`),
+    check("audit_entries_operator_id_only_for_operator", sql`(${t.actor} = 'operator') = (${t.operatorId} is not null)`),
+    check(
+      "audit_entries_states",
+      sql`case when ${t.kind} = 'ticket_status'
+        then ${t.toState} in (${quotedList(TICKET_STATUSES)}) and (${t.fromState} is null or ${t.fromState} in (${quotedList(TICKET_STATUSES)}))
+        else ${t.toState} in (${quotedList(ACTION_STATES)}) and (${t.fromState} is null or ${t.fromState} in (${quotedList(ACTION_STATES)}))
+      end`,
+    ),
+    index("audit_entries_ticket_id_at_idx").on(t.ticketId, t.at),
+    index("audit_entries_run_id_idx").on(t.runId),
+    index("audit_entries_action_id_idx").on(t.actionId),
   ],
 );

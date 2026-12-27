@@ -1,0 +1,204 @@
+import { asc, eq } from "drizzle-orm";
+import { z } from "zod";
+import { REASON_CODES, type ReasonCode } from "../agent/result";
+import type { Db } from "../db/db";
+import {
+  ACTION_STATES,
+  ACTORS,
+  AUDIT_ENTRY_KINDS,
+  auditEntries,
+  operators,
+  TICKET_REASON_CODES,
+  TICKET_STATUSES,
+  type ActionState,
+  type AuditEntryKind,
+  type StatusActor,
+  type TicketReasonCode,
+  type TicketStatus,
+} from "../db/schema";
+import { looksLikeUuid } from "../inbox/ticket-id";
+
+export {
+  ACTION_STATES,
+  ACTORS,
+  AUDIT_ENTRY_KINDS,
+  TICKET_STATUSES,
+  type ActionState,
+  type AuditEntryKind,
+  type StatusActor as Actor,
+  type TicketStatus,
+};
+
+/** A system actor: every actor but an Operator. */
+export type SystemActor = Exclude<StatusActor, "operator">;
+
+const actionState = z.enum(ACTION_STATES);
+const ticketStatus = z.enum(TICKET_STATUSES);
+const id = z.uuid();
+
+/**
+ * What an outside call returned for an Action, or the evidence reconcile found. Every field is
+ * optional; nothing else is accepted.
+ */
+const actionStateDetail = z.strictObject({
+  gmailMessageId: z.string().min(1).optional(),
+  shopifyRefundId: z.string().min(1).optional(),
+  shopifyJobId: z.string().min(1).optional(),
+  /** The outside call's error, as it reported it. */
+  error: z.string().min(1).optional(),
+  reconcileEvidence: z.record(z.string(), z.json()).optional(),
+});
+export type ActionStateDetail = z.infer<typeof actionStateDetail>;
+
+const common = {
+  at: z.date(),
+  ticketId: id,
+  runId: id.nullish(),
+  actor: z.enum(ACTORS),
+  /** Required exactly when the actor is `operator`. */
+  operatorId: id.nullish(),
+  reasonCode: z.enum([...REASON_CODES, ...TICKET_REASON_CODES]).nullish(),
+  note: z.string().min(1).nullish(),
+  traceId: z.string().min(1).nullish(),
+};
+
+const entrySchema = z
+  .discriminatedUnion("kind", [
+    z.strictObject({
+      ...common,
+      kind: z.literal("action_state"),
+      actionId: id,
+      /** Null for a creation. */
+      fromState: actionState.nullable(),
+      toState: actionState,
+      detail: actionStateDetail.nullish(),
+    }),
+    z.strictObject({
+      ...common,
+      kind: z.literal("ticket_status"),
+      fromState: ticketStatus,
+      toState: ticketStatus,
+    }),
+    z.strictObject({
+      ...common,
+      kind: z.literal("reply_edited"),
+      runId: id,
+      actionId: id,
+      fromState: actionState,
+      toState: actionState,
+    }),
+    z.strictObject({
+      ...common,
+      kind: z.literal("send_retried"),
+      /** The new Action. */
+      actionId: id,
+      /** The failed original it retries. */
+      relatedActionId: id,
+      fromState: actionState.nullable(),
+      toState: actionState,
+    }),
+  ])
+  .superRefine((entry, ctx) => {
+    if (entry.actor === "operator" && !entry.operatorId) {
+      ctx.addIssue({ code: "custom", path: ["operatorId"], message: "an operator entry must name the Operator" });
+    }
+    if (entry.actor !== "operator" && entry.operatorId) {
+      ctx.addIssue({ code: "custom", path: ["operatorId"], message: `a ${entry.actor} entry must not name an Operator` });
+    }
+    if (entry.kind === "action_state" && entry.fromState === null && !["awaiting_approval", "approved"].includes(entry.toState)) {
+      ctx.addIssue({ code: "custom", path: ["toState"], message: "a new Action starts awaiting_approval or approved" });
+    }
+    if (entry.kind === "send_retried" && entry.actionId === entry.relatedActionId) {
+      ctx.addIssue({ code: "custom", path: ["relatedActionId"], message: "a retry is a new Action, not the failed one" });
+    }
+  });
+
+/**
+ * One audit entry to append. The kind decides which states it names and which ids it needs:
+ * - `action_state`: an Action's state change; a creation has no `fromState` and goes to
+ *   `awaiting_approval` or `approved`. `detail` holds what an outside call returned.
+ * - `ticket_status`: a Ticket's status change.
+ * - `reply_edited`: an Operator edited the reply of a Run's `send_reply` Action.
+ * - `send_retried`: `actionId` is the new Action that retries the failed `relatedActionId`.
+ */
+export type AuditEntryInput = z.input<typeof entrySchema>;
+
+/**
+ * Validates one audit entry and appends it on the given handle, which may be an open transaction;
+ * it opens none of its own, so pass the transaction that makes the change being recorded and the
+ * entry commits or rolls back with it. Throws on an invalid entry and writes nothing. Entries are
+ * never updated or deleted. Returns the new entry's id, a UUIDv7.
+ */
+export async function appendAuditEntry(input: { db: Db; entry: AuditEntryInput }): Promise<{ id: string }> {
+  const entry = entrySchema.parse(input.entry);
+  const [row] = await input.db
+    .insert(auditEntries)
+    .values({
+      at: entry.at,
+      kind: entry.kind,
+      ticketId: entry.ticketId,
+      runId: entry.runId ?? null,
+      actionId: "actionId" in entry ? entry.actionId : null,
+      relatedActionId: "relatedActionId" in entry ? entry.relatedActionId : null,
+      actor: entry.actor,
+      operatorId: entry.operatorId ?? null,
+      fromState: entry.fromState,
+      toState: entry.toState,
+      reasonCode: entry.reasonCode ?? null,
+      note: entry.note ?? null,
+      detail: "detail" in entry ? (entry.detail ?? null) : null,
+      traceId: entry.traceId ?? null,
+    })
+    .returning({ id: auditEntries.id });
+  return { id: row!.id };
+}
+
+/** One entry of a Ticket's trail, as read back. */
+export interface AuditTrailEntry {
+  id: string;
+  at: Date;
+  kind: AuditEntryKind;
+  ticketId: string;
+  runId: string | null;
+  actionId: string | null;
+  relatedActionId: string | null;
+  actor: StatusActor;
+  /** The Operator who acted, named even if since deactivated. Null for a system actor. */
+  operator: { id: string; name: string } | null;
+  /** A Ticket status for `ticket_status` entries, an Action state otherwise. Null for a creation. */
+  fromState: ActionState | TicketStatus | null;
+  toState: ActionState | TicketStatus;
+  reasonCode: ReasonCode | TicketReasonCode | null;
+  note: string | null;
+  /** Only `action_state` entries carry detail. */
+  detail: ActionStateDetail | null;
+  traceId: string | null;
+}
+
+/** A Ticket's audit entries, oldest first, with the acting Operator's name joined in. */
+export async function auditTrailForTicket(input: { db: Db; ticketId: string }): Promise<AuditTrailEntry[]> {
+  if (!looksLikeUuid(input.ticketId)) return [];
+  const rows = await input.db
+    .select({ entry: auditEntries, operatorName: operators.name })
+    .from(auditEntries)
+    .leftJoin(operators, eq(operators.id, auditEntries.operatorId))
+    .where(eq(auditEntries.ticketId, input.ticketId))
+    .orderBy(asc(auditEntries.at), asc(auditEntries.id));
+  return rows.map(({ entry, operatorName }) => ({
+    id: entry.id,
+    at: entry.at,
+    kind: entry.kind,
+    ticketId: entry.ticketId,
+    runId: entry.runId,
+    actionId: entry.actionId,
+    relatedActionId: entry.relatedActionId,
+    actor: entry.actor,
+    operator: entry.operatorId === null ? null : { id: entry.operatorId, name: operatorName ?? "" },
+    fromState: entry.fromState as ActionState | TicketStatus | null,
+    toState: entry.toState as ActionState | TicketStatus,
+    reasonCode: entry.reasonCode as ReasonCode | TicketReasonCode | null,
+    note: entry.note,
+    detail: entry.detail === null ? null : actionStateDetail.parse(entry.detail),
+    traceId: entry.traceId,
+  }));
+}

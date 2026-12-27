@@ -1,12 +1,10 @@
 import { and, eq } from "drizzle-orm";
 import type { ReasonCode } from "../agent/result";
 import type { Db } from "../db/db";
-import { tickets, type StatusActor, type TicketStatus } from "../db/schema";
+import { tickets, type StatusActor, type TicketReasonCode, type TicketStatus } from "../db/schema";
 import { looksLikeTicketId } from "./ticket-id";
 
-/** Reason codes that belong to the Ticket rather than to a Run. */
-export const TICKET_REASON_CODES = ["rejected", "action_failed", "order_changed", "reopened"] as const;
-export type TicketReasonCode = (typeof TICKET_REASON_CODES)[number];
+export { TICKET_REASON_CODES, type TicketReasonCode } from "../db/schema";
 
 /** Why a Ticket is in `needs_operator`: a Run-level code or a Ticket-level one. */
 export type StatusReasonCode = ReasonCode | TicketReasonCode;

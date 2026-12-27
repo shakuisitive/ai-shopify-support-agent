@@ -50,6 +50,13 @@
       "when": 1798325072083,
       "tag": "0006_create_runs_and_model_calls",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798380672636,
+      "tag": "0007_create_audit_entries",
+      "breakpoints": true
     }
   ]
 }
