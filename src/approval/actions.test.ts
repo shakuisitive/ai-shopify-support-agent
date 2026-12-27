@@ -12,7 +12,7 @@ const db = useTestDb();
 const T0 = new Date("2026-12-27T09:00:00.000Z");
 const at = (seconds: number) => new Date(T0.getTime() + seconds * 1000);
 
-/** Every allowed move from the spec, with each actor allowed to make it. */
+/** Every allowed move, with each actor allowed to make it. */
 const ALLOWED: [ActionState, ActionState, StatusActor][] = [
   ["awaiting_approval", "approved", "operator"],
   ["awaiting_approval", "rejected", "operator"],
@@ -121,7 +121,7 @@ describe("createActions", () => {
     ]);
   });
 
-  it("refuses a start state or creator the spec doesn't list, and stores nothing", async () => {
+  it("refuses a start state or creator that isn't allowed, and stores nothing", async () => {
     const { ticketId, runId } = await ticketWithRun(db());
     const id = "01900000-0000-7000-8000-0000000000f2";
     const actions = [{ id, ticketId, kind: "send_reply" as const, seq: 1, payload: serialisePayload(buildSendReply({ actionId: id, ticketId, text: "Hi" })) }];

@@ -1,19 +1,13 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/db";
-import {
-  actions,
-  type ActionFailureReason,
-  type ActionState,
-  type StatusActor,
-  type SystemActor,
-  type WithdrawalReason,
-} from "../db/schema";
+import { actions, type ActionFailureReason, type ActionState, type StatusActor, type WithdrawalReason } from "../db/schema";
+import type { StatusChangeActor } from "../inbox/status";
 import { looksLikeUuid } from "../inbox/ticket-id";
 import { appendAuditEntry, type ActionStateDetail, type AuditEntryInput } from "../ledger/audit-entries";
 import type { ActionKind } from "../store/actions";
 
-/** Who moves an Action: an Operator, named by id, or a part of the system. */
-export type ActionActor = { by: "operator"; operatorId: string } | { by: SystemActor };
+/** Who moves an Action: an Operator, named by id, or a part of the system, as for a Ticket's status. */
+export type ActionActor = StatusChangeActor;
 
 /** The states a new Action may start in, and who may create it there. */
 const CREATIONS: Partial<Record<ActionState, readonly StatusActor[]>> = {
@@ -155,6 +149,8 @@ export type MoveActionResult =
  *
  * Each move appends one `action_state` audit entry in the same transaction (a savepoint when the
  * handle is already a transaction), so the state and its entry commit or roll back together.
+ * `changes` that don't fit the new state (a withdrawal reason on a claim, say) are refused by the
+ * table's checks with a throw, writing nothing.
  */
 export async function moveAction(input: {
   db: Db;

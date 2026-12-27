@@ -399,9 +399,12 @@ export const WITHDRAWAL_REASONS = [
 ] as const;
 export type WithdrawalReason = (typeof WITHDRAWAL_REASONS)[number];
 
-/** Why an Action failed, when the reason is one the app names itself rather than the outside side's message. */
+/** Why an Action failed, when the app names the reason itself rather than passing on Shopify's or Gmail's message. */
 export const ACTION_FAILURE_REASONS = ["store_unavailable", "inbox_disconnected"] as const;
 export type ActionFailureReason = (typeof ACTION_FAILURE_REASONS)[number];
+
+/** The states of an Action withdrawn without ever running. */
+const WITHDRAWN_STATES = ["superseded", "stale"] as const satisfies readonly ActionState[];
 
 /** States an Action can only reach through its claim, so it has a claim time. */
 const CLAIMED_STATES = ["executing", "succeeded", "unknown"] as const satisfies readonly ActionState[];
@@ -440,7 +443,7 @@ export const actions = pgTable(
     /** The Gmail message id, Shopify refund id or cancel job id. */
     outsideRef: text("outside_ref"),
     failureReasonCode: text("failure_reason_code").$type<ActionFailureReason>(),
-    /** What the outside side said, shown to the Operator and never logged. */
+    /** What Shopify or Gmail said, shown to the Operator and never logged. */
     failureText: text("failure_text"),
     /** Reconcile's last check: when, what it read, and whether it confirmed the Action happened. */
     reconcileResult: jsonb("reconcile_result"),
@@ -471,7 +474,7 @@ export const actions = pgTable(
     ),
     check(
       "actions_withdrawn_because",
-      sql`${t.withdrawnBecause} is null or (${t.withdrawnBecause} in (${quotedList(WITHDRAWAL_REASONS)}) and ${t.state} in ('superseded', 'stale'))`,
+      sql`${t.withdrawnBecause} is null or (${t.withdrawnBecause} in (${quotedList(WITHDRAWAL_REASONS)}) and ${t.state} in (${quotedList(WITHDRAWN_STATES)}))`,
     ),
     check("actions_changed_fields_only_when_stale", sql`${t.changedFields} is null or ${t.state} = 'stale'`),
     // Its index also serves lookups by Run alone.
