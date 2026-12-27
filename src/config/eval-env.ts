@@ -1,22 +1,12 @@
 import { z } from "zod";
+import { modelSettings } from "./env";
 import { parseSettings } from "./parse-settings";
 
-/** The model evals use when `MODEL_ID` is unset. */
-export const DEFAULT_MODEL_ID = "gpt-6-luna";
-
-const nonEmpty = z.string().min(1);
+export { DEFAULT_MODEL_ID } from "./env";
 
 const evalEnvSchema = z.object({
-  OPENAI_API_KEY: nonEmpty.optional(),
-  MODEL_ID: nonEmpty.default(DEFAULT_MODEL_ID),
-  /** Unset means no cap. */
-  MODEL_SPEND_CAP_USD: z
-    .string()
-    .regex(/^\d+(\.\d+)?$/, "must be a non-negative USD amount")
-    .transform(Number)
-    .optional(),
-  /** Laminar is used only when this is set. */
-  LMNR_PROJECT_API_KEY: nonEmpty.optional(),
+  OPENAI_API_KEY: z.string().min(1).optional(),
+  ...modelSettings,
 });
 
 export type EvalEnv = z.infer<typeof evalEnvSchema>;

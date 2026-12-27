@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EnvError, loadEnv } from "./env";
+import { EnvError, loadEnv, spendCapMicros } from "./env";
 
 const valid = {
   DATABASE_URL: "postgres://user:pw-secret-1@localhost:5432/app",
@@ -262,5 +262,63 @@ describe("loadEnv Gmail connection settings", () => {
     const err = errorFor({ ...valid, GMAIL_REDIRECT_URI: "nope" });
     expect(err.message).not.toContain(valid.GMAIL_CLIENT_SECRET);
     expect(err.message).not.toContain(valid.INBOX_TOKEN_KEY);
+  });
+});
+
+describe("loadEnv model, spend cap and tracing settings", () => {
+  it("defaults to gpt-6-luna, no cap, no Laminar and 7 days of trace retention", () => {
+    const env = loadEnv(valid);
+    expect(env.MODEL_ID).toBe("gpt-6-luna");
+    expect(env.MODEL_SPEND_CAP_USD).toBeUndefined();
+    expect(spendCapMicros(env)).toBeNull();
+    expect(env.LMNR_PROJECT_API_KEY).toBeUndefined();
+    expect(env.LMNR_PROJECT_ID).toBeUndefined();
+    expect(env.TRACE_RETENTION_DAYS).toBe(7);
+  });
+
+  it("treats empty strings as unset", () => {
+    const env = loadEnv({
+      ...valid,
+      MODEL_ID: "",
+      MODEL_SPEND_CAP_USD: "",
+      LMNR_PROJECT_API_KEY: "",
+      LMNR_PROJECT_ID: "",
+      TRACE_RETENTION_DAYS: "",
+    });
+    expect(env.MODEL_ID).toBe("gpt-6-luna");
+    expect(spendCapMicros(env)).toBeNull();
+    expect(env.TRACE_RETENTION_DAYS).toBe(7);
+  });
+
+  it("keeps explicit values and gives the cap in whole micro-dollars", () => {
+    const env = loadEnv({
+      ...valid,
+      MODEL_ID: "another-model",
+      MODEL_SPEND_CAP_USD: "2.50",
+      LMNR_PROJECT_API_KEY: "fake-laminar-key",
+      LMNR_PROJECT_ID: "fake-laminar-project",
+      TRACE_RETENTION_DAYS: "30",
+    });
+    expect(env.MODEL_ID).toBe("another-model");
+    expect(spendCapMicros(env)).toBe(2_500_000);
+    expect(env.LMNR_PROJECT_API_KEY).toBe("fake-laminar-key");
+    expect(env.LMNR_PROJECT_ID).toBe("fake-laminar-project");
+    expect(env.TRACE_RETENTION_DAYS).toBe(30);
+  });
+
+  it("accepts a zero cap, which allows no model calls at all", () => {
+    expect(spendCapMicros(loadEnv({ ...valid, MODEL_SPEND_CAP_USD: "0" }))).toBe(0);
+  });
+
+  it.each(["lots-of-money", "-1", "1,00", "$5"])("names MODEL_SPEND_CAP_USD, never its value, when it is %j", (bad) => {
+    const err = errorFor({ ...valid, MODEL_SPEND_CAP_USD: bad });
+    expect(err.variables).toEqual(["MODEL_SPEND_CAP_USD"]);
+    expect(err.message).not.toContain(bad);
+  });
+
+  it.each(["0", "-3", "seven", "1.5", "7days"])("names TRACE_RETENTION_DAYS, never its value, when it is %j", (bad) => {
+    const err = errorFor({ ...valid, TRACE_RETENTION_DAYS: bad });
+    expect(err.variables).toEqual(["TRACE_RETENTION_DAYS"]);
+    expect(err.message).not.toContain(bad);
   });
 });

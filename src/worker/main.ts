@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { PgBoss } from "pg-boss";
 import { loadEnv } from "../config/env.js";
+import { assertModelPriced, priceTable } from "../config/prices.js";
 import { connectDb } from "../db/db.js";
 import { databaseReachable } from "../db/health.js";
 import { gmailInbox } from "../inbox/gmail-inbox.js";
@@ -14,6 +15,9 @@ const env = loadEnv();
 // Parse the Store policy now so a missing or invalid file stops the worker at
 // startup, before it reports healthy, not on the first Draft.
 getStorePolicy();
+
+// Likewise a model with no price would leave every Run's cost unknown, so refuse it before reporting healthy.
+assertModelPriced(priceTable, env.MODEL_ID);
 
 const port = Number(process.env.WORKER_HEALTH_PORT ?? 3001);
 const RESTART_DELAY_MS = 10_000;
