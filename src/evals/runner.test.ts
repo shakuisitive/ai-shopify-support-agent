@@ -8,9 +8,9 @@ import type { ModelCallRecord } from "../agent/result";
 import { parsePriceTable } from "../config/prices";
 import { tickets } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
+import { closedPortUrl } from "../db/testing/unreachable";
 import { appSpendMicros } from "../ledger/spend";
 import { recordRun } from "../ledger/runs";
-import { closedPortUrl } from "../db/testing/unreachable";
 import { appSpendFromDatabaseUrl, readAppSpend } from "./app-spend";
 import { evalCases } from "./cases";
 import type { EvalCase } from "./eval-case";
@@ -554,8 +554,8 @@ describe("app spend", () => {
     });
 
     expect(report.cases[0]!.run.kind).toBe("completed");
-    expect(projection).toMatchObject({ appSpend: { counted: false, reason: "unreachable" }, spentSoFarMicros: 5_000 });
-    expect(describeProjection(projection!, undefined)).toContain("app spend not counted (database unreachable)");
+    expect(projection).toMatchObject({ appSpend: { counted: false, reason: "unreadable" }, spentSoFarMicros: 5_000 });
+    expect(describeProjection(projection!, undefined)).toContain("app spend not counted (database could not be read)");
   });
 
   it("never asks for app spend in a replay", async () => {

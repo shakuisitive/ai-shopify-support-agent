@@ -94,7 +94,7 @@ export interface SpendProjection {
  * The app's model spend as the eval runner sees it. Eval spend stays in the ledger file; the app's
  * is read from its database, and is left out when there is no database setting or it can't be read.
  */
-export type AppSpend = { counted: true; micros: number } | { counted: false; reason: "no-database-url" | "unreachable" };
+export type AppSpend = { counted: true; micros: number } | { counted: false; reason: "no-database-url" | "unreadable" };
 
 export const APP_SPEND_NOT_SET: AppSpend = { counted: false, reason: "no-database-url" };
 

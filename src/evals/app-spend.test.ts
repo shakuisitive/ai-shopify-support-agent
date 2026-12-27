@@ -16,7 +16,7 @@ describe("appSpendFromDatabaseUrl", () => {
   });
 
   it("is not counted when nothing answers at the database's address", async () => {
-    expect(await appSpendFromDatabaseUrl(await closedPortUrl(), 2_000)).toEqual({ counted: false, reason: "unreachable" });
+    expect(await appSpendFromDatabaseUrl(await closedPortUrl(), 2_000)).toEqual({ counted: false, reason: "unreadable" });
   });
 
   it("gives up on a database that never answers within the timeout", async () => {
@@ -26,7 +26,7 @@ describe("appSpendFromDatabaseUrl", () => {
 
     const appSpend = await appSpendFromDatabaseUrl(silent.url, 300);
 
-    expect(appSpend).toEqual({ counted: false, reason: "unreachable" });
+    expect(appSpend).toEqual({ counted: false, reason: "unreadable" });
     expect(performance.now() - started).toBeLessThan(2_000);
   });
 });

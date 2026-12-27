@@ -133,6 +133,6 @@ export function describeRunSpend(spend: SpendReport, modelCalls: number): string
 /** A total spent, split into evals and app, or saying plainly that app spend was not counted. */
 function describeTotal(totalMicros: number, evalMicros: number, appSpend: AppSpend): string {
   if (appSpend.counted) return `${usd(totalMicros)} (evals ${usd(evalMicros)} + app ${usd(appSpend.micros)})`;
-  const why = appSpend.reason === "no-database-url" ? "no DATABASE_URL" : "database unreachable";
+  const why = appSpend.reason === "no-database-url" ? "no DATABASE_URL" : "database could not be read";
   return `${usd(totalMicros)}, evals only: app spend not counted (${why})`;
 }

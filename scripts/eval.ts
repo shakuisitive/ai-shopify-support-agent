@@ -13,8 +13,8 @@
 //   --force      run even when the projection would take the total spent past the cap
 import { createOpenAI } from "@ai-sdk/openai";
 import { loadEvalEnv, requireOpenAiKey } from "../src/config/eval-env";
-import { appSpendFromDatabaseUrl } from "../src/evals/app-spend";
 import { priceTable } from "../src/config/prices";
+import { appSpendFromDatabaseUrl } from "../src/evals/app-spend";
 import { evalCases } from "../src/evals/cases";
 import { describeLaminar } from "../src/evals/laminar";
 import { describeProjection, describeRunSpend, summariseRun } from "../src/evals/run-summary";
