@@ -19,6 +19,7 @@ export const UNIT_TESTED_ONLY = [
   "classify_failed",
   "draft_failed",
   "budget_exhausted",
+  "agent_unavailable",
   // The guard's catches are proven by its unit-test rows, which the coverage check below requires.
   "unbacked_commitment",
 ] as const satisfies readonly ReasonCode[];

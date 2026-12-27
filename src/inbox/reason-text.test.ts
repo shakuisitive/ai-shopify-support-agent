@@ -13,6 +13,8 @@ describe("the Reason code wording", () => {
   it("uses the agreed words", () => {
     expect(reasonText("legal_threat")).toBe("Customer mentions legal action");
     expect(reasonText("reopened")).toBe("You reopened this Ticket");
+    expect(reasonText("agent_unavailable")).toBe("Agent couldn't run");
+    expect(reasonText("budget_exhausted")).toBe("Agent's spending limit reached");
   });
 
   it("has no words for a code it doesn't know", () => {

@@ -39,6 +39,7 @@ export const REASON_TEXT: Record<StatusReasonCode, string> = {
   unmatched_item: "Item isn't on the order",
   refund_needs_review: "Refund needs a closer look",
   no_shipping_address: "Order has no shipping address",
+  agent_unavailable: "Agent couldn't run",
   rejected: "You rejected the agent's plan",
   action_failed: "A change or reply didn't go through",
   order_changed: "The order changed while the agent was working on it",
