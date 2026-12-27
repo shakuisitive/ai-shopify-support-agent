@@ -10,6 +10,8 @@ import { loadTicketInput, markMessagesProcessed, ticketsWithUnprocessedMessages 
 import { ingestMessage } from "./ingest";
 import { getTicketThread } from "./queries";
 import { transitionTicketStatus } from "./status";
+import { priceTable } from "../config/prices";
+import { recordRun } from "../ledger/runs";
 import { parsedMessage } from "./testing/parsed-message";
 
 const db = useTestDb();
@@ -50,6 +52,21 @@ async function ingest(input: {
   });
   if (result.kind !== "ingested") throw new Error(`expected ${input.id} to be stored, got ${result.kind}`);
   return { ticketId: result.ticketId, messageId: result.messageId };
+}
+
+/** Records a Run on the Ticket with no model calls, so Messages can be marked as handled by it. */
+async function recordRunOn(ticketId: string, runId: string) {
+  await recordRun({
+    db: db(),
+    runId,
+    ticketId,
+    result: { outcome: "error", retryable: false },
+    startedAt: start,
+    finishedAt: start,
+    attempt: 1,
+    trace: null,
+    prices: priceTable,
+  });
 }
 
 /** Every Message's processed mark, oldest first. Nothing reads the Run id back yet, so it is read from the table. */
@@ -93,6 +110,7 @@ describe("ticketsWithUnprocessedMessages", () => {
 
   it("never counts the store's own outbound Messages", async () => {
     const first = await ingest({ id: "msg-1", thread: "thread-a", at: start });
+    await recordRunOn(first.ticketId, RUN_1);
     await markMessagesProcessed({ db: db(), messageIds: [first.messageId], runId: RUN_1, now: minutesLater(1) });
     await ingest({ id: "msg-2", thread: "thread-a", at: minutesLater(2), outbound: true });
 
@@ -104,6 +122,7 @@ describe("markMessagesProcessed", () => {
   it("takes a Ticket off the unprocessed list once all its customer Messages are marked", async () => {
     const first = await ingest({ id: "msg-1", thread: "thread-a", at: start });
     const second = await ingest({ id: "msg-2", thread: "thread-a", at: minutesLater(1) });
+    await recordRunOn(first.ticketId, RUN_1);
 
     expect(
       await markMessagesProcessed({ db: db(), messageIds: [first.messageId], runId: RUN_1, now: minutesLater(2) }),
@@ -117,14 +136,17 @@ describe("markMessagesProcessed", () => {
   });
 
   it("records when and by which Run each Message was handled", async () => {
-    const { messageId } = await ingest({ id: "msg-1", thread: "thread-a", at: start });
+    const { ticketId, messageId } = await ingest({ id: "msg-1", thread: "thread-a", at: start });
+    await recordRunOn(ticketId, RUN_1);
     await markMessagesProcessed({ db: db(), messageIds: [messageId], runId: RUN_1, now: minutesLater(2) });
 
     expect(await processedMarks()).toEqual([{ processedAt: minutesLater(2), processedByRunId: RUN_1 }]);
   });
 
   it("changes nothing the second time, keeping the first Run's mark", async () => {
-    const { messageId } = await ingest({ id: "msg-1", thread: "thread-a", at: start });
+    const { ticketId, messageId } = await ingest({ id: "msg-1", thread: "thread-a", at: start });
+    await recordRunOn(ticketId, RUN_1);
+    await recordRunOn(ticketId, RUN_2);
     await markMessagesProcessed({ db: db(), messageIds: [messageId], runId: RUN_1, now: minutesLater(2) });
 
     expect(
@@ -136,6 +158,7 @@ describe("markMessagesProcessed", () => {
   it("leaves outbound Messages unmarked and counts only the customer Messages it changed", async () => {
     const inbound = await ingest({ id: "msg-1", thread: "thread-a", at: start });
     const outbound = await ingest({ id: "msg-2", thread: "thread-a", at: minutesLater(1), outbound: true });
+    await recordRunOn(inbound.ticketId, RUN_1);
 
     expect(
       await markMessagesProcessed({
@@ -150,6 +173,14 @@ describe("markMessagesProcessed", () => {
       ["inbound", minutesLater(2)],
       ["outbound", null],
     ]);
+  });
+
+  it("refuses a Run id no Run was recorded under", async () => {
+    const { messageId } = await ingest({ id: "msg-1", thread: "thread-a", at: start });
+    await expect(
+      markMessagesProcessed({ db: db(), messageIds: [messageId], runId: RUN_1, now: minutesLater(2) }),
+    ).rejects.toThrow();
+    expect(await processedMarks()).toEqual([{ processedAt: null, processedByRunId: null }]);
   });
 
   it("marks nothing for an empty list", async () => {
@@ -192,6 +223,7 @@ describe("loadTicketInput", () => {
 
   it("keeps processed Messages and Messages of any age, leaving the window and the cap to Agent core", async () => {
     const old = await ingest({ id: "msg-1", thread: "thread-a", at: new Date("2026-01-01T08:00:00Z") });
+    await recordRunOn(old.ticketId, RUN_1);
     await markMessagesProcessed({ db: db(), messageIds: [old.messageId], runId: RUN_1, now: start });
     await ingest({ id: "msg-2", thread: "thread-a", at: start });
 

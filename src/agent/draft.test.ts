@@ -100,6 +100,7 @@ const deps = (model: MockLanguageModelV4, over: Partial<Parameters<typeof draft>
   policy: POLICY,
   timeZone: "America/New_York",
   draftOnEscalate: true,
+  monotonicMs: () => 0,
   ...over,
 });
 
@@ -118,7 +119,7 @@ describe("draft", () => {
       draft: validDraft,
       toolCalls: [],
       toolResults: [],
-      modelCalls: [{ role: "draft", modelId: "test-model", usage: expect.objectContaining({ raw: USAGE.raw }) }],
+      modelCalls: [{ role: "draft", modelId: "test-model", attempt: 1, step: 1, usage: expect.objectContaining({ raw: USAGE.raw }), elapsedMs: 0 }],
     });
   });
 

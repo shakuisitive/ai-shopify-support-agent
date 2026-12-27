@@ -7,6 +7,7 @@ import { classify } from "./classify";
 import { resolveAgentConfig, type AgentConfigOverrides } from "./config";
 import { draft } from "./draft";
 import { applyDraftChecks } from "./draft-checks";
+import type { MonotonicMs } from "./model-calls";
 import type { AgentResult, ModelCallRecord, ReasonCode, RouteDecision, ThresholdSides } from "./result";
 import { escalated as escalatedRoute, floorCodes, route, type FloorFacts, type PlannedAction, type RouteResult } from "./route";
 import { capHistory, readTicketFacts, type TicketInput } from "./ticket-input";
@@ -19,6 +20,8 @@ export interface AgentDeps {
   /** The one instant this Run treats as now. */
   now: Date;
   timeZone: string;
+  /** A monotonic clock in milliseconds, read around each model call to time it (`performance.now` outside tests). */
+  monotonicMs: MonotonicMs;
   /** Ids for the Actions a Run builds (a counter in tests). */
   newActionId: () => string;
   policy?: StorePolicy;
@@ -40,6 +43,7 @@ const EMPTY: AgentResult = {
   snapshot: null,
   draft: null,
   toolCalls: [],
+  toolResults: [],
   actions: [],
   modelCalls: [],
   thresholdSides: null,
@@ -140,7 +144,7 @@ export async function runAgent(ticket: TicketInput, deps: AgentDeps): Promise<Ag
   const sessionId = ticket.ticketId;
   const modelCalls: ModelCallRecord[] = [];
 
-  const classified = await classify(ticket, { model: deps.model, config, sessionId });
+  const classified = await classify(ticket, { model: deps.model, config, sessionId, monotonicMs: deps.monotonicMs });
   modelCalls.push(...classified.modelCalls);
   if (!classified.ok) return escalated(classified.reasonCode, { outcome: "classify_failed", modelCalls });
   const { classification } = classified;
@@ -195,7 +199,15 @@ export async function runAgent(ticket: TicketInput, deps: AgentDeps): Promise<Ag
       actions: routed.actions,
       snapshot,
     },
-    { model: deps.model, config, policy, timeZone: deps.timeZone, draftOnEscalate: deps.draftOnEscalate ?? true, sessionId },
+    {
+      model: deps.model,
+      config,
+      policy,
+      timeZone: deps.timeZone,
+      draftOnEscalate: deps.draftOnEscalate ?? true,
+      sessionId,
+      monotonicMs: deps.monotonicMs,
+    },
   );
 
   switch (drafted.kind) {
@@ -231,6 +243,7 @@ export async function runAgent(ticket: TicketInput, deps: AgentDeps): Promise<Ag
         actions,
         draft: drafted.draft,
         toolCalls: drafted.toolCalls,
+        toolResults: drafted.toolResults,
         thresholdSides,
         modelCalls: [...modelCalls, ...drafted.modelCalls],
       };

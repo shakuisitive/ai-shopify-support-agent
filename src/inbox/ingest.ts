@@ -4,7 +4,7 @@ import { messages, tickets, type MessageDirection, type TicketStatus } from "../
 import type { ParsedMessage } from "./adapter";
 import { messageBody } from "./body";
 import { routeMessage, type SkipReason } from "./filters";
-import { transitionTicketStatus } from "./status";
+import { recordTicketOpened, transitionTicketStatus } from "./status";
 import { looksLikeUuid } from "./ticket-id";
 
 export type IngestResult =
@@ -28,6 +28,8 @@ class AlreadyStored extends Error {}
  *
  * A customer email in a new thread opens a Ticket in `processing`; one in a known thread adds a
  * Message and moves the Ticket back to `processing`. Every new inbound Message is unprocessed.
+ * Opening a Ticket and every status change it makes leave a `ticket_status` audit entry in the
+ * same transaction.
  *
  * Mail we sent is stored as an outbound Message, only in a thread that is already a Ticket. With
  * an `X-Action-Id` it is one of our own sends and keeps that Action id. Without one it is an
@@ -92,6 +94,7 @@ export async function ingestMessage(input: {
             lastMessageAt: message.internalDate,
           })
           .returning({ id: tickets.id, status: tickets.status });
+        await recordTicketOpened({ db: tx, ticketId: ticket!.id, now });
       }
       const { id: ticketId, status: statusBefore } = ticket!;
 

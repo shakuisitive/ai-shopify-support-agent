@@ -41,8 +41,9 @@ export const fulfillment = z.strictObject({
  * Statuses are stored as Shopify returns them. Money stays as decimal strings.
  * Never holds tags, the test flag, phone numbers, payment details, the billing
  * address, other orders or the read time.
- * Version stays 1 after adding fulfillment `createdAt`: no Snapshot is stored anywhere yet
- * (no table, no consumer), so none can fail to parse. Bump it once stored Snapshots exist.
+ * Runs store their Snapshot, and it is parsed with this schema on write and on read. So any change
+ * to this schema must bump `schemaVersion` and keep reading every earlier version, or stored Runs
+ * stop reading back.
  */
 export const snapshotSchema = z.strictObject({
   schemaVersion: z.literal(1),

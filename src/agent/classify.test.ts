@@ -1,3 +1,4 @@
+import { NoOutputGeneratedError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
 import { classify } from "./classify";
@@ -48,7 +49,7 @@ const ticket = (...messages: TicketMessage[]): TicketInput => ({
   otherOpenTickets: [],
 });
 
-const deps = (model: MockLanguageModelV4) => ({ model, config: agentConfig });
+const deps = (model: MockLanguageModelV4) => ({ model, config: agentConfig, monotonicMs: () => 0 });
 
 /** Every text sent to the model on every call, concatenated. */
 const sentText = (model: MockLanguageModelV4) => JSON.stringify(model.doGenerateCalls.map((c) => c.prompt));
@@ -61,7 +62,7 @@ describe("classify", () => {
     expect(result).toEqual({
       ok: true,
       classification: validOutput,
-      modelCalls: [{ role: "classify", modelId: "test-model", usage: expect.objectContaining({ raw: USAGE.raw }) }],
+      modelCalls: [{ role: "classify", modelId: "test-model", attempt: 1, step: null, usage: expect.objectContaining({ raw: USAGE.raw }), elapsedMs: 0 }],
     });
   });
 
@@ -122,10 +123,25 @@ describe("classify", () => {
     expect(model.doGenerateCalls).toHaveLength(1);
   });
 
+  it("records a call that gave no output and reported nothing back, with no usage and no time", async () => {
+    const model = new MockLanguageModelV4({
+      modelId: "test-model",
+      doGenerate: async () => {
+        throw new NoOutputGeneratedError();
+      },
+    });
+    const result = await classify(ticket(), deps(model));
+
+    expect(result.ok).toBe(false);
+    expect(result.modelCalls).toEqual(
+      [1, 2].map((attempt) => ({ role: "classify", modelId: "test-model", attempt, step: null, usage: undefined, elapsedMs: null })),
+    );
+  });
+
   it("records usage for a failed attempt as well", async () => {
     const result = await classify(ticket(), deps(mockModel("nope", "nope")));
     expect(result.modelCalls).toEqual(
-      Array.from({ length: 2 }, () => ({ role: "classify", modelId: "test-model", usage: expect.objectContaining({ raw: USAGE.raw }) })),
+      [1, 2].map((attempt) => ({ role: "classify", modelId: "test-model", attempt, step: null, usage: expect.objectContaining({ raw: USAGE.raw }), elapsedMs: 0 })),
     );
   });
 });

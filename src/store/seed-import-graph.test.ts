@@ -23,7 +23,7 @@ const workerEntries = [join(root, "src/worker/main.ts")];
 describe("seed-only export is unreachable from the running app", () => {
   it("is not reachable from the web entry points", () => {
     expect(webEntries.length).toBeGreaterThan(1);
-    const chain = findImportChain(webEntries, seedExport);
+    const chain = findImportChain(webEntries, seedExport, { aliasRoot: root });
     expect(chain?.map((f) => relative(root, f))).toBeUndefined();
   });
 
@@ -66,6 +66,17 @@ describe("the walker itself", () => {
       "seed.ts": `export const seed = 1;`,
     });
     expect(findImportChain([join(dir, "entry.ts")], join(dir, "seed.ts"))).not.toBeNull();
+  });
+
+  it("follows the @/ path alias only when given its root", () => {
+    const dir = fixture({
+      "app/page.ts": `import { x } from "@/lib/x";`,
+      "lib/x.ts": `export { seed as x } from "../seed";`,
+      "seed.ts": `export const seed = 1;`,
+    });
+    const entry = [join(dir, "app/page.ts")];
+    expect(findImportChain(entry, join(dir, "seed.ts"), { aliasRoot: dir })).not.toBeNull();
+    expect(findImportChain(entry, join(dir, "seed.ts"))).toBeNull();
   });
 
   it("returns null for a clean graph", () => {

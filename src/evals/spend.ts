@@ -82,11 +82,23 @@ export interface SpendProjection {
   uncachedRuns: number;
   estimate: RunUsageEstimate;
   projectedMicros: number;
-  /** The ledger total before this run. */
+  /** The eval ledger total before this run. */
+  evalSpentMicros: number;
+  /** The app's model spend read from its database before this run, or why it was not counted. */
+  appSpend: AppSpend;
+  /** Total spent before this run: the eval ledger plus the app spend when it was counted. */
   spentSoFarMicros: number;
 }
 
-/** Whether a run with this projection would take the ledger past the cap; never without a cap. */
+/**
+ * The app's model spend as the eval runner sees it. Eval spend stays in the ledger file; the app's
+ * is read from its database, and is left out when there is no database setting or it can't be read.
+ */
+export type AppSpend = { counted: true; micros: number } | { counted: false; reason: "no-database-url" | "unreadable" };
+
+export const APP_SPEND_NOT_SET: AppSpend = { counted: false, reason: "no-database-url" };
+
+/** Whether a run with this projection would take the total spent past the cap; never without a cap. */
 export const overCap = (p: SpendProjection, capMicros: number | undefined): capMicros is number =>
   capMicros !== undefined && p.spentSoFarMicros + p.projectedMicros > capMicros;
 

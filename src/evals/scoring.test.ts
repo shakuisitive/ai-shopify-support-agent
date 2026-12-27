@@ -53,6 +53,7 @@ async function labeledRun(c: EvalCase): Promise<AgentResult> {
       ...(c.labels.draftTools ?? []).map((toolName) => ({ toolName, input: {} })),
       ...(c.labels.policySections ?? []).map((id) => ({ toolName: "getPolicySection", input: { id } })),
     ],
+    toolResults: [],
     actions,
     modelCalls: [],
     thresholdSides: null,

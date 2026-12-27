@@ -1,6 +1,23 @@
 import { randomUUIDv7 } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { bigserial, boolean, check, customType, index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import {
+  bigint,
+  bigserial,
+  boolean,
+  check,
+  customType,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  real,
+  text,
+  timestamp,
+  unique,
+  uuid,
+  type AnyPgColumn,
+} from "drizzle-orm/pg-core";
+import { OUTCOMES, ROUTES, type Route } from "../agent/result";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer | Uint8Array }>({
   dataType: () => "bytea",
@@ -76,8 +93,15 @@ export type TicketStatus = (typeof TICKET_STATUSES)[number];
 export const INBOX_ADAPTERS = ["gmail", "local"] as const;
 export type InboxAdapterKind = (typeof INBOX_ADAPTERS)[number];
 
-/** Who made a Ticket's last status change: an Operator, ingestion, or a system actor later modules name. */
-export type StatusActor = "operator" | "ingestion" | "routing_rules" | "executor" | "sweep" | "reconcile";
+/** Reason codes that belong to the Ticket rather than to a Run. */
+export const TICKET_REASON_CODES = ["rejected", "action_failed", "order_changed", "reopened"] as const;
+export type TicketReasonCode = (typeof TICKET_REASON_CODES)[number];
+
+/** Who changes a Ticket's status or an Action's state: an Operator, named by id, or a part of the system. */
+export const ACTORS = ["operator", "ingestion", "routing_rules", "executor", "sweep", "reconcile"] as const;
+export type StatusActor = (typeof ACTORS)[number];
+/** A part of the system acting on its own: every actor but an Operator. */
+export type SystemActor = Exclude<StatusActor, "operator">;
 
 export const MESSAGE_DIRECTIONS = ["inbound", "outbound"] as const;
 export type MessageDirection = (typeof MESSAGE_DIRECTIONS)[number];
@@ -172,7 +196,7 @@ export const messages = pgTable(
     actionId: uuid("action_id"),
     /** Inbound only. Null means no Run has handled the Message yet. */
     processedAt: timestamp("processed_at", { withTimezone: true }),
-    processedByRunId: uuid("processed_by_run_id"),
+    processedByRunId: uuid("processed_by_run_id").references((): AnyPgColumn => runs.id),
   },
   (t) => [
     check("messages_direction", sql`${t.direction} in (${quotedList(MESSAGE_DIRECTIONS)})`),
@@ -227,4 +251,191 @@ export const gmailOauthStates = pgTable(
     usedAt: timestamp("used_at", { withTimezone: true }),
   },
   (t) => [index("gmail_oauth_states_created_at_idx").on(t.createdAt)],
+);
+
+/**
+ * How a Run ended: the agent's own outcomes, plus `error` for a Run whose agent call threw. An
+ * `error` Run has no Route and may have no model calls, since calls made before the throw are lost.
+ */
+export const RUN_OUTCOMES = [...OUTCOMES, "error"] as const;
+export type RunOutcome = (typeof RUN_OUTCOMES)[number];
+
+/** Outcomes whose order was read and checked: the only Runs that may keep a Snapshot. */
+export const SNAPSHOT_OUTCOMES = ["completed", "draft_failed"] as const satisfies readonly RunOutcome[];
+
+export const MODEL_CALL_ROLES = ["classify", "classify_retry", "draft_step"] as const;
+export type ModelCallRole = (typeof MODEL_CALL_ROLES)[number];
+
+/**
+ * One pass of the agent over a Ticket, written once when it finishes and never updated. Its cost is
+ * the sum of its model calls, fixed at write time.
+ */
+export const runs = pgTable(
+  "runs",
+  {
+    /** UUIDv7, chosen by the caller so it can be used in the same transaction before the row exists. */
+    id: uuid("id").primaryKey(),
+    ticketId: uuid("ticket_id")
+      .notNull()
+      .references(() => tickets.id),
+    /** 1 for a first try. */
+    attempt: integer("attempt").notNull(),
+    /** The Run this one re-ran after its Snapshot went stale. */
+    rerunOfRunId: uuid("rerun_of_run_id").references((): AnyPgColumn => runs.id),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }).notNull(),
+    outcome: text("outcome").$type<RunOutcome>().notNull(),
+    retryable: boolean("retryable").notNull(),
+    intents: text("intents").array().notNull(),
+    confidence: real("confidence"),
+    extracted: jsonb("extracted"),
+    flags: text("flags").array().notNull(),
+    /** Null only for an `error` Run, which never reached routing. */
+    route: text("route").$type<Route>(),
+    /** In the order routing produced them. `history_truncated` among them marks a capped thread. */
+    reasonCodes: text("reason_codes").array().notNull(),
+    snapshot: jsonb("snapshot"),
+    reply: text("reply"),
+    rationale: text("rationale"),
+    citedSectionIds: text("cited_section_ids").array().notNull(),
+    /** The Draft's tool calls in call order, each with its input and what it returned. */
+    toolCalls: jsonb("tool_calls").notNull(),
+    /** Whole micro-dollars: the sum of the Run's model calls. */
+    costMicros: bigint("cost_micros", { mode: "number" }).notNull(),
+    traceId: text("trace_id"),
+    traceUrl: text("trace_url"),
+  },
+  (t) => [
+    check("runs_outcome", sql`${t.outcome} in (${quotedList(RUN_OUTCOMES)})`),
+    check("runs_route", sql`${t.route} in (${quotedList(ROUTES)})`),
+    check("runs_route_unless_error", sql`(${t.outcome} = 'error') = (${t.route} is null)`),
+    check(
+      "runs_snapshot_only_when_order_checked",
+      sql`${t.snapshot} is null or ${t.outcome} in (${quotedList(SNAPSHOT_OUTCOMES)})`,
+    ),
+    check("runs_attempt_positive", sql`${t.attempt} >= 1`),
+    check("runs_cost_not_negative", sql`${t.costMicros} >= 0`),
+    check("runs_trace_url_needs_trace_id", sql`${t.traceUrl} is null or ${t.traceId} is not null`),
+    index("runs_ticket_id_started_at_idx").on(t.ticketId, t.startedAt),
+  ],
+);
+
+/**
+ * One model call inside a Run, priced once at write time and never updated. A call that reported no
+ * usage is kept with zero tokens and zero cost, flagged `usage_missing`.
+ */
+export const modelCalls = pgTable(
+  "model_calls",
+  {
+    id: uuid("id").primaryKey().$defaultFn(() => randomUUIDv7()),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => runs.id),
+    /** The call's place within its Run, from 1. */
+    seq: integer("seq").notNull(),
+    role: text("role").$type<ModelCallRole>().notNull(),
+    attempt: integer("attempt").notNull(),
+    /** The call's place within its Draft attempt, from 1. Null for Classify. */
+    step: integer("step"),
+    modelId: text("model_id").notNull(),
+    inputUncached: integer("input_uncached").notNull(),
+    inputCacheRead: integer("input_cache_read").notNull(),
+    inputCacheWrite: integer("input_cache_write").notNull(),
+    outputText: integer("output_text").notNull(),
+    outputReasoning: integer("output_reasoning").notNull(),
+    usageMissing: boolean("usage_missing").notNull(),
+    /** Whole micro-dollars, rounded once for the call. */
+    costMicros: integer("cost_micros").notNull(),
+    priceTableVersion: text("price_table_version").notNull(),
+    /** The usage object exactly as the call reported it. Null when it reported none. */
+    rawUsage: jsonb("raw_usage"),
+    /** How long the call took. Null when it reported nothing to time. */
+    latencyMs: integer("latency_ms"),
+    /** The Run's start instant: spend is counted by when its Run began. */
+    at: timestamp("at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    check("model_calls_role", sql`${t.role} in (${quotedList(MODEL_CALL_ROLES)})`),
+    check("model_calls_step_only_for_draft", sql`(${t.role} = 'draft_step') = (${t.step} is not null)`),
+    check(
+      "model_calls_usage_missing_is_free",
+      sql`not ${t.usageMissing} or (${t.inputUncached} = 0 and ${t.inputCacheRead} = 0 and ${t.inputCacheWrite} = 0 and ${t.outputText} = 0 and ${t.outputReasoning} = 0 and ${t.costMicros} = 0)`,
+    ),
+    check("model_calls_cost_not_negative", sql`${t.costMicros} >= 0`),
+    unique("model_calls_run_id_seq_unique").on(t.runId, t.seq),
+  ],
+);
+
+/**
+ * The nine Action states. All are terminal except `unknown`, which an Operator resolves to
+ * `succeeded` or `failed`. A new Action starts `awaiting_approval`, or `approved` when the routing
+ * rules approved it.
+ */
+export const ACTION_STATES = [
+  "awaiting_approval",
+  "approved",
+  "executing",
+  "succeeded",
+  "failed",
+  "unknown",
+  "rejected",
+  "superseded",
+  "stale",
+] as const;
+export type ActionState = (typeof ACTION_STATES)[number];
+
+/**
+ * What an audit entry records: an Action's state change, a Ticket's status change, an Operator's
+ * edit to a reply, or a failed send retried as a new Action.
+ */
+export const AUDIT_ENTRY_KINDS = ["action_state", "ticket_status", "reply_edited", "send_retried"] as const;
+export type AuditEntryKind = (typeof AUDIT_ENTRY_KINDS)[number];
+
+/**
+ * One fact in a Ticket's trail, appended in the same transaction as the change it records and never
+ * updated or deleted. The id is a UUIDv7, so ids sort by time.
+ */
+export const auditEntries = pgTable(
+  "audit_entries",
+  {
+    id: uuid("id").primaryKey().$defaultFn(() => randomUUIDv7()),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+    kind: text("kind").$type<AuditEntryKind>().notNull(),
+    ticketId: uuid("ticket_id")
+      .notNull()
+      .references(() => tickets.id),
+    runId: uuid("run_id").references(() => runs.id),
+    /** No foreign key yet: the Actions table does not exist so far. */
+    actionId: uuid("action_id"),
+    /** For `send_retried`: the failed Action the new one retries. */
+    relatedActionId: uuid("related_action_id"),
+    actor: text("actor").$type<StatusActor>().notNull(),
+    /** Set exactly when the actor is `operator`. */
+    operatorId: uuid("operator_id").references(() => operators.id),
+    /** Null when the entry records a creation. */
+    fromState: text("from_state"),
+    /** An Action state, or a Ticket status for `ticket_status` entries. */
+    toState: text("to_state").notNull(),
+    /** A Run-level or Ticket-level Reason code. */
+    reasonCode: text("reason_code"),
+    note: text("note"),
+    /** What an outside call returned, or reconcile's evidence; its shape depends on the kind. */
+    detail: jsonb("detail"),
+    traceId: text("trace_id"),
+  },
+  (t) => [
+    check("audit_entries_kind", sql`${t.kind} in (${quotedList(AUDIT_ENTRY_KINDS)})`),
+    check("audit_entries_actor", sql`${t.actor} in (${quotedList(ACTORS)})`),
+    check("audit_entries_operator_id_only_for_operator", sql`(${t.actor} = 'operator') = (${t.operatorId} is not null)`),
+    check(
+      "audit_entries_states",
+      sql`case when ${t.kind} = 'ticket_status'
+        then ${t.toState} in (${quotedList(TICKET_STATUSES)}) and (${t.fromState} is null or ${t.fromState} in (${quotedList(TICKET_STATUSES)}))
+        else ${t.toState} in (${quotedList(ACTION_STATES)}) and (${t.fromState} is null or ${t.fromState} in (${quotedList(ACTION_STATES)}))
+      end`,
+    ),
+    index("audit_entries_ticket_id_at_idx").on(t.ticketId, t.at),
+    index("audit_entries_run_id_idx").on(t.runId),
+    index("audit_entries_action_id_idx").on(t.actionId),
+  ],
 );

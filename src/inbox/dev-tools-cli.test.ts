@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { useTestDb } from "../db/testing/test-db";
-import { inbox } from "../db/schema";
+import { auditEntries, inbox, messages, modelCalls, runs, tickets } from "../db/schema";
+import { classifyCall, recordFailedRun } from "../ledger/testing/failed-run";
 import { runTicketsFixtures, runTicketsReset, type DevToolsCliSettings } from "./dev-tools-cli";
 import { gmailInbox } from "./gmail-inbox";
 import { localInboxAdapter } from "./local-adapter";
@@ -264,14 +265,27 @@ describe("tickets:reset", () => {
   it.each([
     ["without DEV_TOOLS", { DEV_TOOLS: false }, /DEV_TOOLS=true/],
     ["in production", { NODE_ENV: "production" }, /production/],
-  ])("refuses %s and deletes nothing", async (_case, override, message) => {
+  ])("refuses %s and deletes nothing, Runs, model calls and audit entries included", async (_case, override, message) => {
     await fixtures();
+    const [ticket] = await listTickets({ db: db() });
+    await recordFailedRun({ db: db(), runId: "0193f9c0-0000-7000-8000-000000000005", ticketId: ticket!.id, at: now, modelCalls: [classifyCall] });
+    const counts = async () => ({
+      tickets: await db().$count(tickets),
+      messages: await db().$count(messages),
+      runs: await db().$count(runs),
+      modelCalls: await db().$count(modelCalls),
+      auditEntries: await db().$count(auditEntries),
+    });
+    const before = await counts();
+    for (const count of Object.values(before)) expect(count).toBeGreaterThan(0);
+    const inboxBefore = await db().select().from(inbox);
 
     const { code, err } = await reset(override);
 
     expect(code).toBe(1);
     expect(err).toMatch(message);
-    expect(await listTickets({ db: db() })).toHaveLength(9);
+    expect(await counts()).toEqual(before);
+    expect(await db().select().from(inbox)).toEqual(inboxBefore);
   });
 
   it("refuses any argument, with the usage", async () => {

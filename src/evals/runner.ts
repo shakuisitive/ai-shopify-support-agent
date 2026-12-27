@@ -7,6 +7,7 @@
  * never loads it.
  */
 import { parseArgs } from "node:util";
+import type { MonotonicMs } from "../agent/model-calls";
 import { runAgent } from "../agent/run-agent";
 import type { AgentResult } from "../agent/result";
 import { costMicros, type PriceTable, type TokenUsage } from "../config/prices";
@@ -17,6 +18,7 @@ import { sendToLaminar, type LaminarOutcome, type LaminarSettings } from "./lami
 import { CacheMissError, cachedModel, type CacheableModel, type CacheMode } from "./model-cache";
 import {
   addUsage,
+  APP_SPEND_NOT_SET,
   appendSpend,
   estimateRunUsage,
   NO_USAGE,
@@ -25,6 +27,7 @@ import {
   overCap,
   SpendCapError,
   tokenUsageOf,
+  type AppSpend,
   type SpendProjection,
 } from "./spend";
 
@@ -49,6 +52,8 @@ export interface EvalRunInput {
   prices: PriceTable;
   /** Required unless replaying; a replay ignores it. */
   spend?: SpendSettings;
+  /** Times each model call; `performance.now` when unset. */
+  monotonicMs?: MonotonicMs;
   /** Traces and scores go to Laminar only when its key is set and the run is not a replay. */
   laminar?: LaminarSettings;
 }
@@ -57,11 +62,16 @@ export interface SpendSettings {
   ledgerFile: string;
   /** Unset means no cap. */
   capMicros?: number;
-  /** Run even when the projection would take the ledger past the cap. */
+  /** Run even when the projection would take the total spent past the cap. */
   force: boolean;
   /** Told the projection before the cap check and the first model call. */
   onProjected?: (projection: SpendProjection) => void;
   now?: () => Date;
+  /**
+   * The app's model spend so far, added to the eval ledger total for the projection, the cap check
+   * and the running total. Unset means app spend is not counted. Never called in a replay.
+   */
+  appSpend?: () => Promise<AppSpend>;
 }
 
 export interface SpendReport {
@@ -70,7 +80,7 @@ export interface SpendReport {
   forced: boolean;
   /** What this run's model answers cost. */
   spentMicros: number;
-  /** The ledger total after this run. */
+  /** Total spent after this run: the eval ledger, plus the app spend when it was counted. */
   totalMicros: number;
 }
 
@@ -115,7 +125,7 @@ export interface EvalReport {
 
 /**
  * Runs the cases one after another; a case that fails is reported and the rest still run. A run
- * that can call the model is refused when the ledger total plus its projection is over the cap,
+ * that can call the model is refused when the total spent plus its projection is over the cap,
  * unless forced.
  */
 export async function runEvals(input: EvalRunInput): Promise<EvalReport> {
@@ -133,7 +143,9 @@ export async function runEvals(input: EvalRunInput): Promise<EvalReport> {
   }
   let projection: SpendProjection | undefined;
   if (metered !== undefined) {
-    projection = await project(input, readSpendTotalMicros(metered.spend.ledgerFile));
+    const evalSpentMicros = readSpendTotalMicros(metered.spend.ledgerFile);
+    const appSpend = (await metered.spend.appSpend?.()) ?? APP_SPEND_NOT_SET;
+    projection = await project(input, evalSpentMicros, appSpend);
     metered.spend.onProjected?.(projection);
     if (overCap(projection, metered.spend.capMicros) && !metered.spend.force) {
       throw new SpendCapError(projection.spentSoFarMicros, projection.projectedMicros, metered.spend.capMicros);
@@ -179,7 +191,7 @@ export async function runEvals(input: EvalRunInput): Promise<EvalReport> {
  * Replays the cases first, which needs no model, to find the Runs the cache can't fully answer. In
  * fresh mode every Run calls the model. Each is priced at the mean usage of the Runs that replayed.
  */
-async function project(input: EvalRunInput, spentSoFarMicros: number): Promise<SpendProjection> {
+async function project(input: EvalRunInput, evalSpentMicros: number, appSpend: AppSpend): Promise<SpendProjection> {
   const { provider, modelId } = input.models.agent;
   const replayModel = replayOnlyModel({ provider, modelId });
   const replayInput = { ...input, models: { agent: replayModel, ...(input.models.judge === undefined ? {} : { judge: replayModel }) } };
@@ -193,7 +205,9 @@ async function project(input: EvalRunInput, spentSoFarMicros: number): Promise<S
     uncachedRuns,
     estimate,
     projectedMicros: projectCostMicros({ prices: input.prices, modelId, uncachedRuns, perRun: estimate.usage }),
-    spentSoFarMicros,
+    evalSpentMicros,
+    appSpend,
+    spentSoFarMicros: evalSpentMicros + (appSpend.counted ? appSpend.micros : 0),
   };
 }
 
@@ -228,6 +242,7 @@ async function runCase(c: EvalCase, input: EvalRunInput, mode: CacheMode): Promi
       timeZone,
       newActionId: () => `action-${(actionCount += 1)}`,
       draftOnEscalate: false,
+      monotonicMs: input.monotonicMs ?? (() => performance.now()),
     });
     run = { kind: "completed", result };
   } catch (error) {
@@ -311,7 +326,7 @@ export interface EvalArgs {
   caseId?: string;
   /** Call the model even when an answer is cached, and record the new answer. */
   fresh: boolean;
-  /** Run even when the projected cost would take the spend ledger past the cap. */
+  /** Run even when the projected cost would take the total spent past the cap. */
   force: boolean;
 }
 

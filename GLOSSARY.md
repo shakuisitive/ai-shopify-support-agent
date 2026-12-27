@@ -24,6 +24,14 @@ _Avoid_: Side effect, mutation, task
 One pass of the agent over a **Ticket**. It produces the **Intents**, a **Route**, a draft reply and any proposed **Actions**. A Ticket can have several Runs.
 _Avoid_: Job, execution, session
 
+**Run ledger**:
+The permanent record of every **Run**: what it decided, the **Snapshot** it routed on, what the draft read and wrote, and each model call it made with that call's cost. A Run is written once when it finishes and never changed, and a Run's cost is the sum of its model calls. Every paid model call counts towards the app's model spend, whatever became of its Run; the spend of Runs whose **Actions** were all withdrawn or superseded is also reported on its own.
+_Avoid_: Run log, history, audit log
+
+**Audit entry**:
+One fact in a **Ticket**'s trail: an **Action**'s state change, a Ticket's status change, an **Operator**'s edit to a reply, or a failed send retried as a new Action. Each names who acted (an Operator by id, or a named part of the system) and when. An entry is written in the same transaction as the change it records and is never changed or removed.
+_Avoid_: Event, log line, history
+
 **Intent**:
 What the customer wants in a **Ticket**, from a closed list: order status, cancel order, refund request, address change, a question about the **Store policy**, or other. One email can carry several Intents.
 _Avoid_: Category, topic, request type
@@ -49,7 +57,7 @@ The order and tracking facts a **Run** routed on, kept with the Run. A waiting *
 _Avoid_: Cache, copy, baseline
 
 **Resolution**:
-How a **Ticket** that has been answered or closed was handled over its whole life, from a closed list: **Auto-resolved** (every reply came from Auto-route **Runs** and the **Operator** made no decision), **Approved** (the Operator approved the agent's **Actions** unchanged), **Edited** (the Operator approved after editing a reply) or **Operator-handled** (the Operator rejected, took over an escalated Ticket, replied directly or closed it by hand). When a Ticket's Runs differ, the most hands-on outcome wins: Operator-handled, then Edited, then Approved, then Auto-resolved. It is derived from what happened, never set by hand, and a reopened Ticket's Resolution can change. An open Ticket has none.
+How a **Ticket** that has been answered or closed was handled over its whole life, from a closed list: **Auto-resolved** (every reply came from Auto-route **Runs** and the **Operator** made no decision), **Approved** (the Operator approved the agent's **Actions** unchanged), **Edited** (the Operator approved after editing a reply) or **Operator-handled** (the Operator rejected, took over an escalated Ticket, replied directly, closed it by hand, retried a failed send or said whether an Action with an unknown outcome happened). When a Ticket's Runs differ, the most hands-on outcome wins: Operator-handled, then Edited, then Approved, then Auto-resolved. A Run whose Actions were all withdrawn or superseded counts for nothing. It is derived from what happened, never set by hand, and a reopened Ticket's Resolution can change. An open Ticket has none.
 _Avoid_: Outcome, disposition, result
 
 **Reason code**:

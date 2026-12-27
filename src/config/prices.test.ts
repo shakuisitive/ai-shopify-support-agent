@@ -36,6 +36,7 @@ describe("costMicros", () => {
   });
 
   it("refuses a model missing from the table", () => {
+    expect(() => costMicros(table, "constructor", { inputTokens: 1, cachedInputTokens: 0, outputTokens: 0 })).toThrow(UnknownModelError);
     expect(() => costMicros(table, "model-z", { inputTokens: 1, cachedInputTokens: 0, outputTokens: 0 })).toThrow(
       UnknownModelError,
     );

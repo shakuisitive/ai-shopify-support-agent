@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { INBOX_ADAPTERS } from "../db/schema";
+import { DEFAULT_TRACE_RETENTION_DAYS } from "../ledger/trace-retention";
+import { usdToMicros } from "./prices";
 
 /** Store timezone used when `STORE_TIMEZONE` is unset. The fake store defaults to the same. */
 export const DEFAULT_STORE_TIMEZONE = "America/New_York";
@@ -114,6 +116,22 @@ function gmailSettingsForGmailAdapter(
   }
 }
 
+/** The model used when `MODEL_ID` is unset. */
+export const DEFAULT_MODEL_ID = "gpt-6-luna";
+
+/** The model, its spend cap and the Laminar key, shared by the app and eval loaders. */
+export const modelSettings = {
+  MODEL_ID: nonEmpty.default(DEFAULT_MODEL_ID),
+  /** In USD. Unset means no cap. */
+  MODEL_SPEND_CAP_USD: z
+    .string()
+    .regex(/^\d+(\.\d+)?$/, "must be a non-negative USD amount")
+    .transform(Number)
+    .optional(),
+  /** Laminar is used only when this is set. */
+  LMNR_PROJECT_API_KEY: nonEmpty.optional(),
+};
+
 const envSchema = z
   .object({
     DATABASE_URL: databaseUrlSetting,
@@ -125,6 +143,16 @@ const envSchema = z
     ...gmailSettings,
     /** How often the worker polls the Inbox, in seconds. */
     INBOX_POLL_SECONDS: z.coerce.number().int().min(5).default(60),
+    ...modelSettings,
+    /** Needed to build trace links. */
+    LMNR_PROJECT_ID: nonEmpty.optional(),
+    /** How many days Laminar keeps a trace; older Runs' links are shown as likely expired. */
+    TRACE_RETENTION_DAYS: z
+      .string()
+      .regex(/^\d+$/, "must be a whole number of days")
+      .transform(Number)
+      .pipe(z.number().int().positive())
+      .default(DEFAULT_TRACE_RETENTION_DAYS),
   })
   .superRefine((settings, ctx) => {
     idleWithinAbsolute(settings, ctx);
@@ -133,6 +161,11 @@ const envSchema = z
   });
 
 export type Env = z.infer<typeof envSchema>;
+
+/** The spend cap in whole micro-dollars, or null when there is no cap. */
+export function spendCapMicros(env: { MODEL_SPEND_CAP_USD?: number }): number | null {
+  return env.MODEL_SPEND_CAP_USD === undefined ? null : usdToMicros(env.MODEL_SPEND_CAP_USD);
+}
 
 export class EnvError extends Error {
   readonly variables: string[];

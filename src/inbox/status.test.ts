@@ -7,6 +7,7 @@ import { getTicketThread } from "./queries";
 import { closeTicket, reopenTicket, transitionTicketStatus } from "./status";
 import { createOperator } from "../operators/operators";
 import { TEST_PASSWORD_HASHING } from "../operators/testing";
+import { auditTrailForTicket } from "../ledger/audit-entries";
 
 const db = useTestDb();
 const now = new Date("2026-12-26T09:00:00Z");
@@ -158,6 +159,38 @@ describe("transitionTicketStatus", () => {
       reasonCode: to === "needs_operator" ? "action_failed" : null,
       changedBy: "sweep",
     });
+  });
+
+  it.each(allowed)("records %s → %s once in the audit trail, with the actor, Reason code and time", async (from, to) => {
+    const ticketId = await ticketIn(from);
+    const before = await auditTrailForTicket({ db: db(), ticketId });
+
+    await transitionTicketStatus({
+      db: db(),
+      ticketId,
+      from,
+      to,
+      reasonCode: to === "needs_operator" ? "action_failed" : undefined,
+      actor: { by: "sweep" },
+      now: later,
+    });
+
+    const after = await auditTrailForTicket({ db: db(), ticketId });
+    expect(after.slice(0, before.length)).toEqual(before);
+    expect(after.slice(before.length)).toEqual([
+      expect.objectContaining({
+        kind: "ticket_status",
+        ticketId,
+        at: later,
+        actor: "sweep",
+        operator: null,
+        fromState: from,
+        toState: to,
+        reasonCode: to === "needs_operator" ? "action_failed" : null,
+        runId: null,
+        actionId: null,
+      }),
+    ]);
   });
 
   const refused: [TicketStatus, TicketStatus][] = [
@@ -423,5 +456,201 @@ describe("a new customer Message", () => {
       changedBy: "ingestion",
       operatorId: null,
     });
+  });
+});
+
+describe("the audit trail of an Operator's Close and Reopen", () => {
+  it("names the Operator who closed the Ticket", async () => {
+    const operatorId = await newOperator();
+    const ticketId = await ticketIn("answered");
+
+    await closeTicket({ db: db(), ticketId, from: "answered", operatorId, now: later });
+
+    expect((await auditTrailForTicket({ db: db(), ticketId })).at(-1)).toMatchObject({
+      kind: "ticket_status",
+      at: later,
+      actor: "operator",
+      operator: { id: operatorId, name: "Hana Kim" },
+      fromState: "answered",
+      toState: "closed",
+      reasonCode: null,
+    });
+  });
+
+  it("names the Operator who reopened the Ticket, with the reopened code", async () => {
+    const operatorId = await newOperator();
+    const ticketId = await ticketIn("closed");
+
+    await reopenTicket({ db: db(), ticketId, from: "closed", operatorId, now: later });
+
+    expect((await auditTrailForTicket({ db: db(), ticketId })).at(-1)).toMatchObject({
+      kind: "ticket_status",
+      at: later,
+      actor: "operator",
+      operator: { id: operatorId, name: "Hana Kim" },
+      fromState: "closed",
+      toState: "needs_operator",
+      reasonCode: "reopened",
+    });
+  });
+
+  it("records one Close when two Operators both close the same Ticket", async () => {
+    const first = await newOperator();
+    const second = await newOperator("ivan@demo-store.test", "Ivan Petrov");
+    const ticketId = await ticketIn("awaiting_approval");
+    const before = await auditTrailForTicket({ db: db(), ticketId });
+
+    // PGlite runs these one after the other, so this checks that the second Close finds the Ticket
+    // moved on; Postgres's row lock gives the same result when they truly overlap.
+    await Promise.all([
+      closeTicket({ db: db(), ticketId, from: "awaiting_approval", operatorId: first, now: later }),
+      closeTicket({ db: db(), ticketId, from: "awaiting_approval", operatorId: second, now: later }),
+    ]);
+
+    const added = (await auditTrailForTicket({ db: db(), ticketId })).slice(before.length);
+    expect(added).toEqual([expect.objectContaining({ fromState: "awaiting_approval", toState: "closed" })]);
+  });
+});
+
+describe("a status change that does not happen", () => {
+  it.each([
+    ["a move the table refuses", { from: "answered", to: "executing" }],
+    ["needs_operator without a Reason code", { from: "answered", to: "needs_operator" }],
+    ["a Ticket that has moved on from the expected status", { from: "awaiting_approval", to: "closed" }],
+    ["a move to the status the Ticket is already in", { from: "answered", to: "answered" }],
+  ] as const)("adds nothing to the audit trail: %s", async (_case, { from, to }) => {
+    const ticketId = await ticketIn("answered");
+    const before = await auditTrailForTicket({ db: db(), ticketId });
+
+    const result = await transitionTicketStatus({ db: db(), ticketId, from, to, actor: { by: "executor" }, now: later });
+
+    expect(result.changed).toBe(false);
+    expect(await auditTrailForTicket({ db: db(), ticketId })).toEqual(before);
+  });
+
+  it("adds nothing when an Operator closes a Ticket that is already closed", async () => {
+    const operatorId = await newOperator();
+    const ticketId = await ticketIn("closed");
+    const before = await auditTrailForTicket({ db: db(), ticketId });
+
+    await closeTicket({ db: db(), ticketId, from: "closed", operatorId, now: later });
+
+    expect(await auditTrailForTicket({ db: db(), ticketId })).toEqual(before);
+  });
+
+  it("leaves no entry when the caller's transaction rolls back the status change", async () => {
+    const ticketId = await ticketIn("answered");
+    const before = await auditTrailForTicket({ db: db(), ticketId });
+
+    await expect(
+      db().transaction(async (tx) => {
+        const moved = await transitionTicketStatus({
+          db: tx,
+          ticketId,
+          from: "answered",
+          to: "closed",
+          actor: { by: "sweep" },
+          now: later,
+        });
+        expect(moved).toEqual({ changed: true });
+        throw new Error("a later write in the same transaction failed");
+      }),
+    ).rejects.toThrow("a later write in the same transaction failed");
+
+    expect(await statusOf(ticketId)).toMatchObject({ status: "answered", changedAt: now });
+    expect(await auditTrailForTicket({ db: db(), ticketId })).toEqual(before);
+  });
+
+  it("keeps the old status when its audit entry cannot be written", async () => {
+    const ticketId = await ticketIn("answered");
+    const before = await auditTrailForTicket({ db: db(), ticketId });
+
+    await expect(
+      transitionTicketStatus({
+        db: db(),
+        ticketId,
+        from: "answered",
+        to: "needs_operator",
+        // Not a Reason code, so the audit entry is refused after the status row was updated.
+        reasonCode: "not_a_reason_code" as never,
+        actor: { by: "sweep" },
+        now: later,
+      }),
+    ).rejects.toThrow();
+
+    expect(await statusOf(ticketId)).toMatchObject({ status: "answered", changedAt: now });
+    expect(await auditTrailForTicket({ db: db(), ticketId })).toEqual(before);
+  });
+});
+
+describe("the audit trail of ingestion's status changes", () => {
+  it("records a new Ticket opening in processing, by ingestion", async () => {
+    const ticketId = await newTicket();
+
+    expect(await auditTrailForTicket({ db: db(), ticketId })).toEqual([
+      expect.objectContaining({
+        kind: "ticket_status",
+        at: now,
+        actor: "ingestion",
+        operator: null,
+        fromState: null,
+        toState: "processing",
+        reasonCode: null,
+      }),
+    ]);
+  });
+
+  it("records a customer's follow-up moving the Ticket back to processing", async () => {
+    const ticketId = await ticketIn("answered");
+
+    await customerWrites(ticketId, "One more thing.");
+
+    expect((await auditTrailForTicket({ db: db(), ticketId })).at(-1)).toMatchObject({
+      kind: "ticket_status",
+      actor: "ingestion",
+      fromState: "answered",
+      toState: "processing",
+    });
+  });
+
+  it("records an Operator's reply from Gmail marking the Ticket answered, by ingestion", async () => {
+    const ticketId = await ticketIn("needs_operator");
+    messageCount += 1;
+
+    const reply = await ingestMessage({
+      db: db(),
+      inbox: { address: "support@demo-store.test" },
+      bodyMaxChars: 8000,
+      now: later,
+      message: parsedMessage({
+        gmailMessageId: `msg-${messageCount}`,
+        gmailThreadId: threadOfTicket.get(ticketId)!,
+        labels: ["SENT"],
+        from: { address: "support@demo-store.test", name: "Demo Store" },
+        internalDate: later,
+        subject: "Re: Damaged mug",
+        text: "A new mug is on its way.",
+      }),
+    });
+
+    expect(reply).toMatchObject({ kind: "ingested", direction: "outbound", ticketId });
+    expect((await auditTrailForTicket({ db: db(), ticketId })).at(-1)).toMatchObject({
+      kind: "ticket_status",
+      at: later,
+      actor: "ingestion",
+      operator: null,
+      fromState: "needs_operator",
+      toState: "answered",
+      reasonCode: null,
+    });
+  });
+
+  it("adds nothing for a follow-up to a Ticket already in processing", async () => {
+    const ticketId = await newTicket();
+    const before = await auditTrailForTicket({ db: db(), ticketId });
+
+    await customerWrites(ticketId, "Any news?");
+
+    expect(await auditTrailForTicket({ db: db(), ticketId })).toEqual(before);
   });
 });

@@ -36,6 +36,7 @@ function result(route: Route, reasonCodes: ReasonCode[], confidence: number, thr
     snapshot: null,
     draft: null,
     toolCalls: [],
+    toolResults: [],
     actions: [],
     modelCalls: [],
     thresholdSides,
@@ -165,7 +166,7 @@ describe("renderReport", () => {
       caseReport(CAROL_CANCEL, { kind: "failed", error: "network down" }),
     ]),
     spend: {
-      projection: { uncachedRuns: 2, estimate: { source: "cache", runs: 1, usage: NO_USAGE }, projectedMicros: 4_100, spentSoFarMicros: 10_000 },
+      projection: { uncachedRuns: 2, estimate: { source: "cache", runs: 1, usage: NO_USAGE }, projectedMicros: 4_100, evalSpentMicros: 10_000, appSpend: { counted: false, reason: "no-database-url" }, spentSoFarMicros: 10_000 },
       forced: false,
       spentMicros: 3_900,
       totalMicros: 13_900,

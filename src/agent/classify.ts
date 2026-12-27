@@ -2,6 +2,7 @@ import { generateText, NoObjectGeneratedError, NoOutputGeneratedError, Output, t
 import { z } from "zod";
 import type { AgentConfig } from "./config";
 import { CLASSIFY_SYSTEM_PROMPT, renderClassifyPrompt } from "./prompts";
+import { modelCallRecorder, type MonotonicMs } from "./model-calls";
 import { telemetryOptions } from "./telemetry";
 import { extractedSchema, INTENTS, MODEL_FLAGS, type ModelCallRecord, type ReasonCode } from "./result";
 import type { TicketInput } from "./ticket-input";
@@ -22,6 +23,8 @@ export type ClassifyResult =
 export interface ClassifyDeps {
   model: LanguageModel;
   config: Pick<AgentConfig, "historyCap">;
+  /** Times each model call. */
+  monotonicMs: MonotonicMs;
   /** Stable telemetry session id (the Ticket id). */
   sessionId?: string;
 }
@@ -37,11 +40,12 @@ const ATTEMPTS = 2;
  */
 export async function classify(ticket: TicketInput, deps: ClassifyDeps): Promise<ClassifyResult> {
   const modelId = typeof deps.model === "string" ? deps.model : deps.model.modelId;
-  const modelCalls: ModelCallRecord[] = [];
-  const record = (usage: unknown) => modelCalls.push({ role: "classify", modelId, usage });
+  const recorder = modelCallRecorder("classify", modelId, deps.monotonicMs);
+  const modelCalls = recorder.records;
   const prompt = renderClassifyPrompt(ticket, deps.config.historyCap);
 
-  for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+  for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
+    const thisAttempt = recorder.attempt(attempt);
     let output: Classification;
     try {
       const result = await generateText({
@@ -52,16 +56,12 @@ export async function classify(ticket: TicketInput, deps: ClassifyDeps): Promise
         maxRetries: 0,
         providerOptions: { openai: { reasoningEffort: "none" } },
         ...telemetryOptions("agent.classify", deps.sessionId),
+        ...thisAttempt.callbacks,
       });
-      record(result.usage);
       output = result.output;
     } catch (error) {
-      if (NoObjectGeneratedError.isInstance(error)) {
-        record(error.usage);
-        continue;
-      }
-      if (NoOutputGeneratedError.isInstance(error)) {
-        record(undefined);
+      if (NoObjectGeneratedError.isInstance(error) || NoOutputGeneratedError.isInstance(error)) {
+        thisAttempt.noOutput();
         continue;
       }
       throw error;
