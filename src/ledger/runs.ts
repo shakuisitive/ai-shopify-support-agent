@@ -190,7 +190,8 @@ export async function recordRun(input: {
 
 type RunRow = typeof runs.$inferSelect;
 
-const parseRoute = (route: string | null): Route | null => (route === null ? null : routeSchema.parse(route));
+/** A stored Route, checked; null for an `error` Run. */
+export const parseRoute = (route: string | null): Route | null => (route === null ? null : routeSchema.parse(route));
 
 const traceOf = (row: Pick<RunRow, "traceId" | "traceUrl">): RunTrace | null =>
   row.traceId === null ? null : { traceId: row.traceId, traceUrl: row.traceUrl };

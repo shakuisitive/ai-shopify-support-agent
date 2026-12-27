@@ -1,0 +1,182 @@
+import { asc, inArray } from "drizzle-orm";
+import type { Route } from "../agent/result";
+import type { Db } from "../db/db";
+import { auditEntries, runs, tickets, type ActionState, type AuditEntryKind, type StatusActor, type TicketStatus } from "../db/schema";
+import { looksLikeUuid } from "../inbox/ticket-id";
+import { parseRoute } from "./runs";
+
+/** How an answered or closed Ticket was handled, least hands-on first. */
+export const RESOLUTIONS = ["auto_resolved", "approved", "edited", "operator_handled"] as const;
+export type Resolution = (typeof RESOLUTIONS)[number];
+
+/** A Ticket's Run as Resolution reads it. The Route is null for an `error` Run. */
+export interface ResolutionRun {
+  id: string;
+  route: Route | null;
+}
+
+/** An audit entry as Resolution reads it. */
+export interface ResolutionEntry {
+  kind: AuditEntryKind;
+  actor: StatusActor;
+  runId: string | null;
+  actionId: string | null;
+  fromState: ActionState | TicketStatus | null;
+  toState: ActionState | TicketStatus;
+}
+
+/** The end states that withdraw an Action without it ever acting. */
+const WITHDRAWN_STATES: readonly (ActionState | TicketStatus)[] = ["superseded", "stale"];
+
+/**
+ * A Ticket's Resolution, derived from its status, its Runs' Routes and its audit entries (oldest
+ * first) over its whole life; never set by hand. None while the Ticket is not `answered` or
+ * `closed`. The most hands-on outcome wins:
+ * - Operator-handled: a Run was Escalated, or the Operator rejected an Action, replied from Gmail,
+ *   closed the Ticket, retried a failed send, or said whether an `unknown` Action happened;
+ * - Edited: the Operator edited a reply;
+ * - Approved: the Operator approved a waiting Action;
+ * - Auto-resolved: every sent Action was created `approved` by the routing rules.
+ * A withdrawn Run (every Action it made ended `superseded` or `stale`), and every entry about it,
+ * counts towards nothing. An answered or closed Ticket that shows none of these has none.
+ */
+export function ticketResolution(input: {
+  status: TicketStatus;
+  runs: readonly ResolutionRun[];
+  entries: readonly ResolutionEntry[];
+}): Resolution | null {
+  if (input.status !== "answered" && input.status !== "closed") return null;
+
+  const runOfAction = new Map<string, string>();
+  for (const e of input.entries) {
+    if (e.actionId !== null && e.runId !== null && !runOfAction.has(e.actionId)) runOfAction.set(e.actionId, e.runId);
+  }
+  const runOf = (e: ResolutionEntry): string | null => e.runId ?? (e.actionId === null ? null : (runOfAction.get(e.actionId) ?? null));
+  const withdrawn = withdrawnRunIds(input.entries, runOfAction);
+  const runs = input.runs.filter((run) => !withdrawn.has(run.id));
+  const entries = input.entries.filter((e) => {
+    const runId = runOf(e);
+    return runId === null || !withdrawn.has(runId);
+  });
+
+  if (runs.some((run) => run.route === "escalate") || entries.some(isOperatorHandling)) return "operator_handled";
+  if (entries.some((e) => e.kind === "reply_edited")) return "edited";
+  const approvedByOperator = entries.some(
+    (e) => isActionMove(e) && e.fromState === "awaiting_approval" && e.toState === "approved" && e.actor === "operator",
+  );
+  if (approvedByOperator) return "approved";
+  const sent = new Set(entries.filter((e) => isActionMove(e) && e.toState === "succeeded").map((e) => e.actionId!));
+  const autoCreated = new Set(
+    entries
+      .filter((e) => isActionMove(e) && e.fromState === null && e.toState === "approved" && e.actor === "routing_rules")
+      .map((e) => e.actionId!),
+  );
+  if (sent.size > 0 && [...sent].every((id) => autoCreated.has(id))) return "auto_resolved";
+  return null;
+}
+
+/** The Runs that made at least one Action and saw every one of them end `superseded` or `stale`. */
+function withdrawnRunIds(entries: readonly ResolutionEntry[], runOfAction: ReadonlyMap<string, string>): Set<string> {
+  const lastState = new Map<string, ActionState | TicketStatus>();
+  for (const e of entries) {
+    if (e.actionId !== null && (e.kind === "action_state" || e.kind === "send_retried")) lastState.set(e.actionId, e.toState);
+  }
+  const madeActions = new Set<string>();
+  const standing = new Set<string>();
+  for (const [actionId, state] of lastState) {
+    const runId = runOfAction.get(actionId);
+    if (runId === undefined) continue;
+    madeActions.add(runId);
+    if (!WITHDRAWN_STATES.includes(state)) standing.add(runId);
+  }
+  return new Set([...madeActions].filter((runId) => !standing.has(runId)));
+}
+
+/**
+ * An entry that shows the Operator took the Ticket over: rejected an Action, replied from Gmail
+ * (ingestion records the reply as a move to `answered`), closed the Ticket, retried a failed send,
+ * or settled an `unknown` Action with "It happened" / "It didn't happen".
+ */
+function isOperatorHandling(entry: ResolutionEntry): boolean {
+  switch (entry.kind) {
+    case "action_state":
+      return entry.actor === "operator" && (entry.toState === "rejected" || entry.fromState === "unknown");
+    case "ticket_status":
+      return (
+        (entry.actor === "ingestion" && entry.toState === "answered") ||
+        (entry.actor === "operator" && entry.toState === "closed")
+      );
+    case "send_retried":
+      return entry.actor === "operator";
+    case "reply_edited":
+      return false;
+  }
+}
+
+const isActionMove = (entry: ResolutionEntry): boolean => entry.kind === "action_state" && entry.actionId !== null;
+
+/**
+ * The Resolution of each listed Ticket, read in three queries whatever the number of Tickets: their
+ * statuses, their Runs’ Routes and their audit entries, oldest first. An id that is not a stored
+ * Ticket has no entry; a Ticket with none maps to null.
+ */
+export async function resolutionsForTickets(input: {
+  db: Db;
+  ticketIds: readonly string[];
+}): Promise<Map<string, Resolution | null>> {
+  const ticketIds = input.ticketIds.filter(looksLikeUuid);
+  if (ticketIds.length === 0) return new Map();
+  const [ticketRows, runRows, entryRows] = await Promise.all([
+    input.db.select({ id: tickets.id, status: tickets.status }).from(tickets).where(inArray(tickets.id, ticketIds)),
+    input.db
+      .select({ ticketId: runs.ticketId, id: runs.id, route: runs.route })
+      .from(runs)
+      .where(inArray(runs.ticketId, ticketIds)),
+    input.db
+      .select({
+        ticketId: auditEntries.ticketId,
+        kind: auditEntries.kind,
+        actor: auditEntries.actor,
+        runId: auditEntries.runId,
+        actionId: auditEntries.actionId,
+        fromState: auditEntries.fromState,
+        toState: auditEntries.toState,
+      })
+      .from(auditEntries)
+      .where(inArray(auditEntries.ticketId, ticketIds))
+      .orderBy(asc(auditEntries.at), asc(auditEntries.id)),
+  ]);
+  const runsByTicket = groupBy(
+    runRows.map((row) => ({ ticketId: row.ticketId, item: { id: row.id, route: parseRoute(row.route) } })),
+  );
+  const entriesByTicket = groupBy(
+    entryRows.map(({ ticketId, ...entry }) => ({
+      ticketId,
+      item: {
+        ...entry,
+        fromState: entry.fromState as ResolutionEntry["fromState"],
+        toState: entry.toState as ResolutionEntry["toState"],
+      },
+    })),
+  );
+  return new Map(
+    ticketRows.map((ticket) => [
+      ticket.id,
+      ticketResolution({
+        status: ticket.status,
+        runs: runsByTicket.get(ticket.id) ?? [],
+        entries: entriesByTicket.get(ticket.id) ?? [],
+      }),
+    ]),
+  );
+}
+
+function groupBy<T>(rows: readonly { ticketId: string; item: T }[]): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const group = groups.get(row.ticketId);
+    if (group) group.push(row.item);
+    else groups.set(row.ticketId, [row.item]);
+  }
+  return groups;
+}
