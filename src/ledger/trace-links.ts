@@ -1,7 +1,7 @@
 /**
- * Links into Laminar's web app. Laminar does not document these paths, so both formats are a best
- * guess modelled on the links its SDK prints for evaluations, and live only here so a correction is
- * one edit.
+ * Links into Laminar's web app. Laminar does not document these paths; both formats were checked by
+ * hand against Laminar Cloud, where each opens its trace or session view. They live only here so a
+ * change on Laminar's side is one edit.
  */
 
 /** Laminar Cloud's web app, used when no other frontend is given. */
