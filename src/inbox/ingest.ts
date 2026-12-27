@@ -1,5 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/db";
+import { appendAuditEntry } from "../ledger/audit-entries";
 import { messages, tickets, type MessageDirection, type TicketStatus } from "../db/schema";
 import type { ParsedMessage } from "./adapter";
 import { messageBody } from "./body";
@@ -28,6 +29,8 @@ class AlreadyStored extends Error {}
  *
  * A customer email in a new thread opens a Ticket in `processing`; one in a known thread adds a
  * Message and moves the Ticket back to `processing`. Every new inbound Message is unprocessed.
+ * Opening a Ticket and every status change it makes leave a `ticket_status` audit entry in the
+ * same transaction.
  *
  * Mail we sent is stored as an outbound Message, only in a thread that is already a Ticket. With
  * an `X-Action-Id` it is one of our own sends and keeps that Action id. Without one it is an
@@ -92,6 +95,17 @@ export async function ingestMessage(input: {
             lastMessageAt: message.internalDate,
           })
           .returning({ id: tickets.id, status: tickets.status });
+        await appendAuditEntry({
+          db: tx,
+          entry: {
+            kind: "ticket_status",
+            at: now,
+            ticketId: ticket!.id,
+            actor: "ingestion",
+            fromState: null,
+            toState: "processing",
+          },
+        });
       }
       const { id: ticketId, status: statusBefore } = ticket!;
 

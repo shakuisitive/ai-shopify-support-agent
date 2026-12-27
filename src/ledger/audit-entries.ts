@@ -78,7 +78,8 @@ const entrySchema = z
     z.strictObject({
       ...fieldsOfEveryKind,
       kind: z.literal("ticket_status"),
-      fromState: ticketStatus,
+      /** Null only when ingestion opens a new Ticket in `processing`. */
+      fromState: ticketStatus.nullable(),
       toState: ticketStatus,
     }),
     z.strictObject({
@@ -111,6 +112,10 @@ const entrySchema = z
     if (createsAction && !NEW_ACTION_STATES.includes(entry.toState)) {
       ctx.addIssue({ code: "custom", path: ["toState"], message: "a new Action starts awaiting_approval or approved" });
     }
+    const opensTicket = entry.kind === "ticket_status" && entry.fromState === null;
+    if (opensTicket && (entry.actor !== "ingestion" || entry.toState !== "processing")) {
+      ctx.addIssue({ code: "custom", path: ["fromState"], message: "only ingestion opens a Ticket, in processing" });
+    }
     if (entry.kind === "send_retried" && entry.actionId === entry.relatedActionId) {
       ctx.addIssue({ code: "custom", path: ["relatedActionId"], message: "a retry is a new Action, not the failed one" });
     }
@@ -123,7 +128,8 @@ const entrySchema = z
  * One audit entry to append. The kind decides which states it names and which ids it needs:
  * - `action_state`: an Action's state change; a creation has no `fromState` and goes to
  *   `awaiting_approval` or `approved`. `detail` holds what an outside call returned.
- * - `ticket_status`: a Ticket's status change.
+ * - `ticket_status`: a Ticket's status change; ingestion opening a new Ticket in `processing` has
+ *   no `fromState`.
  * - `reply_edited`: an Operator edited the reply of a Run's `send_reply` Action.
  * - `send_retried`: `actionId` is the new Action that retries the failed `relatedActionId`.
  */

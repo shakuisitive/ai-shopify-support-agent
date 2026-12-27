@@ -3,8 +3,10 @@ import { pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import { priceTable } from "../config/prices";
 import { useTestDb } from "../db/testing/test-db";
-import { inbox, tickets } from "../db/schema";
+import { auditEntries, inbox, tickets } from "../db/schema";
+import { appendAuditEntry, auditTrailForTicket } from "../ledger/audit-entries";
 import { getRun, recordRun } from "../ledger/runs";
+import { transitionTicketStatus } from "./status";
 import { simulateEmail, type DevToolsSettings } from "./dev-tools";
 import { markMessagesProcessed } from "./hand-off";
 import { localInboxAdapter } from "./local-adapter";
@@ -124,6 +126,57 @@ describe("resetTicketData", () => {
 
     expect(await listTickets({ db: db() })).toEqual([]);
     expect(await getRun({ db: db(), runId })).toBeNull();
+  });
+
+  it("deletes the audit trail, including entries that name a Run", async () => {
+    const ticketId = await simulate("Where is my order?");
+    const runId = "0193f9c0-0000-7000-8000-000000000003";
+    await recordRun({
+      db: db(),
+      runId,
+      ticketId,
+      result: {
+        intents: [],
+        confidence: null,
+        extracted: null,
+        flags: [],
+        route: "escalate",
+        reasonCodes: ["classify_failed"],
+        snapshot: null,
+        draft: null,
+        toolCalls: [],
+        toolResults: [],
+        actions: [],
+        modelCalls: [],
+        thresholdSides: null,
+        retryable: false,
+        outcome: "classify_failed",
+      },
+      startedAt: now,
+      finishedAt: now,
+      attempt: 1,
+      trace: null,
+      prices: priceTable,
+    });
+    await transitionTicketStatus({
+      db: db(),
+      ticketId,
+      from: "processing",
+      to: "needs_operator",
+      reasonCode: "classify_failed",
+      actor: { by: "routing_rules" },
+      now,
+    });
+    await appendAuditEntry({
+      db: db(),
+      entry: { kind: "action_state", at: now, ticketId, runId, actionId: "0193f9c0-0000-7000-8000-0000000000c1", actor: "routing_rules", fromState: null, toState: "awaiting_approval" },
+    });
+    expect(await auditTrailForTicket({ db: db(), ticketId })).toHaveLength(3);
+
+    await resetTicketData({ db: db(), adapter: adapter(), now: later });
+
+    expect(await listTickets({ db: db() })).toEqual([]);
+    expect(await db().select().from(auditEntries)).toEqual([]);
   });
 
   it("works with no Inbox recorded", async () => {

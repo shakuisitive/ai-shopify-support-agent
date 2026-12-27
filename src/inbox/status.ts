@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { ReasonCode } from "../agent/result";
 import type { Db } from "../db/db";
 import { tickets, type SystemActor, type TicketReasonCode, type TicketStatus } from "../db/schema";
+import { appendAuditEntry } from "../ledger/audit-entries";
 import { looksLikeTicketId } from "./ticket-id";
 
 export { TICKET_REASON_CODES, type TicketReasonCode } from "../db/schema";
@@ -47,6 +48,10 @@ export type TransitionResult =
  * The only writer of a Ticket's status. `from` is the status the caller expects the Ticket to be
  * in; the update only applies while it still is, so of two racing changes the first wins and the
  * second writes nothing. `needs_operator` must carry a Reason code, and every other status clears it.
+ *
+ * Each change appends one `ticket_status` audit entry in the same transaction (a savepoint when the
+ * handle is already a transaction), so the status and its entry commit or roll back together. A
+ * refused or stale transition writes neither.
  */
 export async function transitionTicketStatus(input: {
   db: Db;
@@ -62,18 +67,37 @@ export async function transitionTicketStatus(input: {
   if (to === "needs_operator" && !input.reasonCode) return { changed: false, why: "reason_code_required" };
   if (!looksLikeTicketId(input.ticketId)) return { changed: false, why: "stale" };
 
-  const updated = await input.db
-    .update(tickets)
-    .set({
-      status: to,
-      statusReasonCode: to === "needs_operator" ? input.reasonCode : null,
-      statusChangedAt: input.now,
-      statusChangedBy: input.actor.by,
-      statusChangedByOperatorId: input.actor.by === "operator" ? input.actor.operatorId : null,
-    })
-    .where(and(eq(tickets.id, input.ticketId), eq(tickets.status, from)))
-    .returning({ id: tickets.id });
-  return updated.length > 0 ? { changed: true } : { changed: false, why: "stale" };
+  const reasonCode = to === "needs_operator" ? input.reasonCode! : null;
+  const operatorId = input.actor.by === "operator" ? input.actor.operatorId : null;
+  return input.db.transaction(async (tx) => {
+    const updated = await tx
+      .update(tickets)
+      .set({
+        status: to,
+        statusReasonCode: reasonCode,
+        statusChangedAt: input.now,
+        statusChangedBy: input.actor.by,
+        statusChangedByOperatorId: operatorId,
+      })
+      .where(and(eq(tickets.id, input.ticketId), eq(tickets.status, from)))
+      .returning({ id: tickets.id });
+    if (updated.length === 0) return { changed: false, why: "stale" } as const;
+
+    await appendAuditEntry({
+      db: tx,
+      entry: {
+        kind: "ticket_status",
+        at: input.now,
+        ticketId: input.ticketId,
+        actor: input.actor.by,
+        operatorId,
+        fromState: from,
+        toState: to,
+        reasonCode,
+      },
+    });
+    return { changed: true } as const;
+  });
 }
 
 export type CloseTicketResult =

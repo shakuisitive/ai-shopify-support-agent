@@ -170,6 +170,23 @@ describe("appendAuditEntry and auditTrailForTicket", () => {
     ]);
   });
 
+  it("accepts a Ticket status entry with no from-status only for ingestion opening a Ticket in processing", async () => {
+    await addTicket();
+    const operatorId = await addOperator("Sam Rivera", "sam@demo-store.test");
+    const opening = { kind: "ticket_status", at: at(1), ticketId: TICKET, fromState: null } as const;
+
+    await expect(appendAuditEntry({ db: db(), entry: { ...opening, actor: "ingestion", toState: "closed" } })).rejects.toThrow();
+    await expect(appendAuditEntry({ db: db(), entry: { ...opening, actor: "routing_rules", toState: "processing" } })).rejects.toThrow();
+    await expect(
+      appendAuditEntry({ db: db(), entry: { ...opening, actor: "operator", operatorId, toState: "processing" } }),
+    ).rejects.toThrow();
+
+    await appendAuditEntry({ db: db(), entry: { ...opening, actor: "ingestion", toState: "processing" } });
+    expect(await auditTrailForTicket({ db: db(), ticketId: TICKET })).toEqual([
+      expect.objectContaining({ kind: "ticket_status", actor: "ingestion", fromState: null, toState: "processing" }),
+    ]);
+  });
+
   it("keeps an outside call's result on an Action entry and refuses detail it does not know", async () => {
     await addTicket();
     const sent = (detail: Record<string, unknown>) =>
