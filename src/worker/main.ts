@@ -1,7 +1,12 @@
+import { randomUUIDv7 } from "node:crypto";
 import { createServer } from "node:http";
+import { createOpenAI } from "@ai-sdk/openai";
 import { PgBoss } from "pg-boss";
-import { loadEnv } from "../config/env.js";
+import { processTicket } from "../approval/process-ticket.js";
+import { sweep } from "../approval/sweep.js";
+import { ticketAgent } from "../approval/ticket-agent.js";
 import { priceTable } from "../config/prices.js";
+import { loadWorkerEnv } from "../config/worker-env.js";
 import { connectDb } from "../db/db.js";
 import { databaseReachable } from "../db/health.js";
 import { gmailInbox } from "../inbox/gmail-inbox.js";
@@ -10,11 +15,15 @@ import { syncInbox } from "../inbox/sync.js";
 import { startTracing } from "../ledger/tracing.js";
 import { errorName } from "../shared/error-name.js";
 import { getStorePolicy } from "../store/policy/index.js";
+import { createShopifyClient } from "../store/shopify/client.js";
+import { createShopifyStore } from "../store/shopify/store.js";
+import { createApprovalQueues, pgBossApprovalJobs, startApprovalWorkers } from "./approval-queues.js";
 import { startInboxPolling } from "./inbox-poll.js";
 import { laminarTracingPort } from "./laminar-tracing.js";
 import { assertConfiguredModelPriced } from "./model-price-check.js";
 
-const env = loadEnv();
+// Refuses to start without the OpenAI key or with an invalid setting, naming it but never its value.
+const env = loadWorkerEnv();
 
 // Parse the Store policy now so a missing or invalid file stops the worker at
 // startup, before it reports healthy, not on the first Draft.
@@ -24,8 +33,9 @@ getStorePolicy();
 assertConfiguredModelPriced(priceTable, env.MODEL_ID);
 
 // Before any model call, so the AI SDK's telemetry reaches Laminar. Off without a key; a Laminar
-// failure here or later only leaves the work untraced. Nothing in the worker calls the model yet;
-// Runs and execution jobs are to be wrapped in `tracing.withTrace` when they are added.
+// failure here or later only leaves the work untraced. Each Run is traced in its Ticket's session,
+// with the trace id and link stored on the Run; execution jobs are to be traced the same way when
+// they are added.
 const tracing = await startTracing(env, laminarTracingPort);
 
 const port = Number(process.env.WORKER_HEALTH_PORT ?? 3001);
@@ -43,6 +53,21 @@ if (!adapter) throw new Error("the Gmail adapter needs its settings");
 // Named again so `poll` below sees the non-null type.
 const inboxReader = adapter;
 
+const agent = ticketAgent({
+  store: createShopifyStore(
+    createShopifyClient({
+      storeDomain: env.SHOPIFY_STORE_DOMAIN,
+      clientId: env.SHOPIFY_CLIENT_ID,
+      clientSecret: env.SHOPIFY_CLIENT_SECRET,
+      apiVersion: env.SHOPIFY_API_VERSION,
+    }),
+  ),
+  model: createOpenAI({ apiKey: env.OPENAI_API_KEY })(env.MODEL_ID),
+  timeZone: env.STORE_TIMEZONE,
+  now: () => new Date(),
+});
+const log = (line: string) => console.log(line);
+
 async function poll(): Promise<void> {
   try {
     await syncInbox({
@@ -50,7 +75,7 @@ async function poll(): Promise<void> {
       adapter: inboxReader,
       now: new Date(),
       bodyMaxChars: env.INBOX_BODY_MAX_CHARS,
-      log: (line) => console.log(line),
+      log,
     });
   } catch (error) {
     console.error(`inbox sync: failed (${errorName(error)})`);
@@ -61,23 +86,42 @@ async function poll(): Promise<void> {
 }
 
 let boss: PgBoss | null = null;
-let stopRequeueCheck: (() => void) | null = null;
+let stopRequeueChecks: (() => void)[] = [];
 let stopping = false;
 
 /**
  * Starts pg-boss, which creates and migrates its own schema (the worker only starts after web has
- * applied ours), and the Inbox polling. Until it succeeds the health check fails and it tries again.
+ * applied ours), the Inbox polling, the `processTicket` queue and the sweep. Until it succeeds the
+ * health check fails and it tries again.
  */
 async function startBoss(): Promise<void> {
   const candidate = new PgBoss({ connectionString: env.DATABASE_URL, application_name: "worker" });
   candidate.on("error", (error) => console.error(`pg-boss error: ${errorName(error)}`));
+  const started: (() => void)[] = [];
   try {
     await candidate.start();
-    ({ stop: stopRequeueCheck } = await startInboxPolling({ boss: candidate, pollSeconds: env.INBOX_POLL_SECONDS, poll }));
+    await createApprovalQueues(candidate);
+    const jobs = pgBossApprovalJobs(candidate);
+    started.push((await startInboxPolling({ boss: candidate, pollSeconds: env.INBOX_POLL_SECONDS, poll })).stop);
+    const workers = await startApprovalWorkers({
+      boss: candidate,
+      processTicket: async (ticketId) => {
+        await processTicket({
+          ticketId,
+          deps: { db, agent, now: () => new Date(), newId: randomUUIDv7, prices: priceTable, jobs, tracing, log },
+        });
+      },
+      sweep: () => sweep({ db, jobs, log }),
+      sweepSeconds: env.SWEEP_SECONDS,
+      log,
+    });
+    started.push(workers.stop);
     boss = candidate;
-    console.log(`worker polling the Inbox every ${env.INBOX_POLL_SECONDS}s`);
+    stopRequeueChecks = started;
+    console.log(`worker polling the Inbox every ${env.INBOX_POLL_SECONDS}s, sweeping every ${env.SWEEP_SECONDS}s`);
   } catch (error) {
     console.error(`pg-boss failed to start: ${errorName(error)}`);
+    for (const stop of started) stop();
     await candidate.stop({ graceful: false }).catch(() => undefined);
     if (!stopping) setTimeout(() => void startBoss(), RESTART_DELAY_MS);
   }
@@ -110,8 +154,8 @@ async function shutdown() {
   if (stopping) return;
   stopping = true;
   server.close();
-  stopRequeueCheck?.();
-  // Lets a running poll finish; its transaction commits or rolls back as a whole either way.
+  for (const stop of stopRequeueChecks) stop();
+  // Lets a running poll or Run finish; its transaction commits or rolls back as a whole either way.
   await boss?.stop({ graceful: true, timeout: 20_000 }).catch(() => undefined);
   await closeDb().catch(() => undefined);
   // Sends the last spans; bounded because Laminar's own export timeout is 30s.
