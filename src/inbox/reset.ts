@@ -1,26 +1,10 @@
 import { eq } from "drizzle-orm";
-import type { PgTable } from "drizzle-orm/pg-core";
 import type { Db } from "../db/db";
-import { auditEntries, inbox, localInboxMessages, messages, modelCalls, runs, tickets } from "../db/schema";
+import { actions, auditEntries, inbox, localInboxMessages, messages, modelCalls, runs, tickets } from "../db/schema";
 import type { InboxReader } from "./adapter";
 
-const laterModuleTables: PgTable[] = [];
-
 /**
- * Adds a later module's table (such as Actions) to the Ticket data reset. Registered tables are
- * deleted before Messages and Tickets, the most recently registered first, so a table registered
- * after one it points at is emptied before it. Returns a function that removes the table again.
- */
-export function registerTicketDataTable(table: PgTable): () => void {
-  laterModuleTables.push(table);
-  return () => {
-    const i = laterModuleTables.indexOf(table);
-    if (i !== -1) laterModuleTables.splice(i, 1);
-  };
-}
-
-/**
- * Wipes all Ticket data before a demo take, in one transaction: audit entries, the registered tables, then model
+ * Wipes all Ticket data before a demo take, in one transaction: audit entries, Actions, then model
  * calls, Messages, Runs, Tickets and the local mailbox. Runs go after Messages, which name the Run
  * that handled them, and before Tickets, which they belong to. The Inbox row and its token stay, so Gmail needs no new
  * consent. Its history point moves to the adapter's current one and its last ingested time to
@@ -39,7 +23,8 @@ export async function resetTicketData(input: {
   return input.db.transaction(async (tx) => {
     // Audit entries name Tickets, Runs and Actions, so they go before any of them.
     await tx.delete(auditEntries);
-    for (const table of [...laterModuleTables].reverse()) await tx.delete(table);
+    // Actions name Runs and Tickets, so they go before both.
+    await tx.delete(actions);
     await tx.delete(modelCalls);
     const deletedMessages = await tx.delete(messages).returning({ id: messages.id });
     await tx.delete(runs);
