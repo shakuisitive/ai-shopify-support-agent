@@ -1,11 +1,10 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/db";
-import { appendAuditEntry } from "../ledger/audit-entries";
 import { messages, tickets, type MessageDirection, type TicketStatus } from "../db/schema";
 import type { ParsedMessage } from "./adapter";
 import { messageBody } from "./body";
 import { routeMessage, type SkipReason } from "./filters";
-import { transitionTicketStatus } from "./status";
+import { recordTicketOpened, transitionTicketStatus } from "./status";
 import { looksLikeUuid } from "./ticket-id";
 
 export type IngestResult =
@@ -95,17 +94,7 @@ export async function ingestMessage(input: {
             lastMessageAt: message.internalDate,
           })
           .returning({ id: tickets.id, status: tickets.status });
-        await appendAuditEntry({
-          db: tx,
-          entry: {
-            kind: "ticket_status",
-            at: now,
-            ticketId: ticket!.id,
-            actor: "ingestion",
-            fromState: null,
-            toState: "processing",
-          },
-        });
+        await recordTicketOpened({ db: tx, ticketId: ticket!.id, now });
       }
       const { id: ticketId, status: statusBefore } = ticket!;
 

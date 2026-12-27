@@ -500,6 +500,8 @@ describe("the audit trail of an Operator's Close and Reopen", () => {
     const ticketId = await ticketIn("awaiting_approval");
     const before = await auditTrailForTicket({ db: db(), ticketId });
 
+    // PGlite runs these one after the other, so this checks that the second Close finds the Ticket
+    // moved on; Postgres's row lock gives the same result when they truly overlap.
     await Promise.all([
       closeTicket({ db: db(), ticketId, from: "awaiting_approval", operatorId: first, now: later }),
       closeTicket({ db: db(), ticketId, from: "awaiting_approval", operatorId: second, now: later }),
