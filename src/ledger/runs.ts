@@ -1,4 +1,5 @@
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, count, desc, eq, inArray, sql } from "drizzle-orm";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import {
   extractedSchema,
@@ -16,10 +17,19 @@ import {
 } from "../agent/result";
 import type { PriceTable } from "../config/prices";
 import type { Db } from "../db/db";
-import { modelCalls, RUN_OUTCOMES, runs, SNAPSHOT_OUTCOMES, type ModelCallRole, type RunOutcome } from "../db/schema";
+import {
+  MODEL_CALL_ROLES,
+  modelCalls,
+  RUN_OUTCOMES,
+  runs,
+  SNAPSHOT_OUTCOMES,
+  type ModelCallRole,
+  type RunOutcome,
+} from "../db/schema";
 import { looksLikeUuid } from "../inbox/ticket-id";
 import { snapshotSchema, type Snapshot } from "../store/snapshot";
 import { modelCallRow } from "./model-call-row";
+import { traceLikelyExpired } from "./trace-retention";
 
 export { RUN_OUTCOMES, type RunOutcome };
 
@@ -230,3 +240,173 @@ export async function latestRunForTicket(input: { db: Db; ticketId: string }): P
 /** Whether the Run's thread was longer than the history cap, so the model did not see all of it. */
 export const wasHistoryTruncated = (run: Pick<StoredRun, "reasonCodes">): boolean =>
   run.reasonCodes.includes("history_truncated");
+
+/** Token counts summed over model calls. */
+export interface TokenTotals {
+  inputUncached: number;
+  inputCacheRead: number;
+  inputCacheWrite: number;
+  outputText: number;
+  outputReasoning: number;
+}
+
+/** What one model-call role cost within a Run. */
+export interface RoleCost {
+  role: ModelCallRole;
+  calls: number;
+  tokens: TokenTotals;
+  /** Whole micro-dollars. */
+  costMicros: number;
+}
+
+/** One Run as the Ticket view lists it: its routing, its cost by role and its trace. */
+export interface TicketRun {
+  id: string;
+  attempt: number;
+  rerunOfRunId: string | null;
+  startedAt: Date;
+  finishedAt: Date;
+  outcome: RunOutcome;
+  /** Null only for an `error` Run. */
+  route: Route | null;
+  reasonCodes: ReasonCode[];
+  /** Only the roles the Run used, in call-role order: Classify, its retry, then Draft steps. */
+  roles: RoleCost[];
+  tokens: TokenTotals;
+  /** Whole micro-dollars. */
+  costMicros: number;
+  trace: RunTrace | null;
+  /** True when the trace link is older than the retention, so it has probably been deleted. */
+  traceLikelyExpired: boolean;
+}
+
+const noTokens = (): TokenTotals => ({ inputUncached: 0, inputCacheRead: 0, inputCacheWrite: 0, outputText: 0, outputReasoning: 0 });
+
+function addTokens(into: TokenTotals, more: TokenTotals): void {
+  into.inputUncached += more.inputUncached;
+  into.inputCacheRead += more.inputCacheRead;
+  into.inputCacheWrite += more.inputCacheWrite;
+  into.outputText += more.outputText;
+  into.outputReasoning += more.outputReasoning;
+}
+
+const summed = (column: AnyPgColumn) => sql<number>`coalesce(sum(${column}), 0)`.mapWith(Number);
+
+/**
+ * A Ticket's Runs, oldest first, each with its Route, Reason codes, cost and tokens by role, and
+ * trace link, plus the Ticket's total cost. The total is summed from the Runs on every read, never
+ * stored. `now` and the trace retention (7 days by default) decide `traceLikelyExpired`.
+ */
+export async function runsForTicket(input: {
+  db: Db;
+  ticketId: string;
+  now: Date;
+  traceRetentionDays?: number;
+}): Promise<{ runs: TicketRun[]; totalCostMicros: number }> {
+  if (!looksLikeUuid(input.ticketId)) return { runs: [], totalCostMicros: 0 };
+  const rows = await input.db
+    .select()
+    .from(runs)
+    .where(eq(runs.ticketId, input.ticketId))
+    .orderBy(asc(runs.startedAt), asc(runs.id));
+  const byRole = await input.db
+    .select({
+      runId: modelCalls.runId,
+      role: modelCalls.role,
+      calls: count(),
+      inputUncached: summed(modelCalls.inputUncached),
+      inputCacheRead: summed(modelCalls.inputCacheRead),
+      inputCacheWrite: summed(modelCalls.inputCacheWrite),
+      outputText: summed(modelCalls.outputText),
+      outputReasoning: summed(modelCalls.outputReasoning),
+      costMicros: summed(modelCalls.costMicros),
+    })
+    .from(modelCalls)
+    .innerJoin(runs, eq(runs.id, modelCalls.runId))
+    .where(eq(runs.ticketId, input.ticketId))
+    .groupBy(modelCalls.runId, modelCalls.role);
+
+  const ticketRuns = rows.map((row): TicketRun => {
+    const roles = byRole
+      .filter((r) => r.runId === row.id)
+      .sort((a, b) => MODEL_CALL_ROLES.indexOf(a.role) - MODEL_CALL_ROLES.indexOf(b.role))
+      .map(({ role, calls, costMicros, ...counts }) => {
+        const tokens = noTokens();
+        addTokens(tokens, counts);
+        return { role, calls, tokens, costMicros };
+      });
+    const tokens = noTokens();
+    for (const r of roles) addTokens(tokens, r.tokens);
+    const trace = row.traceId === null ? null : { traceId: row.traceId, traceUrl: row.traceUrl };
+    return {
+      id: row.id,
+      attempt: row.attempt,
+      rerunOfRunId: row.rerunOfRunId,
+      startedAt: row.startedAt,
+      finishedAt: row.finishedAt,
+      outcome: row.outcome,
+      route: row.route === null ? null : routeSchema.parse(row.route),
+      reasonCodes: reasonCodesSchema.parse(row.reasonCodes),
+      roles,
+      tokens,
+      costMicros: row.costMicros,
+      trace,
+      // A Run with no link has nothing to go dead.
+      traceLikelyExpired:
+        trace?.traceUrl != null &&
+        traceLikelyExpired({ startedAt: row.startedAt, now: input.now, retentionDays: input.traceRetentionDays }),
+    };
+  });
+  return { runs: ticketRuns, totalCostMicros: ticketRuns.reduce((sum, r) => sum + r.costMicros, 0) };
+}
+
+/** A Ticket's latest Run, as the Ticket list shows it. */
+export interface LatestRoute {
+  runId: string;
+  outcome: RunOutcome;
+  /** Null when the latest Run is an `error` Run, which never reached routing. */
+  route: Route | null;
+  reasonCodes: ReasonCode[];
+}
+
+/**
+ * The Route and Reason codes of each listed Ticket's newest Run, in one query. A Ticket with no Run
+ * (or an id that is not a Ticket id) has no entry.
+ */
+export async function latestRouteForTickets(input: { db: Db; ticketIds: readonly string[] }): Promise<Map<string, LatestRoute>> {
+  const ticketIds = input.ticketIds.filter(looksLikeUuid);
+  if (ticketIds.length === 0) return new Map();
+  const rows = await input.db
+    .selectDistinctOn([runs.ticketId], {
+      ticketId: runs.ticketId,
+      runId: runs.id,
+      outcome: runs.outcome,
+      route: runs.route,
+      reasonCodes: runs.reasonCodes,
+    })
+    .from(runs)
+    .where(inArray(runs.ticketId, ticketIds))
+    .orderBy(runs.ticketId, desc(runs.startedAt), desc(runs.id));
+  return new Map(
+    rows.map((row) => [
+      row.ticketId,
+      {
+        runId: row.runId,
+        outcome: row.outcome,
+        route: row.route === null ? null : routeSchema.parse(row.route),
+        reasonCodes: reasonCodesSchema.parse(row.reasonCodes),
+      },
+    ]),
+  );
+}
+
+/** The total cost in whole micro-dollars of every Run of the given Tickets, summed on each read. */
+export async function costForTickets(input: { db: Db; ticketIds: readonly string[] }): Promise<number> {
+  const ticketIds = input.ticketIds.filter(looksLikeUuid);
+  if (ticketIds.length === 0) return 0;
+  const [row] = await input.db
+    .select({ costMicros: sql<number>`coalesce(sum(${runs.costMicros}), 0)`.mapWith(Number) })
+    .from(runs)
+    .where(inArray(runs.ticketId, ticketIds));
+  return row?.costMicros ?? 0;
+}

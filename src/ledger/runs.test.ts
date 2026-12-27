@@ -4,7 +4,7 @@ import { parsePriceTable } from "../config/prices";
 import { tickets } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
 import type { Snapshot } from "../store/snapshot";
-import { getRun, latestRunForTicket, recordRun, wasHistoryTruncated } from "./runs";
+import { costForTickets, getRun, latestRouteForTickets, latestRunForTicket, recordRun, runsForTicket, wasHistoryTruncated } from "./runs";
 
 const db = useTestDb();
 
@@ -324,5 +324,218 @@ describe("wasHistoryTruncated", () => {
     await record({ runId: "01900000-0000-7000-8000-000000000002", result: result({ reasonCodes: ["low_confidence"] }) });
     expect(wasHistoryTruncated((await getRun({ db: db(), runId: RUN_1 }))!)).toBe(true);
     expect(wasHistoryTruncated((await getRun({ db: db(), runId: "01900000-0000-7000-8000-000000000002" }))!)).toBe(false);
+  });
+});
+
+describe("runsForTicket", () => {
+  const OTHER = "01900000-0000-7000-8000-0000000000b2";
+  const RUN_OLDEST = "01900000-0000-7000-8000-000000000010";
+  const RUN_MIDDLE = "01900000-0000-7000-8000-000000000011";
+  const RUN_NEWEST = "01900000-0000-7000-8000-000000000012";
+  const hours = (h: number) => new Date(STARTED.getTime() + h * 3_600_000);
+  // The middle Run is 7 days and an hour old, past the 7-day retention; the newest is 5 days old.
+  const NOW = hours(7 * 24 + 1);
+
+  async function recordThreeRuns() {
+    await addTicket();
+    await addTicket(OTHER);
+    await record({
+      runId: RUN_NEWEST,
+      startedAt: hours(50),
+      finishedAt: hours(50),
+      trace: { traceId: "trace-newest", traceUrl: "https://laminar.test/trace/trace-newest" },
+      result: result({
+        route: "auto",
+        reasonCodes: [],
+        modelCalls: [call(), call({ role: "draft", step: 1, usage: undefined, elapsedMs: null })],
+      }),
+    });
+    await record({
+      runId: RUN_MIDDLE,
+      startedAt: STARTED,
+      finishedAt: FINISHED,
+      result: result({
+        modelCalls: [
+          call(),
+          call({ attempt: 2 }),
+          call({ role: "draft", step: 1, usage: usage(1000, 400, 50) }),
+          // 2000 uncached at $2/M = 4000µ, 200 out at $10/M = 2000µ: 6000µ.
+          call({ role: "draft", step: 2, usage: usage(2000, 0, 200) }),
+        ],
+      }),
+    });
+    await record({ runId: RUN_OLDEST, startedAt: hours(-1), finishedAt: hours(-1), result: { outcome: "error", retryable: true }, trace: null });
+    await record({ runId: "01900000-0000-7000-8000-000000000019", ticketId: OTHER, startedAt: hours(1), finishedAt: hours(1) });
+  }
+
+  const tokens = (inputUncached: number, inputCacheRead: number, outputText: number) => ({
+    inputUncached,
+    inputCacheRead,
+    inputCacheWrite: 0,
+    outputText,
+    outputReasoning: 0,
+  });
+
+  it("lists the Ticket's Runs oldest first with their role split, tokens, cost and trace, and the Ticket total", async () => {
+    await recordThreeRuns();
+
+    expect(await runsForTicket({ db: db(), ticketId: TICKET, now: NOW, traceRetentionDays: 7 })).toEqual({
+      runs: [
+        {
+          id: RUN_OLDEST,
+          attempt: 1,
+          rerunOfRunId: null,
+          startedAt: hours(-1),
+          finishedAt: hours(-1),
+          outcome: "error",
+          route: null,
+          reasonCodes: [],
+          roles: [],
+          tokens: tokens(0, 0, 0),
+          costMicros: 0,
+          trace: null,
+          traceLikelyExpired: false,
+        },
+        {
+          id: RUN_MIDDLE,
+          attempt: 1,
+          rerunOfRunId: null,
+          startedAt: STARTED,
+          finishedAt: FINISHED,
+          outcome: "completed",
+          route: "approval",
+          reasonCodes: ["upset_customer", "low_confidence", "history_truncated"],
+          roles: [
+            { role: "classify", calls: 1, tokens: tokens(1000, 0, 100), costMicros: 3000 },
+            { role: "classify_retry", calls: 1, tokens: tokens(1000, 0, 100), costMicros: 3000 },
+            { role: "draft_step", calls: 2, tokens: tokens(2600, 400, 250), costMicros: 7900 },
+          ],
+          tokens: tokens(4600, 400, 450),
+          costMicros: 13900,
+          trace: { traceId: "trace-1", traceUrl: "https://laminar.test/trace/trace-1" },
+          traceLikelyExpired: true,
+        },
+        {
+          id: RUN_NEWEST,
+          attempt: 1,
+          rerunOfRunId: null,
+          startedAt: hours(50),
+          finishedAt: hours(50),
+          outcome: "completed",
+          route: "auto",
+          reasonCodes: [],
+          roles: [
+            { role: "classify", calls: 1, tokens: tokens(1000, 0, 100), costMicros: 3000 },
+            { role: "draft_step", calls: 1, tokens: tokens(0, 0, 0), costMicros: 0 },
+          ],
+          tokens: tokens(1000, 0, 100),
+          costMicros: 3000,
+          trace: { traceId: "trace-newest", traceUrl: "https://laminar.test/trace/trace-newest" },
+          traceLikelyExpired: false,
+        },
+      ],
+      totalCostMicros: 16900,
+    });
+  });
+
+  it("marks traces against the retention it is given, 7 days by default", async () => {
+    await recordThreeRuns();
+    const expiry = async (traceRetentionDays?: number) =>
+      (await runsForTicket({ db: db(), ticketId: TICKET, now: NOW, traceRetentionDays })).runs.map((r) => r.traceLikelyExpired);
+
+    expect(await expiry()).toEqual([false, true, false]);
+    expect(await expiry(30)).toEqual([false, false, false]);
+    expect(await expiry(1)).toEqual([false, true, true]);
+  });
+
+  it("never marks a trace with no link as expired", async () => {
+    await addTicket();
+    await record({ trace: { traceId: "trace-unlinked", traceUrl: null } });
+    const [run] = (await runsForTicket({ db: db(), ticketId: TICKET, now: new Date("2027-06-01T00:00:00Z") })).runs;
+    expect(run).toMatchObject({ trace: { traceId: "trace-unlinked", traceUrl: null }, traceLikelyExpired: false });
+  });
+
+  it("is empty with a zero total for a Ticket with no Runs or a malformed id", async () => {
+    await addTicket();
+    expect(await runsForTicket({ db: db(), ticketId: TICKET, now: NOW })).toEqual({ runs: [], totalCostMicros: 0 });
+    expect(await runsForTicket({ db: db(), ticketId: "not-a-ticket", now: NOW })).toEqual({ runs: [], totalCostMicros: 0 });
+  });
+});
+
+describe("latestRouteForTickets", () => {
+  const SECOND = "01900000-0000-7000-8000-0000000000b2";
+  const NO_RUNS = "01900000-0000-7000-8000-0000000000b3";
+  const UNLISTED = "01900000-0000-7000-8000-0000000000b4";
+  const minutes = (m: number) => new Date(STARTED.getTime() + m * 60_000);
+
+  it("gives each listed Ticket its latest Run's Route and Reason codes, and nothing for a Ticket with no Run", async () => {
+    for (const id of [TICKET, SECOND, NO_RUNS, UNLISTED]) await addTicket(id);
+    await record({ runId: "01900000-0000-7000-8000-000000000021", startedAt: minutes(30), finishedAt: minutes(31) });
+    await record({
+      runId: "01900000-0000-7000-8000-000000000022",
+      startedAt: minutes(0),
+      finishedAt: minutes(1),
+      result: result({ route: "auto", reasonCodes: [] }),
+    });
+    await record({
+      runId: "01900000-0000-7000-8000-000000000023",
+      ticketId: SECOND,
+      startedAt: minutes(5),
+      finishedAt: minutes(6),
+      result: result({ route: "escalate", reasonCodes: ["legal_threat", "upset_customer"] }),
+    });
+    await record({
+      runId: "01900000-0000-7000-8000-000000000024",
+      ticketId: SECOND,
+      startedAt: minutes(40),
+      finishedAt: minutes(40),
+      result: { outcome: "error", retryable: true },
+    });
+    await record({ runId: "01900000-0000-7000-8000-000000000025", ticketId: UNLISTED, startedAt: minutes(50), finishedAt: minutes(50) });
+
+    const latest = await latestRouteForTickets({ db: db(), ticketIds: [TICKET, SECOND, NO_RUNS, "not-a-ticket"] });
+    expect(latest).toEqual(
+      new Map([
+        [
+          TICKET,
+          {
+            runId: "01900000-0000-7000-8000-000000000021",
+            outcome: "completed",
+            route: "approval",
+            reasonCodes: ["upset_customer", "low_confidence", "history_truncated"],
+          },
+        ],
+        [SECOND, { runId: "01900000-0000-7000-8000-000000000024", outcome: "error", route: null, reasonCodes: [] }],
+      ]),
+    );
+  });
+
+  it("is empty for no Tickets", async () => {
+    expect(await latestRouteForTickets({ db: db(), ticketIds: [] })).toEqual(new Map());
+  });
+});
+
+describe("costForTickets", () => {
+  const SECOND = "01900000-0000-7000-8000-0000000000b2";
+  const NO_RUNS = "01900000-0000-7000-8000-0000000000b3";
+  const UNLISTED = "01900000-0000-7000-8000-0000000000b4";
+
+  it("sums the cost of every Run of the given Tickets and nothing else", async () => {
+    for (const id of [TICKET, SECOND, NO_RUNS, UNLISTED]) await addTicket(id);
+    // 4900µ and 3000µ on the first Ticket, 1900µ on the second, 4900µ on a Ticket not asked about.
+    await record();
+    await record({ runId: "01900000-0000-7000-8000-000000000032", result: result({ modelCalls: [call()] }) });
+    await record({
+      runId: "01900000-0000-7000-8000-000000000033",
+      ticketId: SECOND,
+      result: result({ modelCalls: [call({ role: "draft", step: 1, usage: usage(1000, 400, 50) })] }),
+    });
+    await record({ runId: "01900000-0000-7000-8000-000000000034", ticketId: SECOND, result: { outcome: "error", retryable: false } });
+    await record({ runId: "01900000-0000-7000-8000-000000000035", ticketId: UNLISTED });
+
+    expect(await costForTickets({ db: db(), ticketIds: [TICKET, SECOND, NO_RUNS] })).toBe(9800);
+    expect(await costForTickets({ db: db(), ticketIds: [SECOND, SECOND, "not-a-ticket"] })).toBe(1900);
+    expect(await costForTickets({ db: db(), ticketIds: [NO_RUNS] })).toBe(0);
+    expect(await costForTickets({ db: db(), ticketIds: [] })).toBe(0);
   });
 });
