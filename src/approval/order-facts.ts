@@ -1,5 +1,5 @@
 import type { Snapshot } from "../store/snapshot";
-import { addressLines, formatMoney, statusWords } from "./card-text";
+import { addressLines, formatMoney, fullName, statusWords } from "./card-text";
 
 export interface OrderFacts {
   facts: { label: string; value: string }[];
@@ -40,7 +40,7 @@ export function orderFacts(snapshot: Snapshot, timeZone: string): OrderFacts {
   const address = snapshot.shippingAddress;
   const shipTo = address
     ? addressLines({
-        name: [address.firstName, address.lastName].filter(Boolean).join(" "),
+        name: fullName(address.firstName, address.lastName),
         address1: address.address1,
         address2: address.address2,
         city: address.city,

@@ -52,7 +52,7 @@ function orderName(run: SummaryRun): string | null {
  */
 export function summaryLine(run: SummaryRun): string {
   if (run.intents.length === 0) {
-    const why = run.outcome === "classify_failed" ? "the agent couldn't read the email" : "the agent found no request";
+    const why = run.outcome === "classify_failed" ? "the agent couldn't read the message" : "the agent found no request";
     return `Customer wants: not known, ${why}${confidenceText(run.confidence)}`;
   }
   const order = orderName(run);

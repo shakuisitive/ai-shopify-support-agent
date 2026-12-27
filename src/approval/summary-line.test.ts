@@ -73,7 +73,7 @@ describe("summaryLine", () => {
 
   it("gives no confidence when Classify failed", () => {
     expect(summaryLine(run({ intents: [], confidence: null, extracted: null, snapshot: null, outcome: "classify_failed" }))).toBe(
-      "Customer wants: not known, the agent couldn't read the email",
+      "Customer wants: not known, the agent couldn't read the message",
     );
   });
 });

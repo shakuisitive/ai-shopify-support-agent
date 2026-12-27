@@ -4,23 +4,17 @@ import type { Db } from "../db/db";
 import { actions, tickets, type ActionState, type WithdrawalReason } from "../db/schema";
 import { auditTrailForTicket } from "../ledger/audit-entries";
 import { getRun, type StoredRun } from "../ledger/runs";
-import type { ActionKind } from "../store/actions";
 import type { StorePolicy } from "../store/policy";
 import type { Snapshot } from "../store/snapshot";
 import { checksForRun, type Check } from "./checks";
-import { planSteps, type PlanStep } from "./plan-steps";
+import { payloadVariables, planSteps, type PlanAction, type PlanStep } from "./plan-steps";
 import { summaryLine } from "./summary-line";
 import { unsettledActions, type UnsettledAction } from "./ticket-actions";
 
 /** One of the Run's Actions as the card shows it. */
-export interface CardAction {
-  id: string;
-  kind: ActionKind;
-  seq: number;
+export interface CardAction extends PlanAction {
   state: ActionState;
   stateChangedAt: Date;
-  /** The stored payload text, exactly as `serialisePayload` wrote it. */
-  payload: string;
   editedText: string | null;
 }
 
@@ -120,7 +114,7 @@ export async function runCard(input: { db: Db; runId: string; policy: Pick<Store
   const firstName = firstNameOf(run.snapshot, ticket.customerName);
   const replyAction = runActions.find((a) => a.kind === "send_reply");
   const reply = replyAction
-    ? (replyAction.editedText ?? (JSON.parse(replyAction.payload) as { variables: { text: string } }).variables.text)
+    ? (replyAction.editedText ?? payloadVariables<{ text: string }>(replyAction.payload).text)
     : null;
   const decision = await decisionOf(input.db, run, runActions);
   return {

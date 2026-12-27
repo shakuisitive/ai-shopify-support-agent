@@ -16,6 +16,8 @@ function run(over: Partial<ChecksRun> = {}): ChecksRun {
     reply: "Your refund is on its way.",
     citedSectionIds: ["refunds"],
     toolCalls: [orderDetails, section("refunds")],
+    // The Snapshot's order was placed on Dec 20.
+    startedAt: new Date("2026-12-27T09:00:00Z"),
     ...over,
   };
 }
@@ -50,6 +52,7 @@ describe("checksForRun", () => {
   it.each<[string, Partial<ChecksRun>, CheckId[]]>([
     ["no order was read", { snapshot: null }, ["sender_owns_order", "order_in_window", "policy_allows"]],
     ["the sender doesn't own the order", { reasonCodes: ["email_mismatch"] }, ["sender_owns_order"]],
+    ["its order was placed more than 60 days before the Run", { startedAt: new Date("2027-02-19T09:00:00Z") }, ["order_in_window"]],
     ...(["policy_decline", "cancel_blocked", "address_after_fulfillment", "cross_country_address", "refund_needs_review", "order_cancelled", "unmatched_item", "no_shipping_address"] as ReasonCode[]).map(
       (code): [string, Partial<ChecksRun>, CheckId[]] => [`it carries ${code}`, { reasonCodes: [code] }, ["policy_allows"]],
     ),

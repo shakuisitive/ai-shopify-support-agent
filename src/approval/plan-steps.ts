@@ -6,7 +6,7 @@ import type {
   UpdateShippingAddressVariables,
 } from "../store/actions";
 import type { Snapshot } from "../store/snapshot";
-import { addressLines, countryName, formatMoney, sumMoney } from "./card-text";
+import { addressLines, countryName, formatMoney, fullName, sumMoney } from "./card-text";
 
 /** The parts of a stored Action the plan reads. */
 export interface PlanAction {
@@ -30,7 +30,8 @@ export interface PlanStep {
   exactCall: string | null;
 }
 
-type Parsed<V> = { variables: V };
+/** The `variables` of a stored payload, read for display; the executor sends the text itself. */
+export const payloadVariables = <V>(payload: string): V => (JSON.parse(payload) as { variables: V }).variables;
 
 function refundTitle(variables: RefundOrderVariables, snapshot: Snapshot | null): string {
   const items = variables.input.refundLineItems
@@ -46,7 +47,7 @@ function refundTitle(variables: RefundOrderVariables, snapshot: Snapshot | null)
 /** Shopify merges an address update: the location fields are replaced, the recipient stays unless the change names one. */
 function resultingAddress(shipping: ShippingAddressInput, snapshot: Snapshot | null): string[] {
   const old = snapshot?.shippingAddress ?? null;
-  const name = [shipping.firstName ?? old?.firstName, shipping.lastName ?? old?.lastName].filter(Boolean).join(" ");
+  const name = fullName(shipping.firstName ?? old?.firstName, shipping.lastName ?? old?.lastName);
   const country = old?.countryCode === shipping.countryCode && old.country ? old.country : countryName(shipping.countryCode);
   return addressLines({
     name,
@@ -80,12 +81,12 @@ export function planSteps(actions: readonly PlanAction[], snapshot: Snapshot | n
         };
       case "refund_order": {
         changeNumber ??= number;
-        const { variables } = JSON.parse(action.payload) as Parsed<RefundOrderVariables>;
+        const variables = payloadVariables<RefundOrderVariables>(action.payload);
         return { ...step, title: refundTitle(variables, snapshot), details: ["Back to the original payment method", "No restock"] };
       }
       case "cancel_order": {
         changeNumber ??= number;
-        const { variables } = JSON.parse(action.payload) as Parsed<CancelOrderVariables>;
+        const variables = payloadVariables<CancelOrderVariables>(action.payload);
         return {
           ...step,
           title: `Cancel order ${snapshot?.name ?? variables.orderId}`,
@@ -94,7 +95,7 @@ export function planSteps(actions: readonly PlanAction[], snapshot: Snapshot | n
       }
       case "update_shipping_address": {
         changeNumber ??= number;
-        const { variables } = JSON.parse(action.payload) as Parsed<UpdateShippingAddressVariables>;
+        const variables = payloadVariables<UpdateShippingAddressVariables>(action.payload);
         return {
           ...step,
           title: "Change the shipping address to",
