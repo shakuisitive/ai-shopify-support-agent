@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { PgBoss } from "pg-boss";
 import { loadEnv } from "../config/env.js";
-import { assertModelPriced, priceTable } from "../config/prices.js";
+import { priceTable } from "../config/prices.js";
 import { connectDb } from "../db/db.js";
 import { databaseReachable } from "../db/health.js";
 import { gmailInbox } from "../inbox/gmail-inbox.js";
@@ -9,6 +9,7 @@ import { localInboxAdapter } from "../inbox/local-adapter.js";
 import { syncInbox } from "../inbox/sync.js";
 import { getStorePolicy } from "../store/policy/index.js";
 import { startInboxPolling } from "./inbox-poll.js";
+import { assertConfiguredModelPriced } from "./model-price-check.js";
 
 const env = loadEnv();
 
@@ -17,7 +18,7 @@ const env = loadEnv();
 getStorePolicy();
 
 // Likewise a model with no price would leave every Run's cost unknown, so refuse it before reporting healthy.
-assertModelPriced(priceTable, env.MODEL_ID);
+assertConfiguredModelPriced(priceTable, env.MODEL_ID);
 
 const port = Number(process.env.WORKER_HEALTH_PORT ?? 3001);
 const RESTART_DELAY_MS = 10_000;
