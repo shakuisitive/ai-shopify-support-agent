@@ -303,6 +303,15 @@ async function autoRunGoingOut(thread: string): Promise<{ ticketId: string; runI
 
 const EXECUTOR = { by: "executor" } as const;
 
+/** A new Operator, as the actor of their decisions. */
+const anOperator = async () => {
+  const [row] = await db()
+    .insert(operators)
+    .values({ email: `olive-${randomUUIDv7()}@demo-store.test`, name: "Olive Operator", passwordHash: "x" })
+    .returning({ id: operators.id });
+  return { by: "operator", operatorId: row!.id } as const;
+};
+
 describe("processTicket while the Ticket moves under it", () => {
   it.each(["approved", "executing"] as const)(
     "waits without calling the agent while an earlier Action is %s, sending itself again shortly",
@@ -382,18 +391,7 @@ describe("processTicket while the Ticket moves under it", () => {
       how: "an Operator closed it",
       status: "closed",
       move: async (ticketId: string) => {
-        const [operator] = await db()
-          .insert(operators)
-          .values({ email: `olive-${randomUUIDv7()}@demo-store.test`, name: "Olive Operator", passwordHash: "x" })
-          .returning({ id: operators.id });
-        await transitionTicketStatus({
-          db: db(),
-          ticketId,
-          from: "processing",
-          to: "closed",
-          actor: { by: "operator", operatorId: operator!.id },
-          now: at(30),
-        });
+        await transitionTicketStatus({ db: db(), ticketId, from: "processing", to: "closed", actor: await anOperator(), now: at(30) });
       },
     },
     {
@@ -463,14 +461,6 @@ async function nextAutoRun(ticketId: string, thread: string, second: number) {
   const runId = await ranRunId(await processTicket({ ticketId, deps }));
   return { runId, sent, states: (await actionsOf(runId)).map((a) => a.state), status: (await ticketRow(ticketId)).status };
 }
-
-const anOperator = async () => {
-  const [row] = await db()
-    .insert(operators)
-    .values({ email: `olive-${randomUUIDv7()}@demo-store.test`, name: "Olive Operator", passwordHash: "x" })
-    .returning({ id: operators.id });
-  return { by: "operator", operatorId: row!.id } as const;
-};
 
 describe("processTicket while an earlier Action is unsettled", () => {
   it.each(["unknown", "failed"] as const)(
