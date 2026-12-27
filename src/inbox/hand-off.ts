@@ -55,6 +55,12 @@ export async function markMessagesProcessed(input: {
   return rows.length;
 }
 
+/** Whether the Run marked any customer Message as handled. */
+export async function runHandledMessages(input: { db: Db; runId: string }): Promise<boolean> {
+  const [row] = await input.db.select({ id: messages.id }).from(messages).where(eq(messages.processedByRunId, input.runId)).limit(1);
+  return row !== undefined;
+}
+
 /**
  * Agent core's input for a Ticket: the sender, every Message oldest first, and the sender's other
  * Tickets that aren't closed. The sender is matched exactly, so `alice+x@` and `alice@` are

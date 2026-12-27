@@ -4,7 +4,7 @@ import type { TicketInput } from "../agent/ticket-input";
 import type { PriceTable } from "../config/prices";
 import type { Db } from "../db/db";
 import { tickets, type ActionState, type TicketStatus } from "../db/schema";
-import { loadTicketInput, markMessagesProcessed, unprocessedInboundMessageIds } from "../inbox/hand-off";
+import { loadTicketInput, markMessagesProcessed, runHandledMessages, unprocessedInboundMessageIds } from "../inbox/hand-off";
 import { transitionTicketStatus, type StatusChangeActor } from "../inbox/status";
 import { latestRunForTicket, recordRun, type ErrorRunResult, type RunTrace } from "../ledger/runs";
 import { spendCapStatus } from "../ledger/spend";
@@ -16,13 +16,19 @@ import { isRetryableFailure, MAX_ATTEMPTS, nextAttempt, type RetryDelaysSeconds 
 import type { ApprovalJobs } from "./jobs";
 import { hasActionGoingOut, hasUnsettledAction } from "./ticket-actions";
 
+/** What each Run tells the agent. */
+export interface AgentRunOptions {
+  /** False once the spend cap is reached. */
+  modelCallsAllowed: boolean;
+}
+
 export interface ProcessTicketDeps {
   db: Db;
   /**
    * Runs the agent on the Ticket: `runAgent` with its dependencies bound, or a canned result in tests.
    * With model calls not allowed (the spend cap is reached) it must make none.
    */
-  agent: (ticket: TicketInput, options: { modelCallsAllowed: boolean }) => Promise<AgentResult>;
+  agent: (ticket: TicketInput, options: AgentRunOptions) => Promise<AgentResult>;
   now: () => Date;
   /** UUIDv7 ids for the Run and any reply Action built from its Draft. */
   newId: () => string;
@@ -87,7 +93,7 @@ function guardMissingDraft(result: AgentResult): AgentResult {
  * One Ticket, one Run at most. Reads the Ticket and the ids of its unprocessed customer Messages,
  * runs the agent inside a trace in the Ticket's session, and in one transaction records the Run with
  * that trace, marks exactly those Messages processed, stores the Run's Actions and moves the Ticket
- * out of `processing` by its Route.  * Only after that commits does it send `executeRun` for an Auto Run
+ * out of `processing` by its Route. Only after that commits does it send `executeRun` for an Auto Run
  * with Actions.
  *
  * Each Run checks the spend cap first, and the agent makes no model call past it. A Run that couldn't
@@ -115,15 +121,16 @@ export async function processTicket(input: { ticketId: string; deps: ProcessTick
   if (await hasActionGoingOut({ db, ticketId })) {
     // The next Run must read the thread after that change or reply, so it waits for it.
     const startAfter = new Date(deps.now().getTime() + WAIT_FOR_ACTIONS_SECONDS * 1000);
-    await sendLogged(deps, `processTicket for Ticket ${ticketId}`, () => deps.jobs.processTicket({ ticketId, startAfter }));
+    await sendProcessTicket(deps, ticketId, startAfter);
     return { kind: "waiting_for_actions" };
   }
 
   const latest = await latestRunForTicket({ db, ticketId });
-  const { attempt, dueAt } = nextAttempt(latest, deps.retryDelaysSeconds);
+  const prior = latest && { ...latest, handledMessages: await runHandledMessages({ db, runId: latest.id }) };
+  const { attempt, dueAt } = nextAttempt(prior, deps.retryDelaysSeconds);
   const startedAt = deps.now();
   if (dueAt !== null && startedAt < dueAt) {
-    await sendLogged(deps, `processTicket for Ticket ${ticketId}`, () => deps.jobs.processTicket({ ticketId, startAfter: dueAt }));
+    await sendProcessTicket(deps, ticketId, dueAt);
     return { kind: "waiting_for_retry", dueAt };
   }
 
@@ -137,7 +144,7 @@ export async function processTicket(input: { ticketId: string; deps: ProcessTick
   // An error Run is always retryable, so it is either tried again here or handed over above.
   const retryAt =
     handOverReason === null && isRetryableFailure(result)
-      ? nextAttempt({ ...result, attempt, finishedAt }, deps.retryDelaysSeconds).dueAt
+      ? nextAttempt({ ...result, attempt, finishedAt, handledMessages: false }, deps.retryDelaysSeconds).dueAt
       : null;
 
   const followUps = await db.transaction(async (tx): Promise<FollowUps> => {
@@ -186,11 +193,11 @@ export async function processTicket(input: { ticketId: string; deps: ProcessTick
     await sendLogged(deps, `executeRun for Run ${runId}`, () => deps.jobs.executeRun({ runId }));
   }
   if (followUps.processTicketAgain) {
-    await sendLogged(deps, `processTicket for Ticket ${ticketId}`, () => deps.jobs.processTicket({ ticketId }));
+    await sendProcessTicket(deps, ticketId);
   }
   const { retryAt: startAfter } = followUps;
   if (startAfter !== null) {
-    await sendLogged(deps, `processTicket for Ticket ${ticketId}`, () => deps.jobs.processTicket({ ticketId, startAfter }));
+    await sendProcessTicket(deps, ticketId, startAfter);
   }
   return { kind: "ran", runId };
 }
@@ -217,7 +224,7 @@ const firstReasonCode = (result: AgentResult | ErrorRunResult): ReasonCode | und
 async function runTraced(
   deps: ProcessTicketDeps,
   ticket: TicketInput,
-  options: { modelCallsAllowed: boolean },
+  options: AgentRunOptions,
 ): Promise<{ result: AgentResult | ErrorRunResult; trace: RunTrace | null }> {
   try {
     const traced = await deps.tracing.withTrace({ sessionId: ticket.ticketId, name: "run" }, () => deps.agent(ticket, options));
@@ -245,6 +252,10 @@ async function storeWithdrawn(input: { db: Db; runId: string; actions: readonly 
     if (!moved.moved) throw new Error(`processTicket: couldn't withdraw Action ${action.id} (${moved.why})`);
   }
 }
+
+/** Sends the Ticket's `processTicket` job again, at once or not before `startAfter`; a failed send is only logged. */
+const sendProcessTicket = (deps: ProcessTicketDeps, ticketId: string, startAfter?: Date) =>
+  sendLogged(deps, `processTicket for Ticket ${ticketId}`, () => deps.jobs.processTicket({ ticketId, startAfter }));
 
 /** Sends a follow-up job after commit. A failed send is only logged: the sweep, or the job already queued for the Ticket, finds the work again. */
 async function sendLogged(deps: ProcessTicketDeps, what: string, send: () => Promise<void>): Promise<void> {

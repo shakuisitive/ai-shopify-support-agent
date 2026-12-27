@@ -765,6 +765,22 @@ describe("processTicket when the store can't be reached or the agent fails", () 
     expect(sent).toEqual([]);
   });
 
+  it("starts again from attempt 1, at once, when the customer writes after an attempt that stopped because the Ticket left processing", async () => {
+    const { ticketId } = await customerWrites("thread-outage-answered-again");
+    const stopped = depsWith(async () => {
+      await transitionTicketStatus({ db: db(), ticketId, from: "processing", to: "answered", actor: { by: "ingestion" }, now: at(0) });
+      return outage();
+    });
+    await processTicket({ ticketId, deps: stopped.deps });
+    await customerWrites("thread-outage-answered-again", at(10));
+
+    const later = depsWith(canned(() => outage()), recordingJobs(), 11);
+    const runId = await ranRunId(await processTicket({ ticketId, deps: later.deps }));
+
+    expect((await getRun({ db: db(), runId }))?.attempt).toBe(1);
+    expect(later.sent).toEqual([{ name: "processTicket", ticketId, startAfter: at(72) }]);
+  });
+
   it("tells the agent whether model calls are allowed, counting what a failed attempt cost towards the spend cap", async () => {
     const { ticketId } = await customerWrites("thread-outage-spend");
     const call = { role: "classify", modelId: DEFAULT_MODEL_ID, attempt: 1, step: null, usage: USAGE, elapsedMs: 12 } as const;
