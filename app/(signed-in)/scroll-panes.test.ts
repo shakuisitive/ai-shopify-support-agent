@@ -32,6 +32,7 @@ describe("vertical scroll containers in the signed-in pages", () => {
       "tickets/[id]/page.tsx",
       "tickets/[id]/page.tsx",
       "tickets/[id]/page.tsx",
+      "tickets/[id]/page.tsx",
     ]);
     for (const { file, classes } of scrolling) {
       expect(classes.some(isScrollPane), `${file}: ${classes.join(" ")}`).toBe(true);

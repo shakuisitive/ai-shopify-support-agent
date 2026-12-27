@@ -1,4 +1,5 @@
 import type { ActionState, WithdrawalReason } from "../db/schema";
+import type { ActionKind } from "../store/actions";
 
 /**
  * The one mapping from Action states to the words Operators see. Typed against every state, so a
@@ -26,4 +27,15 @@ export const WITHDRAWAL_REASON_TEXT: Record<WithdrawalReason, string> = {
   order_changed: "The order changed",
   refund_window_closed: "The refund window closed",
   ticket_left_processing: "The Ticket was handled while the agent was working",
+};
+
+/**
+ * The one mapping from Action kinds to the words Operators see. Typed against every kind, so a new
+ * kind fails the typecheck until it has words.
+ */
+export const ACTION_KIND_TEXT: Record<ActionKind, string> = {
+  send_reply: "Reply to the customer",
+  cancel_order: "Cancellation",
+  refund_order: "Refund",
+  update_shipping_address: "Address change",
 };
