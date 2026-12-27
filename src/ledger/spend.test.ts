@@ -28,18 +28,20 @@ const DAY_1 = new Date("2026-12-26T00:00:00.000Z");
 const DAY_2 = new Date("2026-12-27T00:00:00.000Z");
 const DAY_3 = new Date("2026-12-28T00:00:00.000Z");
 
-async function addTicket() {
-  await db().insert(tickets).values({
-    id: TICKET,
-    gmailThreadId: "thread-spend",
-    subject: "Where is my order?",
-    customerEmail: "dana@demo-store.test",
-    createdAt: DAY_1,
-    status: "processing",
-    statusChangedAt: DAY_1,
-    statusChangedBy: "ingestion",
-    lastMessageAt: DAY_1,
-  });
+async function addTicket(id = TICKET) {
+  await db()
+    .insert(tickets)
+    .values({
+      id,
+      gmailThreadId: `thread-${id}`,
+      subject: "Where is my order?",
+      customerEmail: "dana@demo-store.test",
+      createdAt: DAY_1,
+      status: "processing",
+      statusChangedAt: DAY_1,
+      statusChangedBy: "ingestion",
+      lastMessageAt: DAY_1,
+    });
 }
 
 /** A per-call usage report in the shape `runAgent` records. */
@@ -98,11 +100,11 @@ const result = (over: Partial<AgentResult> = {}): AgentResult => ({
 });
 
 /** Records a Run starting at `startedAt` and lasting five seconds. */
-const record = (runId: string, startedAt: Date, over: Partial<AgentResult> = {}) =>
+const record = (runId: string, startedAt: Date, over: Partial<AgentResult> = {}, ticketId = TICKET) =>
   recordRun({
     db: db(),
     runId,
-    ticketId: TICKET,
+    ticketId,
     result: result(over),
     startedAt,
     finishedAt: new Date(startedAt.getTime() + 5000),
@@ -207,13 +209,14 @@ async function actionMove(
   from: "awaiting_approval" | "approved" | "executing" | null,
   to: "awaiting_approval" | "approved" | "executing" | "succeeded" | "superseded" | "stale",
   when: Date,
+  ticketId = TICKET,
 ) {
   await appendAuditEntry({
     db: db(),
     entry: {
       kind: "action_state",
       at: when,
-      ticketId: TICKET,
+      ticketId,
       runId,
       actionId,
       actor: from === null ? "routing_rules" : to === "succeeded" || to === "executing" ? "executor" : "sweep",
@@ -258,6 +261,27 @@ describe("withdrawnRunSpendMicros", () => {
     expect(await withdrawnRunSpendMicros({ db: db(), from: DAY_2 })).toBe(3000);
     // Withdrawn Runs still count in the app's spend.
     expect(await appSpendMicros({ db: db() })).toBe(18800);
+  });
+
+  it("finds withdrawn Runs on every Ticket", async () => {
+    const OTHER = "01900000-0000-7000-8000-0000000000a2";
+    await addTicket();
+    await addTicket(OTHER);
+    // Withdrawn, on the first Ticket: 4900µ.
+    await record(run(1), at(DAY_1, 9, 0));
+    await actionMove(run(1), action(1), null, "awaiting_approval", at(DAY_1, 9, 1));
+    await actionMove(run(1), action(1), "awaiting_approval", "superseded", at(DAY_1, 10, 0));
+    // Withdrawn, on the other Ticket: 3000µ.
+    await record(run(2), at(DAY_1, 9, 30), { modelCalls: [classifyCall()] }, OTHER);
+    await actionMove(run(2), action(2), null, "awaiting_approval", at(DAY_1, 9, 31), OTHER);
+    await actionMove(run(2), action(2), "awaiting_approval", "stale", at(DAY_1, 11, 0), OTHER);
+    // Not withdrawn, on the other Ticket: its Action was sent. 3000µ.
+    await record(run(3), at(DAY_1, 12, 0), { modelCalls: [classifyCall()] }, OTHER);
+    await actionMove(run(3), action(3), null, "approved", at(DAY_1, 12, 1), OTHER);
+    await actionMove(run(3), action(3), "approved", "executing", at(DAY_1, 12, 2), OTHER);
+    await actionMove(run(3), action(3), "executing", "succeeded", at(DAY_1, 12, 3), OTHER);
+
+    expect(await withdrawnRunSpendMicros({ db: db() })).toBe(7900);
   });
 
   it("is zero when no Run is withdrawn", async () => {

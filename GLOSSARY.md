@@ -25,7 +25,7 @@ One pass of the agent over a **Ticket**. It produces the **Intents**, a **Route*
 _Avoid_: Job, execution, session
 
 **Run ledger**:
-The permanent record of every **Run**: what it decided, the **Snapshot** it routed on, what the draft read and wrote, and each model call it made with that call's cost. A Run is written once when it finishes and never changed, and a Run's cost is the sum of its model calls.
+The permanent record of every **Run**: what it decided, the **Snapshot** it routed on, what the draft read and wrote, and each model call it made with that call's cost. A Run is written once when it finishes and never changed, and a Run's cost is the sum of its model calls. Every paid model call counts towards the app's model spend, whatever became of its Run; the spend of Runs whose **Actions** were all withdrawn or superseded is also reported on its own.
 _Avoid_: Run log, history, audit log
 
 **Audit entry**:

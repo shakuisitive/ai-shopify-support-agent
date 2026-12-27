@@ -287,7 +287,8 @@ function addTokens(into: TokenSplit, more: TokenSplit): void {
   into.outputReasoning += more.outputReasoning;
 }
 
-const summed = (column: AnyPgColumn) => sql<number>`coalesce(sum(${column}), 0)`.mapWith(Number);
+/** The sum of a numeric column as a number, 0 over no rows. */
+export const summed = (column: AnyPgColumn) => sql<number>`coalesce(sum(${column}), 0)`.mapWith(Number);
 
 /**
  * A Ticket's Runs, oldest first, each with its Route, Reason codes, cost and tokens by role, and

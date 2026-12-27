@@ -48,7 +48,7 @@ export function ticketResolution(input: {
   if (input.status !== "answered" && input.status !== "closed") return null;
 
   const runOfAction = runsOfActions(input.entries);
-  const withdrawn = withdrawnRunIds(input.entries, runOfAction);
+  const withdrawn = withdrawnRunIds(input.entries);
   const runs = input.runs.filter((run) => !withdrawn.has(run.id));
   // Only entries about an Action go with a withdrawn Run; a Ticket status change always counts.
   const entries = input.entries.filter((e) => {
@@ -90,10 +90,8 @@ function runsOfActions(entries: readonly WithdrawalEntry[]): Map<string, string>
  * `superseded` or `stale`. `entries` are audit entries oldest first, and must hold every entry
  * about each Action they name.
  */
-export function withdrawnRunIds(
-  entries: readonly WithdrawalEntry[],
-  runOfAction: ReadonlyMap<string, string> = runsOfActions(entries),
-): Set<string> {
+export function withdrawnRunIds(entries: readonly WithdrawalEntry[]): Set<string> {
+  const runOfAction = runsOfActions(entries);
   const lastState = new Map<string, ActionState | TicketStatus>();
   for (const e of entries) {
     if (e.actionId !== null && (e.kind === "action_state" || e.kind === "send_retried")) lastState.set(e.actionId, e.toState);

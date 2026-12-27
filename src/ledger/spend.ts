@@ -1,8 +1,8 @@
-import { and, asc, gte, inArray, isNotNull, lt, sql, type SQL } from "drizzle-orm";
-import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { and, asc, gte, inArray, isNotNull, lt, type SQL } from "drizzle-orm";
 import type { Db } from "../db/db";
 import { auditEntries, modelCalls } from "../db/schema";
 import { withdrawnRunIds, type WithdrawalEntry } from "./resolution";
+import { summed } from "./runs";
 
 /**
  * A half-open time range by model-call time: `from` inclusive, `to` exclusive; either end may be
@@ -21,18 +21,21 @@ function inRange(range: SpendRange): SQL | undefined {
   );
 }
 
-const summed = (column: AnyPgColumn) => sql<number>`coalesce(sum(${column}), 0)`.mapWith(Number);
+/** The cost of the model calls that match `where`. */
+async function costOfCalls(db: Db, where: SQL | undefined): Promise<number> {
+  const [row] = await db
+    .select({ costMicros: summed(modelCalls.costMicros) })
+    .from(modelCalls)
+    .where(where);
+  return row?.costMicros ?? 0;
+}
 
 /**
  * The app's model spend in whole micro-dollars: the cost of every model call in the range, whatever
  * became of its Run (failed, Escalated, a store outage, an error, superseded or stale).
  */
 export async function appSpendMicros(input: { db: Db } & SpendRange): Promise<number> {
-  const [row] = await input.db
-    .select({ costMicros: summed(modelCalls.costMicros) })
-    .from(modelCalls)
-    .where(inRange(input));
-  return row?.costMicros ?? 0;
+  return costOfCalls(input.db, inRange(input));
 }
 
 /**
@@ -58,11 +61,7 @@ export async function withdrawnRunSpendMicros(input: { db: Db } & SpendRange): P
     })),
   );
   if (withdrawn.size === 0) return 0;
-  const [row] = await input.db
-    .select({ costMicros: summed(modelCalls.costMicros) })
-    .from(modelCalls)
-    .where(and(inArray(modelCalls.runId, [...withdrawn]), inRange(input)));
-  return row?.costMicros ?? 0;
+  return costOfCalls(input.db, and(inArray(modelCalls.runId, [...withdrawn]), inRange(input)));
 }
 
 /**
