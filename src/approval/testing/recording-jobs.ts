@@ -1,14 +1,21 @@
 import type { ApprovalJobs } from "../jobs";
 
-export type SentJob = { name: "executeRun"; runId: string };
+export type SentJob = { name: "executeRun"; runId: string } | { name: "processTicket"; ticketId: string; startAfter: Date | null };
 
 /** A job port that records every send, or refuses every send when `failing`, as a lost send would. */
 export function recordingJobs(options: { failing?: boolean } = {}): { jobs: ApprovalJobs; sent: SentJob[] } {
   const sent: SentJob[] = [];
+  const refuseWhenFailing = () => {
+    if (options.failing) throw new Error("the job queue is unreachable");
+  };
   const jobs: ApprovalJobs = {
     executeRun: async ({ runId }) => {
-      if (options.failing) throw new Error("the job queue is unreachable");
+      refuseWhenFailing();
       sent.push({ name: "executeRun", runId });
+    },
+    processTicket: async ({ ticketId, startAfter }) => {
+      refuseWhenFailing();
+      sent.push({ name: "processTicket", ticketId, startAfter: startAfter ?? null });
     },
   };
   return { jobs, sent };

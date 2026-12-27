@@ -4,14 +4,15 @@ import { describe, expect, it } from "vitest";
 import type { AgentResult } from "../agent/result";
 import type { TicketInput } from "../agent/ticket-input";
 import { priceTable } from "../config/prices";
-import { actions, messages, runs, tickets } from "../db/schema";
+import { actions, messages, operators, runs, tickets } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
 import { ingestMessage } from "../inbox/ingest";
 import { transitionTicketStatus } from "../inbox/status";
 import { parsedMessage } from "../inbox/testing/parsed-message";
 import { auditTrailForTicket } from "../ledger/audit-entries";
 import { getRun } from "../ledger/runs";
-import { buildCancelOrder, buildSendReply } from "../store/actions";
+import { buildCancelOrder, buildSendReply, serialisePayload } from "../store/actions";
+import { createActions, moveAction } from "./actions";
 import { processTicket, type ProcessTicketDeps } from "./process-ticket";
 import { recordingJobs } from "./testing/recording-jobs";
 
@@ -67,11 +68,11 @@ async function customerWrites(thread: string, when = T0): Promise<{ ticketId: st
   return { ticketId: ingested.ticketId, messageId: ingested.messageId };
 }
 
-/** Deps around a fake agent; records what the agent was asked and every log line. */
-function depsWith(agent: (ticket: TicketInput) => Promise<AgentResult>, jobs = recordingJobs()) {
+/** Deps around a fake agent, its clock ticking a second per read from `fromSecond`; records what the agent was asked and every log line. */
+function depsWith(agent: (ticket: TicketInput) => Promise<AgentResult>, jobs = recordingJobs(), fromSecond = 0) {
   const asked: TicketInput[] = [];
   const logged: string[] = [];
-  let tick = 0;
+  let tick = fromSecond;
   const deps: ProcessTicketDeps = {
     db: db(),
     agent: async (ticket) => {
@@ -288,5 +289,283 @@ describe("processTicket", () => {
       { from: null, to: "processing", actor: "ingestion", reasonCode: null },
       { from: "processing", to: "needs_operator", actor: "routing_rules", reasonCode: "legal_threat" },
     ]);
+  });
+});
+
+/** An Auto Run on a new Ticket on `thread`, leaving its one reply `approved` and the Ticket `executing`. */
+async function autoRunGoingOut(thread: string): Promise<{ ticketId: string; runId: string; replyId: string }> {
+  const { ticketId } = await customerWrites(thread);
+  const replyId = randomUUIDv7();
+  const { deps } = depsWith(canned((t) => result({ actions: [buildSendReply({ actionId: replyId, ticketId: t, text: draft.reply })] })));
+  const runId = await ranRunId(await processTicket({ ticketId, deps }));
+  return { ticketId, runId, replyId };
+}
+
+const EXECUTOR = { by: "executor" } as const;
+
+describe("processTicket while the Ticket moves under it", () => {
+  it.each(["approved", "executing"] as const)(
+    "waits without calling the agent while an earlier Action is %s, sending itself again shortly",
+    async (state) => {
+      const earlier = await autoRunGoingOut(`thread-going-out-${state}`);
+      if (state === "executing") {
+        await moveAction({ db: db(), actionId: earlier.replyId, from: "approved", to: "executing", actor: EXECUTOR, now: at(5) });
+      }
+      await customerWrites(`thread-going-out-${state}`, at(10));
+      const { deps, asked, sent } = depsWith(canned(() => result()));
+
+      await expect(processTicket({ ticketId: earlier.ticketId, deps })).resolves.toEqual({ kind: "waiting_for_actions" });
+
+      expect(asked).toEqual([]);
+      expect((await db().select().from(runs).where(eq(runs.ticketId, earlier.ticketId))).map((r) => r.id)).toEqual([earlier.runId]);
+      expect(sent).toEqual([{ name: "processTicket", ticketId: earlier.ticketId, startAfter: at(30) }]);
+    },
+  );
+  it.each([
+    ["auto", "approved"],
+    ["approval", "awaiting_approval"],
+  ] as const)(
+    "withdraws the plan at once and keeps the Ticket processing when the customer wrote during a Run on the %s Route",
+    async (route, createdIn) => {
+      const first = await customerWrites(`thread-wrote-mid-${route}`);
+      let later: { messageId: string } | undefined;
+      const replyId = randomUUIDv7();
+      const { deps, sent } = depsWith(async (ticket) => {
+        later = await customerWrites(`thread-wrote-mid-${route}`, at(30));
+        return result({
+          route,
+          reasonCodes: route === "approval" ? ["low_confidence"] : [],
+          actions: [buildSendReply({ actionId: replyId, ticketId: ticket.ticketId, text: draft.reply })],
+        });
+      });
+
+      const runId = await ranRunId(await processTicket({ ticketId: first.ticketId, deps }));
+
+      expect(await getRun({ db: db(), runId })).not.toBeNull();
+      expect((await actionsOf(runId)).map((a) => ({ id: a.id, state: a.state, withdrawnBecause: a.withdrawnBecause }))).toEqual([
+        { id: replyId, state: "superseded", withdrawnBecause: "new_message" },
+      ]);
+      expect((await ticketRow(first.ticketId)).status).toBe("processing");
+      const rows = await db().select().from(messages).where(eq(messages.ticketId, first.ticketId)).orderBy(asc(messages.internalDate));
+      expect(rows.map((m) => ({ id: m.id, processedByRunId: m.processedByRunId }))).toEqual([
+        { id: first.messageId, processedByRunId: runId },
+        { id: later!.messageId, processedByRunId: null },
+      ]);
+      expect(sent).toEqual([{ name: "processTicket", ticketId: first.ticketId, startAfter: null }]);
+
+      const moves = (await auditTrailForTicket({ db: db(), ticketId: first.ticketId }))
+        .filter((e) => e.kind === "action_state")
+        .map((e) => ({ from: e.fromState, to: e.toState, actor: e.actor }));
+      expect(moves).toHaveLength(2);
+      expect(moves).toEqual(expect.arrayContaining([
+        { from: null, to: createdIn, actor: "routing_rules" },
+        { from: createdIn, to: "superseded", actor: "routing_rules" },
+      ]));
+    },
+  );
+
+  it("leaves the Ticket processing with no plan when an Escalate Run finds the customer wrote during it", async () => {
+    const first = await customerWrites("thread-wrote-mid-escalate");
+    const { deps, sent } = depsWith(async () => {
+      await customerWrites("thread-wrote-mid-escalate", at(30));
+      return result({ route: "escalate", reasonCodes: ["legal_threat"] });
+    });
+
+    const runId = await ranRunId(await processTicket({ ticketId: first.ticketId, deps }));
+
+    expect(await actionsOf(runId)).toEqual([]);
+    expect((await ticketRow(first.ticketId)).status).toBe("processing");
+    expect(sent).toEqual([{ name: "processTicket", ticketId: first.ticketId, startAfter: null }]);
+  });
+  it.each([
+    {
+      how: "an Operator closed it",
+      status: "closed",
+      move: async (ticketId: string) => {
+        const [operator] = await db()
+          .insert(operators)
+          .values({ email: `olive-${randomUUIDv7()}@demo-store.test`, name: "Olive Operator", passwordHash: "x" })
+          .returning({ id: operators.id });
+        await transitionTicketStatus({
+          db: db(),
+          ticketId,
+          from: "processing",
+          to: "closed",
+          actor: { by: "operator", operatorId: operator!.id },
+          now: at(30),
+        });
+      },
+    },
+    {
+      how: "an Operator answered it from Gmail",
+      status: "answered",
+      move: async () => {
+        messageCount += 1;
+        await ingestMessage({
+          db: db(),
+          inbox: { address: "support@demo-store.test" },
+          bodyMaxChars: 8000,
+          now: at(30),
+          message: parsedMessage({
+            gmailMessageId: `process-msg-${messageCount}`,
+            gmailThreadId: "thread-left-mid-answered",
+            from: { address: "support@demo-store.test", name: "Demo Store" },
+            labels: ["SENT"],
+            internalDate: at(30),
+            subject: "Re: Where is my order?",
+            text: "It shipped yesterday.",
+          }),
+        });
+      },
+    },
+  ] as const)("records the Run with no plan and leaves the status alone when $how during the Run", async ({ status, move }) => {
+    const first = await customerWrites(`thread-left-mid-${status}`);
+    const { deps, sent } = depsWith(async (ticket) => {
+      await move(ticket.ticketId);
+      return result({ route: "approval", reasonCodes: ["low_confidence"] });
+    });
+
+    const runId = await ranRunId(await processTicket({ ticketId: first.ticketId, deps }));
+
+    expect(await getRun({ db: db(), runId })).not.toBeNull();
+    expect(await actionsOf(runId)).toEqual([]);
+    expect((await ticketRow(first.ticketId)).status).toBe(status);
+    const [read] = await db().select().from(messages).where(eq(messages.id, first.messageId));
+    expect(read?.processedByRunId).toBe(runId);
+    expect(sent).toEqual([]);
+  });
+});
+
+/** The earlier Run's reply claimed, then ended `unknown` by the sweep or `failed` by the executor. */
+async function earlierReplyEnded(thread: string, end: "unknown" | "failed") {
+  const earlier = await autoRunGoingOut(thread);
+  await moveAction({ db: db(), actionId: earlier.replyId, from: "approved", to: "executing", actor: EXECUTOR, now: at(5) });
+  await moveAction({
+    db: db(),
+    actionId: earlier.replyId,
+    from: "executing",
+    to: end,
+    actor: end === "unknown" ? { by: "sweep" } : EXECUTOR,
+    now: at(6),
+    changes: end === "failed" ? { failureText: "Recipient address rejected" } : undefined,
+  });
+  return earlier;
+}
+
+/** The customer writes again and an Auto Run with one reply handles it; returns the Run and its jobs. */
+async function nextAutoRun(ticketId: string, thread: string, second: number) {
+  await customerWrites(thread, at(second));
+  const { deps, sent } = depsWith(
+    canned((t) => result({ actions: [buildSendReply({ actionId: randomUUIDv7(), ticketId: t, text: draft.reply })] })),
+    recordingJobs(),
+    second + 1,
+  );
+  const runId = await ranRunId(await processTicket({ ticketId, deps }));
+  return { runId, sent, states: (await actionsOf(runId)).map((a) => a.state), status: (await ticketRow(ticketId)).status };
+}
+
+const anOperator = async () => {
+  const [row] = await db()
+    .insert(operators)
+    .values({ email: `olive-${randomUUIDv7()}@demo-store.test`, name: "Olive Operator", passwordHash: "x" })
+    .returning({ id: operators.id });
+  return { by: "operator", operatorId: row!.id } as const;
+};
+
+describe("processTicket while an earlier Action is unsettled", () => {
+  it.each(["unknown", "failed"] as const)(
+    "holds an Auto Run for approval while an earlier reply is %s, sending no executeRun",
+    async (end) => {
+      const thread = `thread-unsettled-${end}`;
+      const earlier = await earlierReplyEnded(thread, end);
+
+      const next = await nextAutoRun(earlier.ticketId, thread, 10);
+
+      expect(next.states).toEqual(["awaiting_approval"]);
+      expect(next.status).toBe("awaiting_approval");
+      expect(next.sent).toEqual([]);
+      expect(await getRun({ db: db(), runId: next.runId })).toMatchObject({ route: "auto" });
+    },
+  );
+
+  it("goes Auto again once an Operator says the unknown reply happened", async () => {
+    const earlier = await earlierReplyEnded("thread-settled-happened", "unknown");
+    await moveAction({ db: db(), actionId: earlier.replyId, from: "unknown", to: "succeeded", actor: await anOperator(), now: at(8) });
+
+    const next = await nextAutoRun(earlier.ticketId, "thread-settled-happened", 10);
+
+    expect(next.states).toEqual(["approved"]);
+    expect(next.status).toBe("executing");
+    expect(next.sent).toEqual([{ name: "executeRun", runId: next.runId }]);
+  });
+
+  it("goes Auto again once an Operator says the unknown reply didn't happen", async () => {
+    const earlier = await earlierReplyEnded("thread-settled-not-happened", "unknown");
+    await moveAction({ db: db(), actionId: earlier.replyId, from: "unknown", to: "failed", actor: await anOperator(), now: at(8) });
+
+    const next = await nextAutoRun(earlier.ticketId, "thread-settled-not-happened", 10);
+
+    expect(next.states).toEqual(["approved"]);
+    expect(next.status).toBe("executing");
+  });
+
+  it("goes Auto again once a failed reply has been retried", async () => {
+    const thread = "thread-retried";
+    const earlier = await earlierReplyEnded(thread, "failed");
+    const retryId = randomUUIDv7();
+    await createActions({
+      db: db(),
+      runId: earlier.runId,
+      actions: [{
+        id: retryId,
+        ticketId: earlier.ticketId,
+        kind: "send_reply",
+        seq: 2,
+        payload: serialisePayload(buildSendReply({ actionId: retryId, ticketId: earlier.ticketId, text: draft.reply })),
+        retryOfActionId: earlier.replyId,
+      }],
+      state: "approved",
+      actor: await anOperator(),
+      now: at(7),
+    });
+    await moveAction({ db: db(), actionId: retryId, from: "approved", to: "executing", actor: EXECUTOR, now: at(8) });
+    await moveAction({ db: db(), actionId: retryId, from: "executing", to: "succeeded", actor: EXECUTOR, now: at(9), changes: { outsideRef: "gmail-sent-1" } });
+
+    const next = await nextAutoRun(earlier.ticketId, thread, 10);
+
+    expect(next.states).toEqual(["approved"]);
+    expect(next.status).toBe("executing");
+  });
+
+  it("goes Auto again once an Operator has decided a later Run with the failure in view", async () => {
+    const thread = "thread-decided-after-failure";
+    const earlier = await earlierReplyEnded(thread, "failed");
+    const held = await nextAutoRun(earlier.ticketId, thread, 10);
+    const [heldReply] = await actionsOf(held.runId);
+    await moveAction({ db: db(), actionId: heldReply!.id, from: "awaiting_approval", to: "approved", actor: await anOperator(), now: at(20) });
+    await transitionTicketStatus({ db: db(), ticketId: earlier.ticketId, from: "awaiting_approval", to: "executing", actor: await anOperator(), now: at(20) });
+    await moveAction({ db: db(), actionId: heldReply!.id, from: "approved", to: "executing", actor: EXECUTOR, now: at(21) });
+    await moveAction({ db: db(), actionId: heldReply!.id, from: "executing", to: "succeeded", actor: EXECUTOR, now: at(22), changes: { outsideRef: "gmail-sent-2" } });
+
+    const next = await nextAutoRun(earlier.ticketId, thread, 30);
+
+    expect(next.states).toEqual(["approved"]);
+    expect(next.status).toBe("executing");
+  });
+
+  it("still holds an Auto Run when the only Operator decision came before the failure", async () => {
+    const thread = "thread-decided-before-failure";
+    const { ticketId } = await customerWrites(thread);
+    const replyId = randomUUIDv7();
+    const { deps } = depsWith(canned((t) => result({ route: "approval", reasonCodes: ["low_confidence"], actions: [buildSendReply({ actionId: replyId, ticketId: t, text: draft.reply })] })));
+    await processTicket({ ticketId, deps });
+    await moveAction({ db: db(), actionId: replyId, from: "awaiting_approval", to: "approved", actor: await anOperator(), now: at(4) });
+    await moveAction({ db: db(), actionId: replyId, from: "approved", to: "executing", actor: EXECUTOR, now: at(5) });
+    await moveAction({ db: db(), actionId: replyId, from: "executing", to: "failed", actor: EXECUTOR, now: at(6), changes: { failureText: "Recipient address rejected" } });
+
+    const next = await nextAutoRun(ticketId, thread, 10);
+
+    expect(next.states).toEqual(["awaiting_approval"]);
+    expect(next.status).toBe("awaiting_approval");
   });
 });

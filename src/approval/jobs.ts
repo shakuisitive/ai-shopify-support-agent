@@ -6,4 +6,6 @@
 export interface ApprovalJobs {
   /** Runs a Run's `approved` Actions. */
   executeRun(input: { runId: string }): Promise<void>;
+  /** Runs the agent on a Ticket's new customer Messages, at once or not before `startAfter`. */
+  processTicket(input: { ticketId: string; startAfter?: Date }): Promise<void>;
 }

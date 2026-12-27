@@ -1,14 +1,16 @@
+import { eq } from "drizzle-orm";
 import type { AgentResult } from "../agent/result";
 import type { TicketInput } from "../agent/ticket-input";
 import type { PriceTable } from "../config/prices";
 import type { Db } from "../db/db";
-import type { ActionState, TicketStatus } from "../db/schema";
+import { tickets, type ActionState, type TicketStatus } from "../db/schema";
 import { loadTicketInput, markMessagesProcessed, unprocessedInboundMessageIds } from "../inbox/hand-off";
 import { transitionTicketStatus, type StatusChangeActor } from "../inbox/status";
 import { recordRun } from "../ledger/runs";
-import { createActions } from "./actions";
+import { createActions, moveAction } from "./actions";
 import { actionsForRun } from "./actions-for-run";
 import type { ApprovalJobs } from "./jobs";
+import { hasActionGoingOut, hasUnsettledAction } from "./ticket-actions";
 
 export interface ProcessTicketDeps {
   db: Db;
@@ -22,7 +24,15 @@ export interface ProcessTicketDeps {
   log: (line: string) => void;
 }
 
-export type ProcessTicketOutcome = { kind: "unknown_ticket" } | { kind: "no_work" } | { kind: "ran"; runId: string };
+export type ProcessTicketOutcome =
+  | { kind: "unknown_ticket" }
+  | { kind: "no_work" }
+  /** An earlier Run's Actions are still going out; the job was sent again for later. */
+  | { kind: "waiting_for_actions" }
+  | { kind: "ran"; runId: string };
+
+/** How long a Run waits before looking again while an earlier change or reply is going out. */
+export const WAIT_FOR_ACTIONS_SECONDS = 30;
 
 const ROUTING_RULES: StatusChangeActor = { by: "routing_rules" };
 
@@ -54,6 +64,11 @@ function guardMissingDraft(result: AgentResult): AgentResult {
  * runs the agent, and in one transaction records the Run, marks exactly those Messages processed,
  * stores the Run's Actions and moves the Ticket out of `processing` by its Route. Only after that
  * commits does it send `executeRun` for an Auto Run with Actions.
+ *
+ * It holds up when the Ticket moves under it: it waits while an earlier change or reply is going
+ * out; a plan for a Ticket that left `processing` mid-Run is dropped; a plan made before the
+ * customer wrote again is withdrawn as it is stored and the job sent again; and an Auto plan waits
+ * for approval while an earlier Action's outcome is unsettled.
  */
 export async function processTicket(input: { ticketId: string; deps: ProcessTicketDeps }): Promise<ProcessTicketOutcome> {
   const { ticketId, deps } = input;
@@ -66,17 +81,54 @@ export async function processTicket(input: { ticketId: string; deps: ProcessTick
   }
   const messageIds = await unprocessedInboundMessageIds({ db, ticketId });
   if (messageIds.length === 0) return { kind: "no_work" };
+  if (await hasActionGoingOut({ db, ticketId })) {
+    // The next Run must read the thread after that change or reply, so it waits for it.
+    const startAfter = new Date(deps.now().getTime() + WAIT_FOR_ACTIONS_SECONDS * 1000);
+    await sendLogged(deps, `processTicket for Ticket ${ticketId}`, () => deps.jobs.processTicket({ ticketId, startAfter }));
+    return { kind: "waiting_for_actions" };
+  }
 
   const runId = deps.newId();
   const startedAt = deps.now();
   const result = guardMissingDraft(await deps.agent(ticket));
   const finishedAt = deps.now();
-  const target = ROUTE_TARGETS[result.route];
   const planned = actionsForRun(result, { ticketId, newActionId: deps.newId });
 
-  const storedActions = await db.transaction(async (tx) => {
+  const stored = await db.transaction(async (tx): Promise<{ executeRun: boolean; messagesLeft: boolean }> => {
+    // Locked as ingestion locks it, so no Message or status change lands while the plan is stored.
+    const [current] = await tx.select({ status: tickets.status }).from(tickets).where(eq(tickets.id, ticketId)).for("update");
     await recordRun({ db: tx, runId, ticketId, result, startedAt, finishedAt, attempt: 1, trace: null, prices: deps.prices });
     await markMessagesProcessed({ db: tx, messageIds, runId, now: finishedAt });
+
+    // A Ticket that left `processing` while the agent ran (closed, answered) keeps its status and gets no plan.
+    if (current?.status !== "processing") return { executeRun: false, messagesLeft: false };
+
+    // While an earlier change or reply has an outcome nobody has dealt with, an Auto plan waits for
+    // the Operator instead, so the failure is seen before anything else goes out.
+    const held = result.route === "auto" && (await hasUnsettledAction({ db: tx, ticketId }));
+    const target = ROUTE_TARGETS[held ? "approval" : result.route];
+
+    // The customer wrote while the agent ran: this plan answers an older thread, so it is withdrawn
+    // as it is stored, and the Ticket stays `processing` for the Run that reads the new Message.
+    if ((await unprocessedInboundMessageIds({ db: tx, ticketId })).length > 0) {
+      if (target.actions !== null) {
+        await createActions({ db: tx, runId, actions: planned, state: target.actions, actor: ROUTING_RULES, now: finishedAt });
+        for (const action of planned) {
+          const moved = await moveAction({
+            db: tx,
+            actionId: action.id,
+            from: target.actions,
+            to: "superseded",
+            actor: ROUTING_RULES,
+            now: finishedAt,
+            changes: { withdrawnBecause: "new_message" },
+          });
+          if (!moved.moved) throw new Error(`processTicket: couldn't withdraw Action ${action.id} (${moved.why})`);
+        }
+      }
+      return { executeRun: false, messagesLeft: true };
+    }
+
     const moved = await transitionTicketStatus({
       db: tx,
       ticketId,
@@ -86,21 +138,26 @@ export async function processTicket(input: { ticketId: string; deps: ProcessTick
       actor: ROUTING_RULES,
       now: finishedAt,
     });
-    if (!moved.changed && moved.why !== "stale") {
-      throw new Error(`processTicket: the Ticket couldn't move to ${target.ticket} (${moved.why})`);
-    }
-    // A Ticket that left `processing` while the agent ran keeps its new status and gets no plan.
-    if (!moved.changed || target.actions === null) return 0;
+    if (!moved.changed) throw new Error(`processTicket: the Ticket couldn't move to ${target.ticket} (${moved.why})`);
+    if (target.actions === null) return { executeRun: false, messagesLeft: false };
     await createActions({ db: tx, runId, actions: planned, state: target.actions, actor: ROUTING_RULES, now: finishedAt });
-    return planned.length;
+    return { executeRun: target.actions === "approved" && planned.length > 0, messagesLeft: false };
   });
 
-  if (result.route === "auto" && storedActions > 0) {
-    try {
-      await deps.jobs.executeRun({ runId });
-    } catch (error) {
-      deps.log(`processTicket: couldn't send executeRun for Run ${runId}, the sweep will (${String(error)})`);
-    }
+  if (stored.executeRun) {
+    await sendLogged(deps, `executeRun for Run ${runId}`, () => deps.jobs.executeRun({ runId }));
+  }
+  if (stored.messagesLeft) {
+    await sendLogged(deps, `processTicket for Ticket ${ticketId}`, () => deps.jobs.processTicket({ ticketId }));
   }
   return { kind: "ran", runId };
+}
+
+/** Sends a follow-up job after commit. A failed send is only logged: the sweep, or the job already queued for the Ticket, finds the work again. */
+async function sendLogged(deps: ProcessTicketDeps, what: string, send: () => Promise<void>): Promise<void> {
+  try {
+    await send();
+  } catch (error) {
+    deps.log(`processTicket: couldn't send ${what}, left for the sweep or the queued job (${String(error)})`);
+  }
 }

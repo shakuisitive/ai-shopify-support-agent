@@ -64,6 +64,8 @@ export interface NewAction {
   seq: number;
   /** The exact `serialisePayload` text. */
   payload: string;
+  /** For a retried reply: the failed reply it retries. */
+  retryOfActionId?: string;
 }
 
 const operatorIdOf = (actor: ActionActor) => (actor.by === "operator" ? actor.operatorId : null);
@@ -95,6 +97,7 @@ export async function createActions(input: {
         kind: a.kind,
         seq: a.seq,
         payload: a.payload,
+        retryOfActionId: a.retryOfActionId ?? null,
         state: input.state,
         stateChangedAt: input.now,
       })),
