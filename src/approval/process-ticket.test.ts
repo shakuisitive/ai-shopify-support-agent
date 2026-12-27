@@ -3,14 +3,18 @@ import { asc, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import type { AgentResult } from "../agent/result";
 import type { TicketInput } from "../agent/ticket-input";
+import { DEFAULT_MODEL_ID } from "../config/env";
 import { priceTable } from "../config/prices";
 import { actions, messages, operators, runs, tickets } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
+import { unprocessedInboundMessageIds } from "../inbox/hand-off";
 import { ingestMessage } from "../inbox/ingest";
+import { reasonText } from "../inbox/reason-text";
 import { transitionTicketStatus } from "../inbox/status";
 import { parsedMessage } from "../inbox/testing/parsed-message";
 import { auditTrailForTicket } from "../ledger/audit-entries";
 import { getRun } from "../ledger/runs";
+import { appSpendMicros } from "../ledger/spend";
 import { startTracing, untraced, type TraceSpan, type Tracing } from "../ledger/tracing";
 import { buildCancelOrder, buildSendReply, serialisePayload } from "../store/actions";
 import { createActions, moveAction } from "./actions";
@@ -21,6 +25,13 @@ const db = useTestDb();
 const T0 = new Date("2026-12-27T09:00:00.000Z");
 const at = (seconds: number) => new Date(T0.getTime() + seconds * 1000);
 const ORDER = "gid://shopify/Order/5002";
+
+/** A model call's usage as the AI SDK reports it, so the Run ledger prices it above zero. */
+const USAGE = {
+  inputTokens: { total: 100, noCache: 80, cacheRead: 20, cacheWrite: undefined },
+  outputTokens: { total: 20, text: 20, reasoning: 0 },
+  raw: { input_tokens: 100, output_tokens: 20, cached_tokens: 20 },
+};
 
 const draft = { reply: "Your order #5002 shipped yesterday.", citedSectionIds: ["shipping"], rationale: "It has tracking." };
 
@@ -69,15 +80,26 @@ async function customerWrites(thread: string, when = T0): Promise<{ ticketId: st
   return { ticketId: ingested.ticketId, messageId: ingested.messageId };
 }
 
-/** Deps around a fake agent, its clock ticking a second per read from `fromSecond`; records what the agent was asked and every log line. */
-function depsWith(agent: (ticket: TicketInput) => Promise<AgentResult>, jobs = recordingJobs(), fromSecond = 0, tracing: Tracing = untraced) {
+/**
+ * Deps around a fake agent, its clock ticking a second per read from `fromSecond`; records what the
+ * agent was asked, whether it was allowed model calls, and every log line. No spend cap unless `more` sets one.
+ */
+function depsWith(
+  agent: (ticket: TicketInput) => Promise<AgentResult>,
+  jobs = recordingJobs(),
+  fromSecond = 0,
+  tracing: Tracing = untraced,
+  more: Partial<ProcessTicketDeps> = {},
+) {
   const asked: TicketInput[] = [];
+  const allowed: boolean[] = [];
   const logged: string[] = [];
   let tick = fromSecond;
   const deps: ProcessTicketDeps = {
     db: db(),
-    agent: async (ticket) => {
+    agent: async (ticket, options) => {
       asked.push(ticket);
+      allowed.push(options.modelCallsAllowed);
       return agent(ticket);
     },
     now: () => at(tick++),
@@ -85,9 +107,12 @@ function depsWith(agent: (ticket: TicketInput) => Promise<AgentResult>, jobs = r
     prices: priceTable,
     jobs: jobs.jobs,
     tracing,
+    spendCapMicros: null,
+    retryDelaysSeconds: [60, 300],
     log: (line) => logged.push(line),
+    ...more,
   };
-  return { deps, asked, logged, sent: jobs.sent };
+  return { deps, asked, allowed, logged, sent: jobs.sent };
 }
 
 const canned = (build: (ticketId: string) => AgentResult) => async (ticket: TicketInput) => build(ticket.ticketId);
@@ -621,5 +646,137 @@ describe("processTicket tracing", () => {
     await expect(processTicket({ ticketId, deps })).resolves.toEqual({ kind: "no_work" });
 
     expect(spans).toHaveLength(1);
+  });
+});
+
+/** What a Run that couldn't reach Shopify returns: an Escalate marked retryable, with no Actions. */
+const outage = (over: Partial<AgentResult> = {}) =>
+  result({ route: "escalate", reasonCodes: ["store_unavailable"], draft: null, retryable: true, outcome: "store_unavailable", ...over });
+
+/** The attempt number and outcome of each of the Ticket's Runs, oldest first. */
+async function attemptsOf(ticketId: string) {
+  return db().select({ attempt: runs.attempt, outcome: runs.outcome }).from(runs).where(eq(runs.ticketId, ticketId)).orderBy(asc(runs.startedAt));
+}
+
+const unprocessed = (ticketId: string) => unprocessedInboundMessageIds({ db: db(), ticketId });
+
+describe("processTicket when the store can't be reached or the agent fails", () => {
+  it("records a store outage as attempt 1, keeps the Messages unprocessed and the Ticket processing, and sends itself for a minute after the Run finished", async () => {
+    const { ticketId } = await customerWrites("thread-outage-first");
+    const { deps, sent } = depsWith(canned(() => outage()));
+
+    const runId = await ranRunId(await processTicket({ ticketId, deps }));
+
+    expect(await getRun({ db: db(), runId })).toMatchObject({ attempt: 1, outcome: "store_unavailable", finishedAt: at(1) });
+    expect(await unprocessed(ticketId)).toHaveLength(1);
+    expect(await actionsOf(runId)).toEqual([]);
+    expect((await ticketRow(ticketId)).status).toBe("processing");
+    expect(sent).toEqual([{ name: "processTicket", ticketId, startAfter: at(61) }]);
+  });
+
+  it("sends a job that starts before the next attempt is due again for the due time, without running the agent", async () => {
+    const { ticketId } = await customerWrites("thread-outage-early");
+    await processTicket({ ticketId, deps: depsWith(canned(() => outage())).deps });
+    const early = depsWith(canned(() => outage()), recordingJobs(), 30);
+
+    await expect(processTicket({ ticketId, deps: early.deps })).resolves.toEqual({ kind: "waiting_for_retry", dueAt: at(61) });
+
+    expect(early.asked).toEqual([]);
+    expect(early.sent).toEqual([{ name: "processTicket", ticketId, startAfter: at(61) }]);
+    expect(await attemptsOf(ticketId)).toHaveLength(1);
+  });
+
+  it("tries three times, a minute then five minutes apart, then hands the Ticket to the Operator as Store couldn't be reached", async () => {
+    const { ticketId } = await customerWrites("thread-outage-three");
+    // The last attempt's own first code is another one; the hand-over still names the outage.
+    const third = outage({ reasonCodes: ["upset_customer", "store_unavailable"], draft: { ...draft, reply: "We're looking into it." } });
+
+    const first = depsWith(canned(() => outage()), recordingJobs(), 0);
+    await processTicket({ ticketId, deps: first.deps });
+    const second = depsWith(canned(() => outage()), recordingJobs(), 61);
+    await processTicket({ ticketId, deps: second.deps });
+    const last = depsWith(canned(() => third), recordingJobs(), 362);
+    const runId = await ranRunId(await processTicket({ ticketId, deps: last.deps }));
+
+    expect(second.sent).toEqual([{ name: "processTicket", ticketId, startAfter: at(362) }]);
+    expect(await attemptsOf(ticketId)).toEqual([1, 2, 3].map((attempt) => ({ attempt, outcome: "store_unavailable" })));
+    expect(await unprocessed(ticketId)).toEqual([]);
+    expect(await actionsOf(runId)).toEqual([]);
+    expect(await ticketRow(ticketId)).toMatchObject({ status: "needs_operator", statusReasonCode: "store_unavailable" });
+    expect(last.sent).toEqual([]);
+  });
+
+  it("records an agent call that throws as an error Run with its trace, tries it three times, then hands the Ticket over as Agent couldn't run", async () => {
+    const { ticketId } = await customerWrites("thread-agent-error");
+    const { tracing } = await standInTracing();
+    const failing = async (): Promise<AgentResult> => {
+      throw new Error("provider down for grace@demo-store.test");
+    };
+
+    const first = depsWith(failing, recordingJobs(), 0, tracing);
+    const firstRunId = await ranRunId(await processTicket({ ticketId, deps: first.deps }));
+    const second = depsWith(failing, recordingJobs(), 61, tracing);
+    await processTicket({ ticketId, deps: second.deps });
+    const last = depsWith(failing, recordingJobs(), 362, tracing);
+    await processTicket({ ticketId, deps: last.deps });
+
+    expect(await getRun({ db: db(), runId: firstRunId })).toMatchObject({
+      attempt: 1,
+      outcome: "error",
+      route: null,
+      reasonCodes: [],
+      trace: { traceId: TRACE_ID },
+    });
+    expect(first.sent).toEqual([{ name: "processTicket", ticketId, startAfter: at(61) }]);
+    expect(second.sent).toEqual([{ name: "processTicket", ticketId, startAfter: at(362) }]);
+    expect(await attemptsOf(ticketId)).toEqual([1, 2, 3].map((attempt) => ({ attempt, outcome: "error" })));
+    expect(await unprocessed(ticketId)).toEqual([]);
+    const ticket = await ticketRow(ticketId);
+    expect(ticket).toMatchObject({ status: "needs_operator", statusReasonCode: "agent_unavailable" });
+    expect(reasonText(ticket.statusReasonCode)).toBe("Agent couldn't run");
+    // The failure is logged by its class alone, never its message.
+    expect(first.logged.some((line) => line.includes("Error"))).toBe(true);
+    expect([...first.logged, ...second.logged, ...last.logged].join("\n")).not.toContain("grace@demo-store.test");
+  });
+
+  it("starts again from attempt 1, at once, when the customer writes after the Ticket was handed over", async () => {
+    const { ticketId } = await customerWrites("thread-outage-again");
+    for (const second of [0, 61, 362]) await processTicket({ ticketId, deps: depsWith(canned(() => outage()), recordingJobs(), second).deps });
+    await customerWrites("thread-outage-again", at(400));
+
+    const later = depsWith(canned(() => outage()), recordingJobs(), 401);
+    const runId = await ranRunId(await processTicket({ ticketId, deps: later.deps }));
+
+    expect((await getRun({ db: db(), runId }))?.attempt).toBe(1);
+    expect(later.sent).toEqual([{ name: "processTicket", ticketId, startAfter: at(462) }]);
+  });
+
+  it("stops trying when the Ticket left processing during the attempt: its Messages are marked and nothing is sent", async () => {
+    const { ticketId } = await customerWrites("thread-outage-answered");
+    const { deps, sent } = depsWith(async () => {
+      await transitionTicketStatus({ db: db(), ticketId, from: "processing", to: "answered", actor: { by: "ingestion" }, now: at(0) });
+      return outage();
+    });
+
+    await processTicket({ ticketId, deps });
+
+    expect(await unprocessed(ticketId)).toEqual([]);
+    expect((await ticketRow(ticketId)).status).toBe("answered");
+    expect(sent).toEqual([]);
+  });
+
+  it("tells the agent whether model calls are allowed, counting what a failed attempt cost towards the spend cap", async () => {
+    const { ticketId } = await customerWrites("thread-outage-spend");
+    const call = { role: "classify", modelId: DEFAULT_MODEL_ID, attempt: 1, step: null, usage: USAGE, elapsedMs: 12 } as const;
+    const capped = { spendCapMicros: 0 };
+
+    const first = depsWith(canned(() => outage({ modelCalls: [call] })), recordingJobs(), 0, untraced, capped);
+    await processTicket({ ticketId, deps: first.deps });
+    const second = depsWith(canned(() => outage()), recordingJobs(), 61, untraced, capped);
+    await processTicket({ ticketId, deps: second.deps });
+
+    expect(await appSpendMicros({ db: db() })).toBeGreaterThan(0);
+    expect(first.allowed).toEqual([true]);
+    expect(second.allowed).toEqual([false]);
   });
 });

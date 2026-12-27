@@ -8,6 +8,7 @@ import { actions, messages, tickets } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
 import type { EmailedOrder } from "../evals/orders";
 import { connectLocalInbox, localInboxAdapter, queueLocalInboundEmail } from "../inbox/local-adapter";
+import { reasonText } from "../inbox/reason-text";
 import { syncInbox } from "../inbox/sync";
 import { getRun } from "../ledger/runs";
 import { untraced } from "../ledger/tracing";
@@ -114,6 +115,8 @@ describe("a customer email through the worker's Run", () => {
         prices: priceTable,
         jobs,
         tracing: untraced,
+        spendCapMicros: null,
+        retryDelaysSeconds: [60, 300],
         log: () => undefined,
       },
     });
@@ -130,5 +133,62 @@ describe("a customer email through the worker's Run", () => {
     const stored = await db().select({ processedAt: messages.processedAt }).from(messages).where(eq(messages.ticketId, ticketId));
     expect(stored.every((m) => m.processedAt !== null)).toBe(true);
     expect(sent).toEqual([{ name: "executeRun", runId: outcome.runId }]);
+  });
+});
+
+describe("the spend cap on the worker's Run", () => {
+  /** A customer email from the local Inbox to its new Ticket's id. */
+  async function customerEmails(adapter: ReturnType<typeof localInboxAdapter>, subject: string): Promise<string> {
+    await queueLocalInboundEmail({
+      db: db(),
+      inboxAddress: INBOX,
+      now: NOW,
+      email: { fromAddress: CUSTOMER, fromName: "Dana Reyes", subject, body: "Where is my order #9001?", thread: null },
+    });
+    await syncInbox({ db: db(), adapter, now: NOW, bodyMaxChars: 8000, log: () => undefined });
+    const [ticket] = await db().select({ id: tickets.id }).from(tickets).where(eq(tickets.subject, subject));
+    if (!ticket) throw new Error(`no Ticket for ${subject}`);
+    return ticket.id;
+  }
+
+  const runOn = (ticketId: string, languageModel: MockLanguageModelV4, spendCapMicros: number | null) =>
+    processTicket({
+      ticketId,
+      deps: {
+        db: db(),
+        agent: ticketAgent({
+          store: createFakeStore({ now: NOW, timeZone: ZONE, extraOrders: [inTransit] }),
+          model: languageModel,
+          timeZone: ZONE,
+          now: () => NOW,
+        }),
+        now: () => NOW,
+        newId: () => randomUUIDv7(),
+        prices: priceTable,
+        jobs: recordingJobs().jobs,
+        tracing: untraced,
+        spendCapMicros,
+        retryDelaysSeconds: [60, 300],
+        log: () => undefined,
+      },
+    });
+
+  it("makes no model call once spend is past the cap: the Run is budget_exhausted and the Operator sees the spending limit", async () => {
+    const adapter = localInboxAdapter({ db: db(), address: INBOX, now: () => NOW });
+    await connectLocalInbox({ db: db(), adapter, now: NOW });
+    await runOn(await customerEmails(adapter, "First question"), model(), null);
+    const ticketId = await customerEmails(adapter, "Second question");
+    const capped = model();
+
+    const outcome = await runOn(ticketId, capped, 0);
+
+    if (outcome.kind !== "ran") throw new Error(`expected a Run, got ${outcome.kind}`);
+    expect(capped.doGenerateCalls).toHaveLength(0);
+    const run = await getRun({ db: db(), runId: outcome.runId });
+    expect(run).toMatchObject({ outcome: "budget_exhausted", route: "escalate", reasonCodes: ["budget_exhausted"], costMicros: 0 });
+    const [ticket] = await db().select().from(tickets).where(eq(tickets.id, ticketId));
+    expect(ticket).toMatchObject({ status: "needs_operator", statusReasonCode: "budget_exhausted" });
+    expect(reasonText(ticket?.statusReasonCode ?? null)).toBe("Agent's spending limit reached");
+    expect(await db().select().from(actions).where(eq(actions.runId, outcome.runId))).toEqual([]);
   });
 });

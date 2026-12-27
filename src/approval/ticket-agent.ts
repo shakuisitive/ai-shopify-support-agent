@@ -7,6 +7,7 @@ import type { TicketInput } from "../agent/ticket-input";
 /**
  * `runAgent` bound for `processTicket`: the given Store and model, the store clock and timezone,
  * `performance.now` to time model calls, UUIDv7 Action ids, and a holding reply drafted on Escalate.
+ * With model calls not allowed (the spend cap is reached) the Run Escalates without calling the model.
  * Each Run reads the clock once, as it starts.
  */
 export function ticketAgent(deps: {
@@ -14,8 +15,8 @@ export function ticketAgent(deps: {
   model: LanguageModel;
   timeZone: string;
   now: () => Date;
-}): (ticket: TicketInput) => Promise<AgentResult> {
-  return (ticket) =>
+}): (ticket: TicketInput, options: { modelCallsAllowed: boolean }) => Promise<AgentResult> {
+  return (ticket, options) =>
     runAgent(ticket, {
       store: deps.store,
       model: deps.model,
@@ -24,5 +25,6 @@ export function ticketAgent(deps: {
       monotonicMs: () => performance.now(),
       newActionId: () => randomUUIDv7(),
       draftOnEscalate: true,
+      modelCallsAllowed: options.modelCallsAllowed,
     });
 }

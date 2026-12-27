@@ -5,6 +5,7 @@ import { PgBoss } from "pg-boss";
 import { processTicket } from "../approval/process-ticket.js";
 import { sweep } from "../approval/sweep.js";
 import { ticketAgent } from "../approval/ticket-agent.js";
+import { spendCapMicros } from "../config/env.js";
 import { priceTable } from "../config/prices.js";
 import { loadWorkerEnv } from "../config/worker-env.js";
 import { connectDb } from "../db/db.js";
@@ -100,7 +101,18 @@ async function startBoss(): Promise<void> {
       processTicket: async (ticketId) => {
         await processTicket({
           ticketId,
-          deps: { db, agent, now: () => new Date(), newId: randomUUIDv7, prices: priceTable, jobs, tracing, log },
+          deps: {
+            db,
+            agent,
+            now: () => new Date(),
+            newId: randomUUIDv7,
+            prices: priceTable,
+            jobs,
+            tracing,
+            spendCapMicros: spendCapMicros(env),
+            retryDelaysSeconds: env.STORE_RETRY_DELAYS_SECONDS,
+            log,
+          },
         });
       },
       sweep: () => sweep({ db, jobs, log }),
