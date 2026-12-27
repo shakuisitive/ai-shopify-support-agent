@@ -23,8 +23,8 @@ getStorePolicy();
 assertConfiguredModelPriced(priceTable, env.MODEL_ID);
 
 // Before any model call, so the AI SDK's telemetry reaches Laminar. Off without a key; a Laminar
-// failure here or later only leaves the work untraced. Runs and execution jobs go through
-// `tracing.withTrace`.
+// failure here or later only leaves the work untraced. Nothing in the worker calls the model yet;
+// Runs and execution jobs are to be wrapped in `tracing.withTrace` when they are added.
 const tracing = await startTracing(env, laminarTracingPort);
 
 const port = Number(process.env.WORKER_HEALTH_PORT ?? 3001);

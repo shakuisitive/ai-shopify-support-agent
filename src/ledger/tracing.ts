@@ -13,14 +13,24 @@ export interface TracingPort {
   /** Starts the SDK with the project key and makes it receive the AI SDK's telemetry. */
   start(projectApiKey: string): Promise<void>;
   /** Runs `work` inside a new span with the session id; the work's own error comes back out unchanged. */
-  inSpan<T>(span: { name: string; sessionId: string }, work: () => Promise<T>): Promise<T>;
+  inSpan<T>(span: TraceSpan, work: () => Promise<T>): Promise<T>;
   /** The trace id of the span open in the current context, or null. */
   traceId(): string | null;
   /** Sends any spans still buffered. */
   stop(): Promise<void>;
 }
 
-export type TracingSettings = Partial<Pick<Env, "LMNR_PROJECT_API_KEY" | "LMNR_PROJECT_ID">>;
+/** A span named for the work, in the session of the Ticket it is for. */
+export interface TraceSpan {
+  name: string;
+  /** The Ticket id, so a Ticket's Runs and execution jobs share one session. */
+  sessionId: string;
+}
+
+export type TracingSettings = Partial<Pick<Env, "LMNR_PROJECT_API_KEY" | "LMNR_PROJECT_ID">> & {
+  /** Laminar's web app for links; Laminar Cloud when unset. */
+  frontendUrl?: string;
+};
 
 export interface Traced<T> {
   value: T;
@@ -31,7 +41,7 @@ export interface Tracing {
   /** False when there is no key or Laminar failed to start. */
   readonly enabled: boolean;
   /** Runs `work` inside a trace whose session is `sessionId` (the Ticket id) and returns its value and trace. */
-  withTrace<T>(span: { sessionId: string; name: string }, work: () => Promise<T>): Promise<Traced<T>>;
+  withTrace<T>(span: TraceSpan, work: () => Promise<T>): Promise<Traced<T>>;
   /** Sends buffered spans before the process exits. Never throws. */
   stop(): Promise<void>;
 }
@@ -81,11 +91,13 @@ export async function startTracing(
     }
   };
 
-  async function withTrace<T>(span: { sessionId: string; name: string }, work: () => Promise<T>): Promise<Traced<T>> {
+  async function withTrace<T>(span: TraceSpan, work: () => Promise<T>): Promise<Traced<T>> {
     let traceId: string | null = null;
+    // Set once the work has run, so a failure can be told apart: the work's own (rethrown) from
+    // Laminar's before it started (run the work untraced) or after it finished (keep its value).
     let settled: { ok: true; value: T } | { ok: false; error: unknown } | undefined;
     try {
-      await port.inSpan({ name: span.name, sessionId: span.sessionId }, async () => {
+      await port.inSpan(span, async () => {
         traceId = readTraceId();
         try {
           settled = { ok: true, value: await work() };
@@ -105,7 +117,7 @@ export async function startTracing(
     const id: string | null = traceId;
     return {
       value: settled.value,
-      trace: id === null ? null : { traceId: id, traceUrl: traceLink({ projectId: settings.LMNR_PROJECT_ID, traceId: id }) },
+      trace: id === null ? null : { traceId: id, traceUrl: traceLink({ projectId: settings.LMNR_PROJECT_ID, traceId: id, frontendUrl: settings.frontendUrl }) },
     };
   }
 

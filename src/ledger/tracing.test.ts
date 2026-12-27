@@ -104,6 +104,16 @@ describe("withTrace", () => {
     expect(calls.spans).toEqual([{ name: "run", sessionId: TICKET_ID }]);
   });
 
+  it("builds the link on another Laminar frontend when given one", async () => {
+    const tracing = await startTracing(
+      { ...settings, frontendUrl: "https://laminar.example.test" },
+      standInPort().port,
+      silent,
+    );
+    const out = await tracing.withTrace({ sessionId: TICKET_ID, name: "run" }, async () => 1);
+    expect(out.trace?.traceUrl).toBe(`https://laminar.example.test/project/proj-1/traces/${TRACE_ID}`);
+  });
+
   it("keeps the trace id but has no link without a project id", async () => {
     const tracing = await startTracing({ LMNR_PROJECT_API_KEY: KEY }, standInPort().port, silent);
     const out = await tracing.withTrace({ sessionId: TICKET_ID, name: "run" }, async () => 1);
