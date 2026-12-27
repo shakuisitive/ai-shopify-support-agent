@@ -6,7 +6,12 @@ import * as schema from "../db/schema";
 import { messages } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
 import type { TicketInput } from "../agent/ticket-input";
-import { loadTicketInput, markMessagesProcessed, ticketsWithUnprocessedMessages } from "./hand-off";
+import {
+  loadTicketInput,
+  markMessagesProcessed,
+  ticketsWithUnprocessedMessages,
+  unprocessedInboundMessageIds,
+} from "./hand-off";
 import { ingestMessage } from "./ingest";
 import { getTicketThread } from "./queries";
 import { transitionTicketStatus } from "./status";
@@ -187,6 +192,28 @@ describe("markMessagesProcessed", () => {
     await ingest({ id: "msg-1", thread: "thread-a", at: start });
     expect(await markMessagesProcessed({ db: db(), messageIds: [], runId: RUN_1, now: minutesLater(2) })).toBe(0);
     expect(await ticketsWithUnprocessedMessages({ db: db() })).toHaveLength(1);
+  });
+});
+
+describe("unprocessedInboundMessageIds", () => {
+  it("lists the Ticket's customer Messages no Run has handled, oldest first", async () => {
+    const first = await ingest({ id: "msg-1", thread: "thread-a", at: start });
+    const handled = await ingest({ id: "msg-2", thread: "thread-a", at: minutesLater(1) });
+    await ingest({ id: "msg-3", thread: "thread-a", at: minutesLater(2), outbound: true });
+    const latest = await ingest({ id: "msg-4", thread: "thread-a", at: minutesLater(3) });
+    await ingest({ id: "msg-5", thread: "thread-b", at: minutesLater(4), from: "dan@demo-store.test" });
+    await recordRunOn(first.ticketId, RUN_1);
+    await markMessagesProcessed({ db: db(), messageIds: [handled.messageId], runId: RUN_1, now: minutesLater(5) });
+
+    expect(await unprocessedInboundMessageIds({ db: db(), ticketId: first.ticketId })).toEqual([
+      first.messageId,
+      latest.messageId,
+    ]);
+  });
+
+  it("is empty for an unknown or malformed Ticket id", async () => {
+    expect(await unprocessedInboundMessageIds({ db: db(), ticketId: "01900000-0000-7000-8000-0000000000ff" })).toEqual([]);
+    expect(await unprocessedInboundMessageIds({ db: db(), ticketId: "not-a-ticket" })).toEqual([]);
   });
 });
 
