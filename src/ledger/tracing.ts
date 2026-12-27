@@ -43,6 +43,11 @@ export interface Tracing {
   readonly enabled: boolean;
   /** Runs `work` inside a trace whose session is `sessionId` (the Ticket id) and returns its value and trace. */
   withTrace<T>(span: TraceSpan, work: () => Promise<T>): Promise<Traced<T>>;
+  /**
+   * The trace of work that failed inside `withTrace`, found by the error it threw (which comes out
+   * unchanged), or null: tracing off, no trace id, or a thrown value that isn't an object.
+   */
+  traceOfFailure(error: unknown): RunTrace | null;
   /** Sends buffered spans before the process exits. Never throws. */
   stop(): Promise<void>;
 }
@@ -54,6 +59,7 @@ const NO_TRACE = /^[0-]*$/;
 export const untraced: Tracing = {
   enabled: false,
   withTrace: async (_span, work) => ({ value: await work(), trace: null }),
+  traceOfFailure: () => null,
   stop: async () => undefined,
 };
 
@@ -88,6 +94,13 @@ export async function startTracing(
     }
   };
 
+  const traceOf = (id: string): RunTrace => ({
+    traceId: id,
+    traceUrl: traceLink({ projectId: settings.LMNR_PROJECT_ID, traceId: id, frontendUrl: settings.frontendUrl }),
+  });
+  // Held weakly, so an error nobody asks about is still collected.
+  const failedTraces = new WeakMap<object, RunTrace>();
+
   async function withTrace<T>(span: TraceSpan, work: () => Promise<T>): Promise<Traced<T>> {
     let traceId: string | null = null;
     // Set once the work has run, so a failure can be told apart: the work's own (rethrown) from
@@ -110,17 +123,20 @@ export async function startTracing(
     }
     // Laminar failed before the work started: run it untraced, still exactly once.
     if (settled === undefined) return { value: await work(), trace: null };
-    if (!settled.ok) throw settled.error;
     const id: string | null = traceId;
-    return {
-      value: settled.value,
-      trace: id === null ? null : { traceId: id, traceUrl: traceLink({ projectId: settings.LMNR_PROJECT_ID, traceId: id, frontendUrl: settings.frontendUrl }) },
-    };
+    const trace = id === null ? null : traceOf(id);
+    if (!settled.ok) {
+      const { error } = settled;
+      if (trace !== null && typeof error === "object" && error !== null) failedTraces.set(error, trace);
+      throw error;
+    }
+    return { value: settled.value, trace };
   }
 
   return {
     enabled: true,
     withTrace,
+    traceOfFailure: (error) => (typeof error === "object" && error !== null ? (failedTraces.get(error) ?? null) : null),
     stop: async () => {
       try {
         await port.stop();

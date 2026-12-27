@@ -206,6 +206,31 @@ describe("withTrace", () => {
         throw failure;
       }),
     ).rejects.toBe(failure);
+    expect(tracing.traceOfFailure(failure)).toBeNull();
+  });
+
+  it("keeps the trace of work that failed, found by its error", async () => {
+    const tracing = await startTracing(settings, standInPort().port, silent);
+    const failure = new Error("model call failed");
+    await tracing
+      .withTrace({ sessionId: TICKET_ID, name: "run" }, async () => {
+        throw failure;
+      })
+      .catch(() => undefined);
+
+    expect(tracing.traceOfFailure(failure)).toEqual({ traceId: TRACE_ID, traceUrl: expect.stringContaining(TRACE_ID) });
+    expect(tracing.traceOfFailure(new Error("model call failed"))).toBeNull();
+  });
+
+  it("has no trace for a thrown value that isn't an object", async () => {
+    const tracing = await startTracing(settings, standInPort().port, silent);
+    await tracing
+      .withTrace({ sessionId: TICKET_ID, name: "run" }, async () => {
+        throw "model call failed";
+      })
+      .catch(() => undefined);
+
+    expect(tracing.traceOfFailure("model call failed")).toBeNull();
   });
 });
 
