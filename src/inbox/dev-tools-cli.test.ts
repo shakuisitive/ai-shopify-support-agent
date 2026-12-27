@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { priceTable } from "../config/prices";
 import { useTestDb } from "../db/testing/test-db";
 import { auditEntries, inbox, messages, modelCalls, runs, tickets } from "../db/schema";
-import { recordRun } from "../ledger/runs";
+import { classifyCall, recordFailedRun } from "../ledger/testing/failed-run";
 import { runTicketsFixtures, runTicketsReset, type DevToolsCliSettings } from "./dev-tools-cli";
 import { gmailInbox } from "./gmail-inbox";
 import { localInboxAdapter } from "./local-adapter";
@@ -266,36 +265,10 @@ describe("tickets:reset", () => {
   it.each([
     ["without DEV_TOOLS", { DEV_TOOLS: false }, /DEV_TOOLS=true/],
     ["in production", { NODE_ENV: "production" }, /production/],
-  ])("refuses %s and deletes nothing, the ledger included", async (_case, override, message) => {
+  ])("refuses %s and deletes nothing, Runs, model calls and audit entries included", async (_case, override, message) => {
     await fixtures();
     const [ticket] = await listTickets({ db: db() });
-    await recordRun({
-      db: db(),
-      runId: "0193f9c0-0000-7000-8000-000000000005",
-      ticketId: ticket!.id,
-      result: {
-        intents: [],
-        confidence: null,
-        extracted: null,
-        flags: [],
-        route: "escalate",
-        reasonCodes: ["classify_failed"],
-        snapshot: null,
-        draft: null,
-        toolCalls: [],
-        toolResults: [],
-        actions: [],
-        modelCalls: [{ role: "classify", modelId: "gpt-6-luna", attempt: 1, step: null, usage: undefined, elapsedMs: null }],
-        thresholdSides: null,
-        retryable: false,
-        outcome: "classify_failed",
-      },
-      startedAt: now,
-      finishedAt: now,
-      attempt: 1,
-      trace: null,
-      prices: priceTable,
-    });
+    await recordFailedRun({ db: db(), runId: "0193f9c0-0000-7000-8000-000000000005", ticketId: ticket!.id, at: now, modelCalls: [classifyCall] });
     const counts = async () => ({
       tickets: await db().$count(tickets),
       messages: await db().$count(messages),
