@@ -7,6 +7,7 @@ import { tickets, type ActionState, type TicketStatus } from "../db/schema";
 import { loadTicketInput, markMessagesProcessed, unprocessedInboundMessageIds } from "../inbox/hand-off";
 import { transitionTicketStatus, type StatusChangeActor } from "../inbox/status";
 import { recordRun } from "../ledger/runs";
+import type { Tracing } from "../ledger/tracing";
 import { createActions, moveAction, type NewAction } from "./actions";
 import { actionsForRun } from "./actions-for-run";
 import type { ApprovalJobs } from "./jobs";
@@ -21,6 +22,8 @@ export interface ProcessTicketDeps {
   newId: () => string;
   prices: PriceTable;
   jobs: ApprovalJobs;
+  /** Traces each Run under the Ticket's session; `untraced` when tracing is off. */
+  tracing: Pick<Tracing, "withTrace">;
   log: (line: string) => void;
 }
 
@@ -61,9 +64,10 @@ function guardMissingDraft(result: AgentResult): AgentResult {
 
 /**
  * One Ticket, one Run at most. Reads the Ticket and the ids of its unprocessed customer Messages,
- * runs the agent, and in one transaction records the Run, marks exactly those Messages processed,
- * stores the Run's Actions and moves the Ticket out of `processing` by its Route. Only after that
- * commits does it send `executeRun` for an Auto Run with Actions.
+ * runs the agent inside a trace in the Ticket's session, and in one transaction records the Run with
+ * that trace, marks exactly those Messages processed, stores the Run's Actions and moves the Ticket
+ * out of `processing` by its Route. Only after that commits does it send `executeRun` for an Auto Run
+ * with Actions.
  *
  * It holds up when the Ticket moves under it: it waits while an earlier change or reply is going
  * out; a plan for a Ticket that left `processing` mid-Run is dropped; a plan made before the
@@ -90,14 +94,15 @@ export async function processTicket(input: { ticketId: string; deps: ProcessTick
 
   const runId = deps.newId();
   const startedAt = deps.now();
-  const result = guardMissingDraft(await deps.agent(ticket));
+  const traced = await deps.tracing.withTrace({ sessionId: ticketId, name: "run" }, () => deps.agent(ticket));
+  const result = guardMissingDraft(traced.value);
   const finishedAt = deps.now();
   const planned = actionsForRun(result, { ticketId, newActionId: deps.newId });
 
   const followUps = await db.transaction(async (tx): Promise<{ executeRun: boolean; processTicketAgain: boolean }> => {
     // Locked as ingestion locks it, so no Message or status change lands while the plan is stored.
     const [current] = await tx.select({ status: tickets.status }).from(tickets).where(eq(tickets.id, ticketId)).for("update");
-    await recordRun({ db: tx, runId, ticketId, result, startedAt, finishedAt, attempt: 1, trace: null, prices: deps.prices });
+    await recordRun({ db: tx, runId, ticketId, result, startedAt, finishedAt, attempt: 1, trace: traced.trace, prices: deps.prices });
     await markMessagesProcessed({ db: tx, messageIds, runId, now: finishedAt });
 
     // A Ticket that left `processing` while the agent ran (closed, answered) keeps its status and gets no plan.

@@ -8,6 +8,7 @@ import { gmailInbox } from "../inbox/gmail-inbox.js";
 import { localInboxAdapter } from "../inbox/local-adapter.js";
 import { syncInbox } from "../inbox/sync.js";
 import { startTracing } from "../ledger/tracing.js";
+import { errorName } from "../shared/error-name.js";
 import { getStorePolicy } from "../store/policy/index.js";
 import { startInboxPolling } from "./inbox-poll.js";
 import { laminarTracingPort } from "./laminar-tracing.js";
@@ -41,13 +42,6 @@ const adapter =
 if (!adapter) throw new Error("the Gmail adapter needs its settings");
 // Named again so `poll` below sees the non-null type.
 const inboxReader = adapter;
-
-/** Names only the error's class: a database error's message can quote query values such as addresses. */
-function errorName(error: unknown): string {
-  if (error instanceof Error) return error.name;
-  if (typeof error === "object" && error !== null) return error.constructor?.name ?? "object";
-  return typeof error;
-}
 
 async function poll(): Promise<void> {
   try {

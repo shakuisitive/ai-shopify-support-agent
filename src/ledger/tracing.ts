@@ -6,6 +6,7 @@
  */
 import type { Env } from "../config/env";
 import type { RunTrace } from "./runs";
+import { errorName } from "../shared/error-name";
 import { traceLink } from "./trace-links";
 
 /** The tracing SDK as this module sees it. */
@@ -46,15 +47,11 @@ export interface Tracing {
   stop(): Promise<void>;
 }
 
-/** Names only the error's class: a message could quote a request, a key or a customer's words. */
-function errorName(error: unknown): string {
-  return error instanceof Error ? error.name : typeof error;
-}
-
 /** What an inactive or non-recording span reports instead of a trace id. */
 const NO_TRACE = /^[0-]*$/;
 
-const untraced: Tracing = {
+/** Tracing that is off: the work runs and comes back with no trace. What `startTracing` gives without a key. */
+export const untraced: Tracing = {
   enabled: false,
   withTrace: async (_span, work) => ({ value: await work(), trace: null }),
   stop: async () => undefined,

@@ -11,6 +11,7 @@ import { transitionTicketStatus } from "../inbox/status";
 import { parsedMessage } from "../inbox/testing/parsed-message";
 import { auditTrailForTicket } from "../ledger/audit-entries";
 import { getRun } from "../ledger/runs";
+import { startTracing, untraced, type TraceSpan, type Tracing } from "../ledger/tracing";
 import { buildCancelOrder, buildSendReply, serialisePayload } from "../store/actions";
 import { createActions, moveAction } from "./actions";
 import { processTicket, type ProcessTicketDeps } from "./process-ticket";
@@ -69,7 +70,7 @@ async function customerWrites(thread: string, when = T0): Promise<{ ticketId: st
 }
 
 /** Deps around a fake agent, its clock ticking a second per read from `fromSecond`; records what the agent was asked and every log line. */
-function depsWith(agent: (ticket: TicketInput) => Promise<AgentResult>, jobs = recordingJobs(), fromSecond = 0) {
+function depsWith(agent: (ticket: TicketInput) => Promise<AgentResult>, jobs = recordingJobs(), fromSecond = 0, tracing: Tracing = untraced) {
   const asked: TicketInput[] = [];
   const logged: string[] = [];
   let tick = fromSecond;
@@ -83,6 +84,7 @@ function depsWith(agent: (ticket: TicketInput) => Promise<AgentResult>, jobs = r
     newId: () => randomUUIDv7(),
     prices: priceTable,
     jobs: jobs.jobs,
+    tracing,
     log: (line) => logged.push(line),
   };
   return { deps, asked, logged, sent: jobs.sent };
@@ -557,5 +559,67 @@ describe("processTicket while an earlier Action is unsettled", () => {
 
     expect(next.states).toEqual(["awaiting_approval"]);
     expect(next.status).toBe("awaiting_approval");
+  });
+});
+
+const TRACE_ID = "0193f1c2-7a4b-7c3d-9e8f-0a1b2c3d4e5f";
+
+/** Tracing on, through a stand-in for Laminar that reports `TRACE_ID` while a span is open and records each span. */
+async function standInTracing(): Promise<{ tracing: Tracing; spans: TraceSpan[] }> {
+  const spans: TraceSpan[] = [];
+  let open = 0;
+  const tracing = await startTracing(
+    { LMNR_PROJECT_API_KEY: "test-project-key", LMNR_PROJECT_ID: "proj-1", frontendUrl: "https://laminar.example.test" },
+    {
+      start: async () => undefined,
+      inSpan: async (span, work) => {
+        spans.push(span);
+        open += 1;
+        try {
+          return await work();
+        } finally {
+          open -= 1;
+        }
+      },
+      traceId: () => (open > 0 ? TRACE_ID : null),
+      stop: async () => undefined,
+    },
+    () => undefined,
+  );
+  return { tracing, spans };
+}
+
+describe("processTicket tracing", () => {
+  it("runs the agent inside a trace in the Ticket's session and stores the trace id and link on the Run", async () => {
+    const { ticketId } = await customerWrites("thread-traced");
+    const { tracing, spans } = await standInTracing();
+    const { deps } = depsWith(canned(() => result()), recordingJobs(), 0, tracing);
+
+    const runId = await ranRunId(await processTicket({ ticketId, deps }));
+
+    expect(spans).toEqual([{ sessionId: ticketId, name: "run" }]);
+    const run = await getRun({ db: db(), runId });
+    expect(run?.trace?.traceId).toBe(TRACE_ID);
+    expect(run?.trace?.traceUrl).toContain(TRACE_ID);
+  });
+
+  it("records the Run with no trace when tracing is off", async () => {
+    const { ticketId } = await customerWrites("thread-untraced");
+    const { deps } = depsWith(canned(() => result()));
+
+    const runId = await ranRunId(await processTicket({ ticketId, deps }));
+
+    expect((await getRun({ db: db(), runId }))?.trace).toBeNull();
+  });
+
+  it("opens no trace when there is no work", async () => {
+    const { ticketId } = await customerWrites("thread-traced-twice");
+    const { tracing, spans } = await standInTracing();
+    const { deps } = depsWith(canned(() => result()), recordingJobs(), 0, tracing);
+    await processTicket({ ticketId, deps });
+
+    await expect(processTicket({ ticketId, deps })).resolves.toEqual({ kind: "no_work" });
+
+    expect(spans).toHaveLength(1);
   });
 });
