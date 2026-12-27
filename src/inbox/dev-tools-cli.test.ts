@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { priceTable } from "../config/prices";
 import { useTestDb } from "../db/testing/test-db";
-import { inbox } from "../db/schema";
+import { auditEntries, inbox, messages, modelCalls, runs, tickets } from "../db/schema";
+import { recordRun } from "../ledger/runs";
 import { runTicketsFixtures, runTicketsReset, type DevToolsCliSettings } from "./dev-tools-cli";
 import { gmailInbox } from "./gmail-inbox";
 import { localInboxAdapter } from "./local-adapter";
@@ -264,14 +266,53 @@ describe("tickets:reset", () => {
   it.each([
     ["without DEV_TOOLS", { DEV_TOOLS: false }, /DEV_TOOLS=true/],
     ["in production", { NODE_ENV: "production" }, /production/],
-  ])("refuses %s and deletes nothing", async (_case, override, message) => {
+  ])("refuses %s and deletes nothing, the ledger included", async (_case, override, message) => {
     await fixtures();
+    const [ticket] = await listTickets({ db: db() });
+    await recordRun({
+      db: db(),
+      runId: "0193f9c0-0000-7000-8000-000000000005",
+      ticketId: ticket!.id,
+      result: {
+        intents: [],
+        confidence: null,
+        extracted: null,
+        flags: [],
+        route: "escalate",
+        reasonCodes: ["classify_failed"],
+        snapshot: null,
+        draft: null,
+        toolCalls: [],
+        toolResults: [],
+        actions: [],
+        modelCalls: [{ role: "classify", modelId: "gpt-6-luna", attempt: 1, step: null, usage: undefined, elapsedMs: null }],
+        thresholdSides: null,
+        retryable: false,
+        outcome: "classify_failed",
+      },
+      startedAt: now,
+      finishedAt: now,
+      attempt: 1,
+      trace: null,
+      prices: priceTable,
+    });
+    const counts = async () => ({
+      tickets: await db().$count(tickets),
+      messages: await db().$count(messages),
+      runs: await db().$count(runs),
+      modelCalls: await db().$count(modelCalls),
+      auditEntries: await db().$count(auditEntries),
+    });
+    const before = await counts();
+    for (const count of Object.values(before)) expect(count).toBeGreaterThan(0);
+    const inboxBefore = await db().select().from(inbox);
 
     const { code, err } = await reset(override);
 
     expect(code).toBe(1);
     expect(err).toMatch(message);
-    expect(await listTickets({ db: db() })).toHaveLength(9);
+    expect(await counts()).toEqual(before);
+    expect(await db().select().from(inbox)).toEqual(inboxBefore);
   });
 
   it("refuses any argument, with the usage", async () => {

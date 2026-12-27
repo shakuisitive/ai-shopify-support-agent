@@ -3,7 +3,7 @@ import { pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import { priceTable } from "../config/prices";
 import { useTestDb } from "../db/testing/test-db";
-import { auditEntries, inbox, tickets } from "../db/schema";
+import { auditEntries, inbox, localInboxMessages, messages, modelCalls, operators, runs, tickets } from "../db/schema";
 import { appendAuditEntry, auditTrailForTicket } from "../ledger/audit-entries";
 import { getRun, recordRun } from "../ledger/runs";
 import { transitionTicketStatus } from "./status";
@@ -41,7 +41,98 @@ async function simulate(subject: string, replyToTicketId: string | null = null) 
   return result.ticketId;
 }
 
+/** Records a Run that failed to classify, with one classify model call when `withModelCall` is set. */
+async function recordFailedRun(ticketId: string, runId: string, withModelCall: boolean) {
+  await recordRun({
+    db: db(),
+    runId,
+    ticketId,
+    result: {
+      intents: [],
+      confidence: null,
+      extracted: null,
+      flags: [],
+      route: "escalate",
+      reasonCodes: ["classify_failed"],
+      snapshot: null,
+      draft: null,
+      toolCalls: [],
+      toolResults: [],
+      actions: [],
+      modelCalls: withModelCall
+        ? [{ role: "classify", modelId: "gpt-6-luna", attempt: 1, step: null, usage: undefined, elapsedMs: null }]
+        : [],
+      thresholdSides: null,
+      retryable: false,
+      outcome: "classify_failed",
+    },
+    startedAt: now,
+    finishedAt: now,
+    attempt: 1,
+    trace: null,
+    prices: priceTable,
+  });
+}
+
+/**
+ * Fills every kind of Ticket data: a Ticket with a reply, a Run with a model call that handled its
+ * Messages, and its audit trail. Also adds an Operator, recorded as having connected the Inbox, and
+ * a token on the Inbox: settings a reset keeps.
+ */
+async function seedLedger() {
+  const ticketId = await simulate("Where is my order?");
+  await simulate("Any news?", ticketId);
+  const runId = "0193f9c0-0000-7000-8000-000000000004";
+  await recordFailedRun(ticketId, runId, true);
+  const thread = await getTicketThread({ db: db(), ticketId });
+  await markMessagesProcessed({ db: db(), messageIds: thread!.messages.map((m) => m.id), runId, now });
+  await transitionTicketStatus({
+    db: db(),
+    ticketId,
+    from: "processing",
+    to: "needs_operator",
+    reasonCode: "classify_failed",
+    actor: { by: "routing_rules" },
+    now,
+  });
+  const [operator] = await db()
+    .insert(operators)
+    .values({ email: "dana@demo-store.test", name: "Dana", passwordHash: "not-a-real-hash" })
+    .returning();
+  await db()
+    .update(inbox)
+    .set({ connectedByOperatorId: operator!.id, refreshTokenEncrypted: Buffer.from("encrypted-token") })
+    .where(sql`true`);
+  return { ticketId, runId, operator: operator! };
+}
+
+async function rowCounts() {
+  return {
+    tickets: await db().$count(tickets),
+    messages: await db().$count(messages),
+    runs: await db().$count(runs),
+    modelCalls: await db().$count(modelCalls),
+    auditEntries: await db().$count(auditEntries),
+    localInboxMessages: await db().$count(localInboxMessages),
+    operators: await db().$count(operators),
+  };
+}
+
 describe("resetTicketData", () => {
+  it("leaves no Runs, model calls, audit entries, Messages or Tickets, and keeps Operators and the Inbox connection", async () => {
+    const { operator } = await seedLedger();
+    const before = await rowCounts();
+    expect(before).toEqual({ tickets: 1, messages: 2, runs: 1, modelCalls: 1, auditEntries: 2, localInboxMessages: 2, operators: 1 });
+    const [inboxBefore] = await db().select().from(inbox);
+
+    await resetTicketData({ db: db(), adapter: { currentHistoryPoint: async () => "4242" }, now: later });
+
+    expect(await rowCounts()).toEqual({ tickets: 0, messages: 0, runs: 0, modelCalls: 0, auditEntries: 0, localInboxMessages: 0, operators: 1 });
+    expect(await db().select().from(operators)).toEqual([operator]);
+    const [inboxAfter] = await db().select().from(inbox);
+    expect(inboxAfter).toEqual({ ...inboxBefore, historyPoint: "4242", lastIngestedInternalDate: later });
+  });
+
   it("deletes every Ticket and Message, and later mail still arrives as new Tickets", async () => {
     const first = await simulate("Where is my order?");
     await simulate("Where is my order?", first);
@@ -92,33 +183,7 @@ describe("resetTicketData", () => {
   it("deletes recorded Runs and their model calls, including a Run that handled a Message", async () => {
     const ticketId = await simulate("Where is my order?");
     const runId = "0193f9c0-0000-7000-8000-000000000002";
-    await recordRun({
-      db: db(),
-      runId,
-      ticketId,
-      result: {
-        intents: [],
-        confidence: null,
-        extracted: null,
-        flags: [],
-        route: "escalate",
-        reasonCodes: ["classify_failed"],
-        snapshot: null,
-        draft: null,
-        toolCalls: [],
-        toolResults: [],
-        actions: [],
-        modelCalls: [{ role: "classify", modelId: "gpt-6-luna", attempt: 1, step: null, usage: undefined, elapsedMs: null }],
-        thresholdSides: null,
-        retryable: false,
-        outcome: "classify_failed",
-      },
-      startedAt: now,
-      finishedAt: now,
-      attempt: 1,
-      trace: null,
-      prices: priceTable,
-    });
+    await recordFailedRun(ticketId, runId, true);
     const thread = await getTicketThread({ db: db(), ticketId });
     await markMessagesProcessed({ db: db(), messageIds: thread!.messages.map((m) => m.id), runId, now });
 
@@ -131,33 +196,7 @@ describe("resetTicketData", () => {
   it("deletes the audit trail, including entries that name a Run", async () => {
     const ticketId = await simulate("Where is my order?");
     const runId = "0193f9c0-0000-7000-8000-000000000003";
-    await recordRun({
-      db: db(),
-      runId,
-      ticketId,
-      result: {
-        intents: [],
-        confidence: null,
-        extracted: null,
-        flags: [],
-        route: "escalate",
-        reasonCodes: ["classify_failed"],
-        snapshot: null,
-        draft: null,
-        toolCalls: [],
-        toolResults: [],
-        actions: [],
-        modelCalls: [],
-        thresholdSides: null,
-        retryable: false,
-        outcome: "classify_failed",
-      },
-      startedAt: now,
-      finishedAt: now,
-      attempt: 1,
-      trace: null,
-      prices: priceTable,
-    });
+    await recordFailedRun(ticketId, runId, false);
     await transitionTicketStatus({
       db: db(),
       ticketId,
@@ -205,15 +244,22 @@ describe("resetTicketData", () => {
     expect(await listTickets({ db: db() })).toEqual([]);
   });
 
-  it("changes nothing when a delete fails", async () => {
+  it("changes nothing when a delete fails part-way, after the ledger, Messages and Runs were already deleted", async () => {
     await db().execute(sql.raw("create table test_blockers (ticket_id uuid not null references tickets(id))"));
-    const ticketId = await simulate("Where is my order?");
+    const { ticketId, runId } = await seedLedger();
+    // Only the Tickets delete is blocked, so the deletes before it have already run when it fails.
     await db().execute(sql.raw(`insert into test_blockers values ('${ticketId}')`));
+    const before = await rowCounts();
+    const [inboxBefore] = await db().select().from(inbox);
+    const trailBefore = await auditTrailForTicket({ db: db(), ticketId });
 
     try {
       await expect(resetTicketData({ db: db(), adapter: { currentHistoryPoint: async () => "4242" }, now: later })).rejects.toThrow();
-      expect((await listTickets({ db: db() })).map((t) => t.id)).toEqual([ticketId]);
-      expect((await db().select().from(inbox))[0]?.historyPoint).not.toBe("4242");
+      expect(await rowCounts()).toEqual(before);
+      expect(await db().select().from(inbox)).toEqual([inboxBefore]);
+      expect(await auditTrailForTicket({ db: db(), ticketId })).toEqual(trailBefore);
+      expect(await getRun({ db: db(), runId })).not.toBeNull();
+      expect((await getTicketThread({ db: db(), ticketId }))?.messages).toHaveLength(2);
     } finally {
       await db().execute(sql.raw("drop table test_blockers"));
     }
