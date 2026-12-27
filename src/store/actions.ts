@@ -1,7 +1,9 @@
 import { z } from "zod";
 import type { SuggestedRefund } from "./snapshot";
 
-export type ActionKind = "send_reply" | "cancel_order" | "refund_order" | "update_shipping_address";
+/** The four kinds of Action: a reply to the customer, or one of three order changes. */
+export const ACTION_KINDS = ["send_reply", "cancel_order", "refund_order", "update_shipping_address"] as const;
+export type ActionKind = (typeof ACTION_KINDS)[number];
 
 /**
  * The stored form of an Action's outside call. `variables` are exactly what

@@ -18,6 +18,7 @@ import {
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { OUTCOMES, ROUTES, type Route } from "../agent/result";
+import { ACTION_KINDS, type ActionKind } from "../store/actions";
 
 const bytea = customType<{ data: Buffer; driverData: Buffer | Uint8Array }>({
   dataType: () => "bytea",
@@ -385,6 +386,101 @@ export const ACTION_STATES = [
 export type ActionState = (typeof ACTION_STATES)[number];
 
 /**
+ * Why a waiting Action was withdrawn without running: a new customer Message, an Operator reply
+ * from Gmail, the order changing or the refund window closing before execution, or the Ticket
+ * leaving `processing` while its Run was in progress.
+ */
+export const WITHDRAWAL_REASONS = [
+  "new_message",
+  "operator_reply",
+  "order_changed",
+  "refund_window_closed",
+  "ticket_left_processing",
+] as const;
+export type WithdrawalReason = (typeof WITHDRAWAL_REASONS)[number];
+
+/** Why an Action failed, when the reason is one the app names itself rather than the outside side's message. */
+export const ACTION_FAILURE_REASONS = ["store_unavailable", "inbox_disconnected"] as const;
+export type ActionFailureReason = (typeof ACTION_FAILURE_REASONS)[number];
+
+/** States an Action can only reach through its claim, so it has a claim time. */
+const CLAIMED_STATES = ["executing", "succeeded", "unknown"] as const satisfies readonly ActionState[];
+
+/**
+ * One change to the outside world proposed by a Run: a reply or an order change. Its state only
+ * moves through a conditional update paired with an `action_state` audit entry, so it runs at most
+ * once.
+ */
+export const actions = pgTable(
+  "actions",
+  {
+    /** UUIDv7, the same id as the payload's `actionId`: the refund's idempotency key and the reply's `X-Action-Id`. */
+    id: uuid("id").primaryKey(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => runs.id),
+    ticketId: uuid("ticket_id")
+      .notNull()
+      .references(() => tickets.id),
+    kind: text("kind").$type<ActionKind>().notNull(),
+    /** Execution order within the Run, from 1: a change before its reply. */
+    seq: integer("seq").notNull(),
+    /** The exact text `serialisePayload` gave. Never jsonb, which would reorder its keys; sent unchanged. */
+    payload: text("payload").notNull(),
+    state: text("state").$type<ActionState>().notNull(),
+    stateChangedAt: timestamp("state_changed_at", { withTimezone: true }).notNull(),
+    /** When the executor claimed it; the sweep's clock. */
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    /** The reply the Operator approved instead of the draft, which stays in the payload. */
+    editedText: text("edited_text"),
+    editedByOperatorId: uuid("edited_by_operator_id").references(() => operators.id),
+    editedAt: timestamp("edited_at", { withTimezone: true }),
+    /** For a retried reply: the failed Action it retries. */
+    retryOfActionId: uuid("retry_of_action_id").references((): AnyPgColumn => actions.id),
+    /** The Gmail message id, Shopify refund id or cancel job id. */
+    outsideRef: text("outside_ref"),
+    failureReasonCode: text("failure_reason_code").$type<ActionFailureReason>(),
+    /** What the outside side said, shown to the Operator and never logged. */
+    failureText: text("failure_text"),
+    /** Reconcile's last check: when, what it read, and whether it confirmed the Action happened. */
+    reconcileResult: jsonb("reconcile_result"),
+    withdrawnBecause: text("withdrawn_because").$type<WithdrawalReason>(),
+    /** The Snapshot fields that differed when the Action went stale. */
+    changedFields: text("changed_fields").array(),
+    /** The first time its reply was deferred while the Inbox was disconnected. */
+    deferredSince: timestamp("deferred_since", { withTimezone: true }),
+  },
+  (t) => [
+    check("actions_kind", sql`${t.kind} in (${quotedList(ACTION_KINDS)})`),
+    check("actions_state", sql`${t.state} in (${quotedList(ACTION_STATES)})`),
+    check("actions_seq_positive", sql`${t.seq} >= 1`),
+    check(
+      "actions_payload_matches_row",
+      sql`(${t.payload}::jsonb ->> 'actionId') = ${t.id}::text and (${t.payload}::jsonb ->> 'kind') = ${t.kind} and (${t.payload}::jsonb ->> 'ticketId') = ${t.ticketId}::text`,
+    ),
+    check("actions_claimed_when_claimed_state", sql`${t.state} not in (${quotedList(CLAIMED_STATES)}) or ${t.claimedAt} is not null`),
+    check(
+      "actions_edit_complete",
+      sql`(${t.editedText} is null) = (${t.editedByOperatorId} is null) and (${t.editedText} is null) = (${t.editedAt} is null)`,
+    ),
+    check("actions_edit_only_for_reply", sql`${t.editedText} is null or ${t.kind} = 'send_reply'`),
+    check("actions_retry_only_for_reply", sql`${t.retryOfActionId} is null or ${t.kind} = 'send_reply'`),
+    check(
+      "actions_failure_reason_code",
+      sql`${t.failureReasonCode} is null or (${t.failureReasonCode} in (${quotedList(ACTION_FAILURE_REASONS)}) and ${t.state} = 'failed')`,
+    ),
+    check(
+      "actions_withdrawn_because",
+      sql`${t.withdrawnBecause} is null or (${t.withdrawnBecause} in (${quotedList(WITHDRAWAL_REASONS)}) and ${t.state} in ('superseded', 'stale'))`,
+    ),
+    check("actions_changed_fields_only_when_stale", sql`${t.changedFields} is null or ${t.state} = 'stale'`),
+    // Its index also serves lookups by Run alone.
+    unique("actions_run_id_seq_unique").on(t.runId, t.seq),
+    index("actions_ticket_id_state_idx").on(t.ticketId, t.state),
+  ],
+);
+
+/**
  * What an audit entry records: an Action's state change, a Ticket's status change, an Operator's
  * edit to a reply, or a failed send retried as a new Action.
  */
@@ -405,10 +501,9 @@ export const auditEntries = pgTable(
       .notNull()
       .references(() => tickets.id),
     runId: uuid("run_id").references(() => runs.id),
-    /** No foreign key yet: the Actions table does not exist so far. */
-    actionId: uuid("action_id"),
+    actionId: uuid("action_id").references(() => actions.id),
     /** For `send_retried`: the failed Action the new one retries. */
-    relatedActionId: uuid("related_action_id"),
+    relatedActionId: uuid("related_action_id").references(() => actions.id),
     actor: text("actor").$type<StatusActor>().notNull(),
     /** Set exactly when the actor is `operator`. */
     operatorId: uuid("operator_id").references(() => operators.id),

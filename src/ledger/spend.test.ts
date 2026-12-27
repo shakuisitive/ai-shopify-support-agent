@@ -4,6 +4,7 @@ import { parsePriceTable } from "../config/prices";
 import { modelCalls, tickets } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
 import { recordRun } from "./runs";
+import { addActionRows } from "../approval/testing/action-rows";
 import { appendAuditEntry } from "./audit-entries";
 import { appSpendMicros, cachedInputShare, spendCapStatus, withdrawnRunSpendMicros } from "./spend";
 
@@ -202,7 +203,7 @@ describe("appSpendMicros", () => {
 
 const action = (n: number) => `01900000-0000-7000-8000-0000000000d${n}`;
 
-/** Appends an Action state change straight to the audit trail; a null `from` creates the Action. */
+/** Appends an Action state change straight to the audit trail; a null `from` creates the Action, storing its row first. */
 async function actionMove(
   runId: string,
   actionId: string,
@@ -211,6 +212,7 @@ async function actionMove(
   when: Date,
   ticketId = TICKET,
 ) {
+  if (from === null) await addActionRows(db(), { ticketId, runId, ids: [actionId] });
   await appendAuditEntry({
     db: db(),
     entry: {
