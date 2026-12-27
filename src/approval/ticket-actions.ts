@@ -1,5 +1,6 @@
-import { and, eq, gte, inArray, notExists, or } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, notExists, or } from "drizzle-orm";
 import type { Db } from "../db/db";
+import type { ActionKind } from "../store/actions";
 import { actions, auditEntries } from "../db/schema";
 import { looksLikeUuid } from "../inbox/ticket-id";
 
@@ -17,15 +18,25 @@ export async function hasActionGoingOut(input: { db: Db; ticketId: string }): Pr
   return row !== undefined;
 }
 
+/** An Action on the Ticket whose outcome nobody has dealt with yet. */
+export interface UnsettledAction {
+  id: string;
+  kind: ActionKind;
+  state: "unknown" | "failed";
+  stateChangedAt: Date;
+  /** What Shopify or Gmail said, for a failed Action. */
+  failureText: string | null;
+}
+
 /**
- * Whether the Ticket has an Action whose outcome nobody has dealt with: one `unknown`, or one
+ * The Ticket's Actions whose outcome nobody has dealt with, oldest first: each one `unknown`, or
  * `failed` with no Operator decision on the Ticket since it failed. Every such decision leaves an
  * Operator audit entry: saying it didn't happen, retrying the send, deciding a later Run, closing
- * the Ticket. While one exists, no new Run may go Auto, so the
- * failure can't be buried under a plan that runs without an Operator seeing it.
+ * the Ticket. While one exists, no new Run may go Auto, so the failure can't be buried under a plan
+ * that runs without an Operator seeing it.
  */
-export async function hasUnsettledAction(input: { db: Db; ticketId: string }): Promise<boolean> {
-  if (!looksLikeUuid(input.ticketId)) return false;
+export async function unsettledActions(input: { db: Db; ticketId: string; limit?: number }): Promise<UnsettledAction[]> {
+  if (!looksLikeUuid(input.ticketId)) return [];
   const decidedSince = input.db
     .select({ id: auditEntries.id })
     .from(auditEntries)
@@ -36,8 +47,14 @@ export async function hasUnsettledAction(input: { db: Db; ticketId: string }): P
         gte(auditEntries.at, actions.stateChangedAt),
       ),
     );
-  const [row] = await input.db
-    .select({ id: actions.id })
+  const query = input.db
+    .select({
+      id: actions.id,
+      kind: actions.kind,
+      state: actions.state,
+      stateChangedAt: actions.stateChangedAt,
+      failureText: actions.failureText,
+    })
     .from(actions)
     .where(
       and(
@@ -45,6 +62,14 @@ export async function hasUnsettledAction(input: { db: Db; ticketId: string }): P
         or(eq(actions.state, "unknown"), and(eq(actions.state, "failed"), notExists(decidedSince))),
       ),
     )
-    .limit(1);
-  return row !== undefined;
+    .orderBy(asc(actions.stateChangedAt), asc(actions.id))
+    .$dynamic();
+  const rows = await (input.limit === undefined ? query : query.limit(input.limit));
+  // The where clause lets only these two states through.
+  return rows.map((row) => ({ ...row, state: row.state as UnsettledAction["state"] }));
+}
+
+/** Whether the Ticket has an Action whose outcome nobody has dealt with (see `unsettledActions`). */
+export async function hasUnsettledAction(input: { db: Db; ticketId: string }): Promise<boolean> {
+  return (await unsettledActions({ ...input, limit: 1 })).length > 0;
 }
