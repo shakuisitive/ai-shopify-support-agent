@@ -207,7 +207,7 @@ describe("appendAuditEntry and auditTrailForTicket", () => {
     ).rejects.toThrow();
   });
 
-  it("links a retried send to the failed original", async () => {
+  it("links a retried send to the failed original, and refuses a retry that is not a new Action", async () => {
     await addTicket();
     const operatorId = await addOperator("Sam Rivera", "sam@demo-store.test");
     const failed = "01900000-0000-7000-8000-0000000000c1";
@@ -219,6 +219,12 @@ describe("appendAuditEntry and auditTrailForTicket", () => {
         entry: { kind: "send_retried", at: at(1), ticketId: TICKET, actionId: failed, relatedActionId: failed, actor: "operator", operatorId, fromState: null, toState: "approved" },
       }),
     ).rejects.toThrow(/new Action/);
+    await expect(
+      appendAuditEntry({
+        db: db(),
+        entry: { kind: "send_retried", at: at(1), ticketId: TICKET, actionId: retry, relatedActionId: failed, actor: "operator", operatorId, fromState: null, toState: "executing" },
+      }),
+    ).rejects.toThrow(/starts awaiting_approval or approved/);
     await appendAuditEntry({
       db: db(),
       entry: { kind: "send_retried", at: at(2), ticketId: TICKET, actionId: retry, relatedActionId: failed, actor: "operator", operatorId, fromState: null, toState: "approved" },
@@ -229,7 +235,7 @@ describe("appendAuditEntry and auditTrailForTicket", () => {
     ]);
   });
 
-  it("links a reply edit to the Run and the Action, and refuses one without the Run", async () => {
+  it("links a reply edit to the Run and the Action, and refuses one without the Run or one that changes the state", async () => {
     await addTicket();
     const operatorId = await addOperator("Sam Rivera", "sam@demo-store.test");
     const runId = await addRun();
@@ -241,6 +247,12 @@ describe("appendAuditEntry and auditTrailForTicket", () => {
         entry: { kind: "reply_edited", at: at(1), ticketId: TICKET, actionId: ACTION, actor: "operator", operatorId, fromState: "awaiting_approval", toState: "awaiting_approval" },
       }),
     ).rejects.toThrow();
+    await expect(
+      appendAuditEntry({
+        db: db(),
+        entry: { kind: "reply_edited", at: at(1), ticketId: TICKET, runId, actionId: ACTION, actor: "operator", operatorId, fromState: "awaiting_approval", toState: "approved" },
+      }),
+    ).rejects.toThrow(/leaves the Action's state/);
     await appendAuditEntry({
       db: db(),
       entry: { kind: "reply_edited", at: at(2), ticketId: TICKET, runId, actionId: ACTION, actor: "operator", operatorId, fromState: "awaiting_approval", toState: "awaiting_approval" },

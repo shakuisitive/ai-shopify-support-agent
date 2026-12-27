@@ -100,6 +100,8 @@ export type TicketReasonCode = (typeof TICKET_REASON_CODES)[number];
 /** Who changes a Ticket's status or an Action's state: an Operator, named by id, or a part of the system. */
 export const ACTORS = ["operator", "ingestion", "routing_rules", "executor", "sweep", "reconcile"] as const;
 export type StatusActor = (typeof ACTORS)[number];
+/** A part of the system acting on its own: every actor but an Operator. */
+export type SystemActor = Exclude<StatusActor, "operator">;
 
 export const MESSAGE_DIRECTIONS = ["inbound", "outbound"] as const;
 export type MessageDirection = (typeof MESSAGE_DIRECTIONS)[number];

@@ -13,6 +13,7 @@ import {
   type ActionState,
   type AuditEntryKind,
   type StatusActor,
+  type SystemActor,
   type TicketReasonCode,
   type TicketStatus,
 } from "../db/schema";
@@ -25,16 +26,14 @@ export {
   TICKET_STATUSES,
   type ActionState,
   type AuditEntryKind,
-  type StatusActor as Actor,
+  type StatusActor,
+  type SystemActor,
   type TicketStatus,
 };
 
-/** A system actor: every actor but an Operator. */
-export type SystemActor = Exclude<StatusActor, "operator">;
-
 const actionState = z.enum(ACTION_STATES);
 const ticketStatus = z.enum(TICKET_STATUSES);
-const id = z.uuid();
+const uuid = z.uuid();
 
 /**
  * What an outside call returned for an Action, or the evidence reconcile found. Every field is
@@ -50,50 +49,53 @@ const actionStateDetail = z.strictObject({
 });
 export type ActionStateDetail = z.infer<typeof actionStateDetail>;
 
-const common = {
+const fieldsOfEveryKind = {
   at: z.date(),
-  ticketId: id,
-  runId: id.nullish(),
+  ticketId: uuid,
+  runId: uuid.nullish(),
   actor: z.enum(ACTORS),
   /** Required exactly when the actor is `operator`. */
-  operatorId: id.nullish(),
+  operatorId: uuid.nullish(),
   reasonCode: z.enum([...REASON_CODES, ...TICKET_REASON_CODES]).nullish(),
   note: z.string().min(1).nullish(),
   traceId: z.string().min(1).nullish(),
 };
 
+/** The states a new Action starts in: awaiting the Operator, or approved by the routing rules. */
+const NEW_ACTION_STATES: readonly ActionState[] = ["awaiting_approval", "approved"];
+
 const entrySchema = z
   .discriminatedUnion("kind", [
     z.strictObject({
-      ...common,
+      ...fieldsOfEveryKind,
       kind: z.literal("action_state"),
-      actionId: id,
+      actionId: uuid,
       /** Null for a creation. */
       fromState: actionState.nullable(),
       toState: actionState,
       detail: actionStateDetail.nullish(),
     }),
     z.strictObject({
-      ...common,
+      ...fieldsOfEveryKind,
       kind: z.literal("ticket_status"),
       fromState: ticketStatus,
       toState: ticketStatus,
     }),
     z.strictObject({
-      ...common,
+      ...fieldsOfEveryKind,
       kind: z.literal("reply_edited"),
-      runId: id,
-      actionId: id,
+      runId: uuid,
+      actionId: uuid,
       fromState: actionState,
       toState: actionState,
     }),
     z.strictObject({
-      ...common,
+      ...fieldsOfEveryKind,
       kind: z.literal("send_retried"),
       /** The new Action. */
-      actionId: id,
+      actionId: uuid,
       /** The failed original it retries. */
-      relatedActionId: id,
+      relatedActionId: uuid,
       fromState: actionState.nullable(),
       toState: actionState,
     }),
@@ -105,11 +107,15 @@ const entrySchema = z
     if (entry.actor !== "operator" && entry.operatorId) {
       ctx.addIssue({ code: "custom", path: ["operatorId"], message: `a ${entry.actor} entry must not name an Operator` });
     }
-    if (entry.kind === "action_state" && entry.fromState === null && !["awaiting_approval", "approved"].includes(entry.toState)) {
+    const createsAction = (entry.kind === "action_state" || entry.kind === "send_retried") && entry.fromState === null;
+    if (createsAction && !NEW_ACTION_STATES.includes(entry.toState)) {
       ctx.addIssue({ code: "custom", path: ["toState"], message: "a new Action starts awaiting_approval or approved" });
     }
     if (entry.kind === "send_retried" && entry.actionId === entry.relatedActionId) {
       ctx.addIssue({ code: "custom", path: ["relatedActionId"], message: "a retry is a new Action, not the failed one" });
+    }
+    if (entry.kind === "reply_edited" && entry.fromState !== entry.toState) {
+      ctx.addIssue({ code: "custom", path: ["toState"], message: "a reply edit leaves the Action's state as it was" });
     }
   });
 
@@ -193,12 +199,12 @@ export async function auditTrailForTicket(input: { db: Db; ticketId: string }): 
     actionId: entry.actionId,
     relatedActionId: entry.relatedActionId,
     actor: entry.actor,
-    operator: entry.operatorId === null ? null : { id: entry.operatorId, name: operatorName ?? "" },
+    operator: entry.operatorId === null ? null : { id: entry.operatorId, name: operatorName! },
     fromState: entry.fromState as ActionState | TicketStatus | null,
     toState: entry.toState as ActionState | TicketStatus,
     reasonCode: entry.reasonCode as ReasonCode | TicketReasonCode | null,
     note: entry.note,
-    detail: entry.detail === null ? null : actionStateDetail.parse(entry.detail),
+    detail: entry.kind === "action_state" && entry.detail !== null ? actionStateDetail.parse(entry.detail) : null,
     traceId: entry.traceId,
   }));
 }

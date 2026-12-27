@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import type { ReasonCode } from "../agent/result";
 import type { Db } from "../db/db";
-import { tickets, type StatusActor, type TicketReasonCode, type TicketStatus } from "../db/schema";
+import { tickets, type SystemActor, type TicketReasonCode, type TicketStatus } from "../db/schema";
 import { looksLikeTicketId } from "./ticket-id";
 
 export { TICKET_REASON_CODES, type TicketReasonCode } from "../db/schema";
@@ -12,7 +12,7 @@ export type StatusReasonCode = ReasonCode | TicketReasonCode;
 /** Who is changing the status: an Operator, named by id, or a part of the system. */
 export type StatusChangeActor =
   | { by: "operator"; operatorId: string }
-  | { by: Exclude<StatusActor, "operator"> };
+  | { by: SystemActor };
 
 /**
  * Where each status may go next. Any status may also go to `processing`, which is how a new
