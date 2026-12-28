@@ -152,6 +152,8 @@ async function startBoss(): Promise<void> {
           deps: {
             db,
             store: storeWrites,
+            inbox: connectedInbox,
+            bodyMaxChars: env.INBOX_BODY_MAX_CHARS,
             jobs,
             now: () => new Date(),
             tracing,

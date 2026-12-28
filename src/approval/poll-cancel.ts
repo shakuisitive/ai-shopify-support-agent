@@ -6,10 +6,15 @@ import { getAction, moveAction, type Action } from "./actions";
 import { nextCancelLook } from "./cancel-looks";
 import { handOverAfterUnsettledChange } from "./execute-run";
 import type { ApprovalJobs } from "./jobs";
+import { reconcileAtOnce, type ReconcileDeps } from "./reconcile";
 
 export interface PollCancelDeps {
   db: Db;
-  store: Pick<StoreWrites, "pollJob">;
+  /** The job look, and reconcile's read of the order once the cancel turns `unknown`. */
+  store: Pick<StoreWrites, "pollJob"> & ReconcileDeps["store"];
+  inbox: ReconcileDeps["inbox"];
+  /** `INBOX_BODY_MAX_CHARS`, for reconcile. */
+  bodyMaxChars: number;
   /** Sends the next look, and `executeRun` for the reply once the cancel is done. */
   jobs: Pick<ApprovalJobs, "pollCancel" | "executeRun">;
   now: () => Date;
@@ -27,7 +32,9 @@ export type PollCancelOutcome =
   | { kind: "succeeded" }
   /** Not done yet: the next look was sent. */
   | { kind: "waiting" }
-  /** Not done within `CANCEL_POLL_MAX_SECONDS`: the cancel is `unknown` and the Ticket went to the Operator. */
+  /** Not done within `CANCEL_POLL_MAX_SECONDS`, but the order reads cancelled: reconcile confirmed it and `executeRun` was sent. */
+  | { kind: "reconciled" }
+  /** Not done within `CANCEL_POLL_MAX_SECONDS` and not confirmed: the cancel is `unknown` and the Ticket went to the Operator. */
   | { kind: "timed_out" };
 
 const EXECUTOR = { by: "executor" } as const;
@@ -37,8 +44,9 @@ const EXECUTOR = { by: "executor" } as const;
  * cancel `succeeded` and `executeRun` is sent, which sends the reply. Not done, or the look couldn't
  * reach Shopify → the next look is sent with a longer wait (see `nextCancelLook`) while the Action
  * stays `executing`. Still not done once `cancelPollMaxSeconds` have passed since the claim → the
- * cancel is `unknown` (it may still happen: reconcile reads the order), its reply is superseded and
- * the Ticket goes to the Operator with `action_failed`.
+ * cancel is `unknown` and reconcile reads the order at once: cancelled → `succeeded` and `executeRun`
+ * is sent for the reply, as when done; otherwise its reply is superseded and the Ticket goes to the
+ * Operator with `action_failed`.
  *
  * Runs in a trace in the Ticket's session; the audit entries it writes carry the trace id. A lost
  * send is only logged: a cancel left `executing` is surfaced by the sweep, an approved reply is sent
@@ -69,9 +77,7 @@ async function look(action: Action, attempt: number, deps: PollCancelDeps, trace
 
   if (job.done) {
     if (!(await move("succeeded")).moved) return { kind: "not_running" };
-    await deps.jobs.executeRun({ runId: action.runId }).catch((error: unknown) => {
-      deps.log(`pollCancel: couldn't send executeRun for Run ${action.runId} (${errorName(error)}), the sweep will`);
-    });
+    await sendExecuteRun(action, deps);
     return { kind: "succeeded" };
   }
 
@@ -79,6 +85,10 @@ async function look(action: Action, attempt: number, deps: PollCancelDeps, trace
   if (deps.now() >= deadline) {
     const said = `Shopify didn't say the cancel was done within ${deps.cancelPollMaxSeconds} seconds; it may still happen`;
     if (!(await move("unknown", said)).moved) return { kind: "not_running" };
+    if ((await reconcileAtOnce({ actionId: action.id, deps, traceId })).kind === "confirmed") {
+      await sendExecuteRun(action, deps);
+      return { kind: "reconciled" };
+    }
     await handOverAfterUnsettledChange({ db: deps.db, run: { id: action.runId, ticketId: action.ticketId }, now: deps.now(), traceId });
     return { kind: "timed_out" };
   }
@@ -88,4 +98,11 @@ async function look(action: Action, attempt: number, deps: PollCancelDeps, trace
     deps.log(`pollCancel: couldn't send the next look for Action ${action.id} (${errorName(error)}), the sweep will surface it`);
   });
   return { kind: "waiting" };
+}
+
+/** Sends `executeRun` for a cancel that succeeded, which sends its reply. A lost send is only logged: the sweep sends it. */
+async function sendExecuteRun(action: Action, deps: PollCancelDeps): Promise<void> {
+  await deps.jobs.executeRun({ runId: action.runId }).catch((error: unknown) => {
+    deps.log(`pollCancel: couldn't send executeRun for Run ${action.runId} (${errorName(error)}), the sweep will`);
+  });
 }

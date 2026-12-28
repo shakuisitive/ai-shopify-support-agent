@@ -105,6 +105,8 @@ async function world(storeOptions: Pick<FakeStoreOptions, "unreachable" | "uncle
   const poll: PollCancelDeps = {
     db: db(),
     store,
+    inbox: adapter,
+    bodyMaxChars: 8000,
     jobs: recorded.jobs,
     now: () => clock,
     tracing,
@@ -114,7 +116,7 @@ async function world(storeOptions: Pick<FakeStoreOptions, "unreachable" | "uncle
   const setClock = (when: Date) => {
     clock = when;
   };
-  return { execute, poll, sent: recorded.sent, cancels, spans, logged, setClock };
+  return { store, execute, poll, sent: recorded.sent, cancels, spans, logged, setClock };
 }
 
 async function ticketOf(ticketId: string) {
@@ -174,12 +176,14 @@ async function startedCancel(w: Awaited<ReturnType<typeof world>>, runId: string
 }
 
 /** A look at the job at `seconds` after T0. */
-function look(w: Awaited<ReturnType<typeof world>>, actionId: string, attempt: number, seconds: number, deps: Partial<PollCancelDeps> = {}) {
+function look(w: Awaited<ReturnType<typeof world>>, actionId: string, attempt: number, seconds: number, deps: LookDeps = {}) {
   w.setClock(at(seconds));
-  return pollCancel({ actionId, attempt, deps: { ...w.poll, ...deps } });
+  return pollCancel({ actionId, attempt, deps: { ...w.poll, ...deps, store: { ...w.poll.store, ...deps.store } } });
 }
 
-const neverDone: Partial<PollCancelDeps> = { store: { pollJob: async () => ({ done: false }) } };
+type LookDeps = Partial<Omit<PollCancelDeps, "store">> & { store?: Partial<PollCancelDeps["store"]> };
+
+const neverDone: LookDeps = { store: { pollJob: async () => ({ done: false }) } };
 
 describe("pollCancel", () => {
   it("looks again with a growing wait while Shopify's job runs, then succeeds the cancel and sends executeRun, which sends the reply", async () => {
@@ -231,10 +235,35 @@ describe("pollCancel", () => {
     const [cancel, reply] = await actionsOf(db(), runId);
     expect(cancel).toMatchObject({ state: "unknown", outsideRef: "gid://shopify/Job/fake-1" });
     expect(cancel!.failureText).toMatch(/Shopify didn't say the cancel was done within 120 seconds/);
+    expect(cancel!.reconcileResult).toEqual({ checkedAt: at(180).toISOString(), outcome: "not_confirmed", read: "The order is not cancelled" });
     expect(reply!.state).toBe("superseded");
     expect(w.sent.length).toBe(before);
     expect(await ticketOf(ticketId)).toMatchObject({ status: "needs_operator", statusReasonCode: "action_failed" });
     expect(await outboundOf(ticketId)).toEqual([]);
+  });
+
+  it("confirms a timed-out cancel the order reads as cancelled, then sends executeRun, which sends the reply", async () => {
+    const { ticketId, runId } = await approvedCancel();
+    const w = await world();
+    const cancelId = await startedCancel(w, runId);
+    // Shopify finished the job, but no look of ours saw it done.
+    const jobId = (await actionsOf(db(), runId))[0]!.outsideRef!;
+    await w.store.pollJob(jobId);
+    await w.store.pollJob(jobId);
+
+    expect(await look(w, cancelId, 7, 180, neverDone)).toEqual({ kind: "reconciled" });
+
+    const [cancel, reply] = await actionsOf(db(), runId);
+    expect(cancel).toMatchObject({ state: "succeeded", outsideRef: jobId, reconcileResult: { checkedAt: at(180).toISOString(), outcome: "confirmed" } });
+    expect(reply!.state).toBe("approved");
+    expect(w.sent.at(-1)).toEqual({ name: "executeRun", runId });
+    const moves = (await auditTrailForTicket({ db: db(), ticketId })).filter((e) => e.actionId === cancelId).map((e) => `${e.fromState}→${e.toState} by ${e.actor}`);
+    expect(moves).toEqual(expect.arrayContaining(["executing→unknown by executor", "unknown→succeeded by reconcile"]));
+
+    w.setClock(at(181));
+    expect(await executeRun({ runId, deps: w.execute })).toEqual({ kind: "ran" });
+    expect((await outboundOf(ticketId)).map((m) => m.text)).toEqual([CANCEL_REPLY]);
+    expect((await ticketOf(ticketId)).status).toBe("answered");
   });
 
   it("leaves a running cancel alone when executeRun is sent again while it is polled", async () => {
@@ -273,7 +302,7 @@ describe("pollCancel", () => {
     const { runId } = await approvedCancel();
     const w = await world();
     const cancelId = await startedCancel(w, runId);
-    const unreachable: Partial<PollCancelDeps> = { store: { pollJob: () => Promise.reject(new Error("socket hang up at secret-host")) } };
+    const unreachable: LookDeps = { store: { pollJob: () => Promise.reject(new Error("socket hang up at secret-host")) } };
 
     expect(await look(w, cancelId, 1, 62, unreachable)).toEqual({ kind: "waiting" });
 
@@ -305,7 +334,7 @@ describe("pollCancel", () => {
     await look(w, cancelId, 2, 66);
     const sentBefore = w.sent.length;
     let looked = 0;
-    const counting: Partial<PollCancelDeps> = { store: { pollJob: async () => (looked++, { done: true }) } };
+    const counting: LookDeps = { store: { pollJob: async () => (looked++, { done: true }) } };
 
     expect(await look(w, cancelId, 3, 70, counting)).toEqual({ kind: "not_running" });
     const [, reply] = await actionsOf(db(), runId);
