@@ -4,9 +4,9 @@ import type { Env } from "../config/env";
 import { tickets } from "../db/schema";
 import { looksLikeEmail } from "../operators/operators";
 import { normaliseAddress } from "./adapter";
+import type { OnActivity } from "./ingest";
 import { connectLocalInbox, localInboxAdapter, queueLocalInboundEmail } from "./local-adapter";
 import { latestThreadingHeaders } from "./queries";
-import type { OnActivity } from "./ingest";
 import { syncInbox } from "./sync";
 
 export type DevToolsSettings = Pick<Env, "DEV_TOOLS" | "NODE_ENV" | "INBOX_ADAPTER" | "LOCAL_INBOX_ADDRESS" | "INBOX_BODY_MAX_CHARS">;

@@ -14,20 +14,19 @@ const INGESTION = { by: "ingestion" } as const;
  *
  * Runs inside ingestion's transaction, with the Ticket's row locked, as decideRun's is: an approval
  * and new activity never interleave, and whichever locks first wins. An Action another move took
- * out of `awaiting_approval` first is skipped. Returns how many Actions it withdrew.
+ * out of `awaiting_approval` first is skipped.
  */
 export async function supersedeWaitingActions(input: {
   db: Db;
   ticketId: string;
   because: ActivityKind;
   now: Date;
-}): Promise<number> {
+}): Promise<void> {
   const { db, ticketId, because, now } = input;
   const waiting = await db
     .select({ id: actions.id })
     .from(actions)
     .where(and(eq(actions.ticketId, ticketId), eq(actions.state, "awaiting_approval")));
-  let withdrawn = 0;
   for (const action of waiting) {
     const moved = await moveAction({
       db,
@@ -38,8 +37,6 @@ export async function supersedeWaitingActions(input: {
       now,
       changes: { withdrawnBecause: because },
     });
-    if (moved.moved) withdrawn++;
-    else if (moved.why === "not_allowed") throw new Error("ingestion may not supersede a waiting Action");
+    if (!moved.moved && moved.why === "not_allowed") throw new Error("ingestion may not supersede a waiting Action");
   }
-  return withdrawn;
 }

@@ -9,9 +9,9 @@ import { parsedMessage } from "../../inbox/testing/parsed-message";
 import { untraced } from "../../ledger/tracing";
 import { buildRefundOrder, buildSendReply } from "../../store/actions";
 import { processTicket, type ProcessTicketDeps } from "../process-ticket";
+import { supersedeWaitingActions } from "../supersede";
 import { recordingJobs } from "./recording-jobs";
 import { snapshotOf } from "./snapshot";
-import { supersedeWaitingActions } from "../supersede";
 
 const ORDER = "gid://shopify/Order/5002";
 

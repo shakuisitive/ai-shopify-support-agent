@@ -394,7 +394,7 @@ async function sendReply(
     inbox: { address: recorded.address },
     bodyMaxChars: deps.bodyMaxChars,
     now: deps.now(),
-    // Our own reply carries its Action id, so it is never new activity; the hook is for the rule's sake.
+    // The stored reply carries its Action id, so it never withdraws a plan; wired as every ingestion is.
     onActivity: supersedeWaitingActions,
   });
 }

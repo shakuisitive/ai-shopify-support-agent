@@ -8,8 +8,8 @@ import { normaliseAddress } from "./adapter";
 import { formatAddressHeader } from "./address-header";
 import { devToolsRefusal, type DevToolsRefusal, type DevToolsSettings } from "./dev-tools";
 import { FIXTURE_THREADS, STORE_SENDER_NAME, type FixtureThread } from "./fixtures";
-import { connectLocalInbox, localInboxAdapter, queueLocalMessage, type LocalMailboxMessage } from "./local-adapter";
 import type { OnActivity } from "./ingest";
+import { connectLocalInbox, localInboxAdapter, queueLocalMessage, type LocalMailboxMessage } from "./local-adapter";
 import { syncInbox } from "./sync";
 
 export type FixturesSettings = DevToolsSettings & { SEED_CUSTOMER_EMAIL_BASE?: string | undefined };

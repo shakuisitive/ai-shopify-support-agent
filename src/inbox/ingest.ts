@@ -28,7 +28,7 @@ export type ActivityKind = Extract<WithdrawalReason, "new_message" | "operator_r
  * Called inside the transaction that stores the Message, with that transaction as `db`, while the
  * Ticket's row is locked. A throw rolls the Message back with it.
  */
-export type OnActivity = (input: { db: Db; ticketId: string; because: ActivityKind; now: Date }) => Promise<unknown>;
+export type OnActivity = (input: { db: Db; ticketId: string; because: ActivityKind; now: Date }) => Promise<void>;
 
 /**
  * The one write path for every source of mail: Gmail sync, the local adapter, the Simulate form
