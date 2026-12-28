@@ -19,6 +19,7 @@ import { processTicket } from "./process-ticket";
 import { sweep } from "./sweep";
 import { recordingJobs } from "./testing/recording-jobs";
 import { ticketAgent } from "./ticket-agent";
+import { supersedeWaitingActions } from "./supersede";
 
 const db = useTestDb();
 const ZONE = "America/New_York";
@@ -92,7 +93,7 @@ describe("a customer email through the worker's Run", () => {
       now: NOW,
       email: { fromAddress: CUSTOMER, fromName: "Dana Reyes", subject: "Where is my order?", body: "Where is my order #9001?", thread: null },
     });
-    await syncInbox({ db: db(), adapter, now: NOW, bodyMaxChars: 8000, log: () => undefined });
+    await syncInbox({ db: db(), adapter, now: NOW, bodyMaxChars: 8000, onActivity: supersedeWaitingActions, log: () => undefined });
 
     // The sweep finds the new Message's Ticket, as the worker's first pass would.
     const swept = recordingJobs();
@@ -148,7 +149,7 @@ describe("a customer email answered end to end", () => {
       now: NOW,
       email: { fromAddress: CUSTOMER, fromName: "Dana Reyes", subject: "Where is my parcel?", body: "Where is my order #9001?", thread: null },
     });
-    await syncInbox({ db: db(), adapter, now: NOW, bodyMaxChars: 8000, log: () => undefined });
+    await syncInbox({ db: db(), adapter, now: NOW, bodyMaxChars: 8000, onActivity: supersedeWaitingActions, log: () => undefined });
     const [ticket] = await db().select({ id: tickets.id }).from(tickets).where(eq(tickets.subject, "Where is my parcel?"));
     const store = createFakeStore({ now: NOW, timeZone: ZONE, extraOrders: [inTransit] });
 
@@ -210,7 +211,7 @@ describe("the spend cap on the worker's Run", () => {
       now: NOW,
       email: { fromAddress: CUSTOMER, fromName: "Dana Reyes", subject, body: "Where is my order #9001?", thread: null },
     });
-    await syncInbox({ db: db(), adapter, now: NOW, bodyMaxChars: 8000, log: () => undefined });
+    await syncInbox({ db: db(), adapter, now: NOW, bodyMaxChars: 8000, onActivity: supersedeWaitingActions, log: () => undefined });
     const [ticket] = await db().select({ id: tickets.id }).from(tickets).where(eq(tickets.subject, subject));
     if (!ticket) throw new Error(`no Ticket for ${subject}`);
     return ticket.id;

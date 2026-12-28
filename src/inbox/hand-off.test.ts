@@ -18,6 +18,7 @@ import { transitionTicketStatus } from "./status";
 import { priceTable } from "../config/prices";
 import { recordRun } from "../ledger/runs";
 import { parsedMessage } from "./testing/parsed-message";
+import { ignoreActivity } from "./testing/activity";
 
 const db = useTestDb();
 const inbox = { address: "support@demo-store.test" };
@@ -40,6 +41,7 @@ async function ingest(input: {
     db: db(),
     inbox,
     bodyMaxChars: 8000,
+    onActivity: ignoreActivity,
     now: input.at,
     message: parsedMessage({
       gmailMessageId: input.id,

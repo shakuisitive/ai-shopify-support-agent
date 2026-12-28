@@ -10,6 +10,7 @@ import { localInboxAdapter } from "./local-adapter";
 import { listTickets } from "./queries";
 import * as recorded from "./testing/gmail-responses";
 import { encryptRefreshToken } from "./token-crypto";
+import { ignoreActivity } from "./testing/activity";
 
 const db = useTestDb();
 const now = new Date("2026-12-25T15:00:00Z");
@@ -42,6 +43,7 @@ async function fixtures(args: string[] = [], overrides: Partial<DevToolsCliSetti
     settings: { ...settings, ...overrides },
     out: out.stream,
     err: err.stream,
+    onActivity: ignoreActivity,
   });
   return { code, out: out.text(), err: err.text() };
 }

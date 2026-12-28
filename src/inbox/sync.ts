@@ -4,7 +4,7 @@ import { inbox } from "../db/schema";
 import { InboxAdapterError, type InboxChange, type InboxReader, type ParsedMessage } from "./adapter";
 import { SKIP_REASONS, type SkipReason } from "./filters";
 import { markInboxDisconnected } from "./inbox-connection";
-import { ingestMessage } from "./ingest";
+import { ingestMessage, type OnActivity } from "./ingest";
 
 export type SyncResult =
   /** No Inbox is recorded for this adapter, or it is disconnected: nothing was read. */
@@ -49,7 +49,8 @@ interface ChangesToIngest {
  * Every message is read before anything is written, and the writes and the new point commit
  * together, so a failure or a crash part way leaves the point where it was and the next poll reads
  * the same mail again; message ids already stored are ignored. A point another sync moved meanwhile
- * is left as that sync set it.
+ * is left as that sync set it. `onActivity` runs for each new customer Message and Operator reply
+ * inside the same transaction (see {@link ingestMessage}).
  *
  * An `invalid_grant` marks the Inbox disconnected and keeps its token for a reconnect to replace;
  * the next polls skip until then. Writes one log line of counts, which never holds an address,
@@ -63,6 +64,8 @@ export async function syncInbox(input: {
   bodyMaxChars: number;
   /** Receives the one counts-only line each sync writes. */
   log: (line: string) => void;
+  /** Runs for new activity on a Ticket, inside the transaction that stores the Message. */
+  onActivity: OnActivity;
 }): Promise<SyncResult> {
   const { db, adapter, now, log } = input;
   const [row] = await db.select().from(inbox);
@@ -105,6 +108,7 @@ export async function syncInbox(input: {
         inbox: { address: row.address },
         bodyMaxChars: input.bodyMaxChars,
         now,
+        onActivity: input.onActivity,
       });
       if (ingested.kind === "skipped") skipped[ingested.reason]++;
       else if (ingested.kind === "duplicate") counts.duplicate++;

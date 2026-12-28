@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { operators, tickets } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
+import { transitionTicketStatus } from "../inbox/status";
 import { auditTrailForTicket } from "../ledger/audit-entries";
 import { parsePolicy } from "../store/policy/loader";
 import { moveAction } from "./actions";
@@ -202,8 +203,8 @@ describe("decideRun", () => {
 
   it("refuses when the Ticket moved on while the plan still waits, and changes nothing", async () => {
     const { ticketId, runId } = await waitingRefund();
-    // The customer writes again: the Ticket goes back to processing before the plan is withdrawn.
-    await customerWrites(db(), `decide-${threads}`, at(20));
+    // A new Message withdraws the plan as it moves the Ticket, so move the Ticket alone to reach this guard.
+    await transitionTicketStatus({ db: db(), ticketId, from: "awaiting_approval", to: "processing", actor: { by: "ingestion" }, now: at(20) });
     const olive = await anOperator(db());
     const before = await stateOf(ticketId, runId);
 

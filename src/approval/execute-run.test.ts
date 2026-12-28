@@ -17,6 +17,7 @@ import { decideRun, type Decision } from "./decide-run";
 import { actionsOf, anOperator, cannedResult, customerWrites, REFUND_REPLY, refundResult, runWith } from "./testing/canned-runs";
 import { recordingJobs } from "./testing/recording-jobs";
 import { snapshotOf } from "./testing/snapshot";
+import { supersedeWaitingActions } from "./supersede";
 
 const db = useTestDb();
 const T0 = new Date("2026-12-27T09:00:00.000Z");
@@ -209,7 +210,7 @@ describe("executeRun", () => {
     const { deps, adapter } = await world();
     await executeRun({ runId, deps });
 
-    await syncInbox({ db: db(), adapter, now: at(90), bodyMaxChars: 8000, log: () => undefined });
+    await syncInbox({ db: db(), adapter, now: at(90), bodyMaxChars: 8000, onActivity: supersedeWaitingActions, log: () => undefined });
 
     expect(await outboundOf(ticketId)).toHaveLength(1);
     expect(await ticketOf(ticketId)).toMatchObject({ status: "answered", statusChangedBy: "executor" });
@@ -225,7 +226,7 @@ describe("executeRun", () => {
     const [reply] = await actionsOf(db(), runId);
     expect(reply).toMatchObject({ state: "succeeded" });
 
-    await syncInbox({ db: db(), adapter, now: at(90), bodyMaxChars: 8000, log: () => undefined });
+    await syncInbox({ db: db(), adapter, now: at(90), bodyMaxChars: 8000, onActivity: supersedeWaitingActions, log: () => undefined });
     expect(await outboundOf(ticketId)).toEqual([
       { gmailMessageId: reply!.outsideRef, actionId: reply!.id, internalDate: at(60), text: "Your order #5002 shipped yesterday." },
     ]);

@@ -5,6 +5,7 @@
 //   npm run tickets:fixtures -- --match-seeded-orders the seeded orders' addresses, for local agent runs only
 // Inside the web image, which sets NODE_ENV=production, pass the dev settings for this one command:
 //   docker compose exec -e NODE_ENV=development -e DEV_TOOLS=true -e INBOX_ADAPTER=local web npm run tickets:fixtures
+import { supersedeWaitingActions } from "../src/approval/supersede";
 import { loadDevToolsEnv } from "../src/config/dev-tools-env";
 import { EnvError } from "../src/config/env";
 import { connectDb } from "../src/db/db";
@@ -29,6 +30,7 @@ try {
     settings,
     out: process.stdout,
     err: process.stderr,
+    onActivity: supersedeWaitingActions,
   });
 } finally {
   await close();

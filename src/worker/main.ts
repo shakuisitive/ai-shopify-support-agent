@@ -5,6 +5,7 @@ import { PgBoss } from "pg-boss";
 import { processTicket } from "../approval/process-ticket.js";
 import { executeRun } from "../approval/execute-run.js";
 import { pollCancel } from "../approval/poll-cancel.js";
+import { supersedeWaitingActions } from "../approval/supersede.js";
 import { sweep } from "../approval/sweep.js";
 import { ticketAgent } from "../approval/ticket-agent.js";
 import { spendCapMicros } from "../config/env.js";
@@ -78,7 +79,14 @@ const logError = (line: string) => console.error(line);
 
 function poll(): Promise<void> {
   return withoutDetails("inbox sync", logError, async () => {
-    await syncInbox({ db, adapter: connectedInbox, now: new Date(), bodyMaxChars: env.INBOX_BODY_MAX_CHARS, log });
+    await syncInbox({
+      db,
+      adapter: connectedInbox,
+      now: new Date(),
+      bodyMaxChars: env.INBOX_BODY_MAX_CHARS,
+      log,
+      onActivity: supersedeWaitingActions,
+    });
   });
 }
 

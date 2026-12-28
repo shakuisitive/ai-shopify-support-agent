@@ -11,6 +11,7 @@ import { buildRefundOrder, buildSendReply } from "../../store/actions";
 import { processTicket, type ProcessTicketDeps } from "../process-ticket";
 import { recordingJobs } from "./recording-jobs";
 import { snapshotOf } from "./snapshot";
+import { supersedeWaitingActions } from "../supersede";
 
 const ORDER = "gid://shopify/Order/5002";
 
@@ -84,6 +85,7 @@ export async function customerWrites(db: Db, thread: string, when: Date): Promis
     db,
     inbox: { address: "support@demo-store.test" },
     bodyMaxChars: 8000,
+    onActivity: supersedeWaitingActions,
     now: when,
     message: parsedMessage({
       gmailMessageId: `canned-msg-${messageCount}`,

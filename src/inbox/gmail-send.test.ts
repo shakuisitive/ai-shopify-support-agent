@@ -12,6 +12,7 @@ import { syncInbox } from "./sync";
 import * as recorded from "./testing/gmail-responses";
 import { parsedMessage } from "./testing/parsed-message";
 import { encryptRefreshToken } from "./token-crypto";
+import { ignoreActivity } from "./testing/activity";
 
 const db = useTestDb();
 const now = new Date("2026-12-26T10:00:00Z");
@@ -92,7 +93,7 @@ function adapter(fake = google) {
 /** Stores a customer Ticket through ingestion: a first email and a follow-up, both from Carol. */
 async function carolTicket(input: { subject?: string; followUpReferences?: string | null } = {}) {
   const ingest = (overrides: Parameters<typeof parsedMessage>[0]) =>
-    ingestMessage({ db: db(), message: parsedMessage(overrides), inbox: { address: INBOX_ADDRESS }, bodyMaxChars: 8000, now });
+    ingestMessage({ db: db(), message: parsedMessage(overrides), inbox: { address: INBOX_ADDRESS }, bodyMaxChars: 8000, onActivity: ignoreActivity, now });
   const first = await ingest({
     gmailMessageId: "18f0000000000c01",
     gmailThreadId: THREAD_ID,
@@ -164,7 +165,7 @@ describe("Gmail send", () => {
     );
     const message = await adapter(recordedGmail).getMessage("18f0000000000b01");
     if ("gone" in message) throw new Error("expected the recorded message");
-    const stored = await ingestMessage({ db: db(), message, inbox: { address: INBOX_ADDRESS }, bodyMaxChars: 8000, now });
+    const stored = await ingestMessage({ db: db(), message, inbox: { address: INBOX_ADDRESS }, bodyMaxChars: 8000, onActivity: ignoreActivity, now });
     if (stored.kind !== "ingested") throw new Error("not stored");
 
     await sendReply(stored.ticketId);
@@ -348,6 +349,7 @@ describe("replyArguments", () => {
       }),
       inbox: { address: INBOX_ADDRESS },
       bodyMaxChars: 8000,
+      onActivity: ignoreActivity,
       now,
     });
 
@@ -424,6 +426,7 @@ describe("our own Gmail send coming back", () => {
         message: sentReplyMessage({ send: args, sent, inboxAddress: INBOX_ADDRESS, internalDate: sentAt }),
         inbox: { address: INBOX_ADDRESS },
         bodyMaxChars: 8000,
+        onActivity: ignoreActivity,
         now,
       }),
     ).toMatchObject({ kind: "ingested", direction: "outbound", ticketId });
@@ -451,7 +454,7 @@ describe("our own Gmail send coming back", () => {
       }
       return undefined;
     });
-    expect(await syncInbox({ db: db(), adapter: adapter(echoed), now, bodyMaxChars: 8000, log: () => {} })).toMatchObject({
+    expect(await syncInbox({ db: db(), adapter: adapter(echoed), now, bodyMaxChars: 8000, onActivity: ignoreActivity, log: () => {} })).toMatchObject({
       outcome: "synced",
       outbound: 0,
       duplicate: 1,

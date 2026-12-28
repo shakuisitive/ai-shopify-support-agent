@@ -7,6 +7,7 @@ import type { ApprovalJobs } from "./jobs";
 import { sweep } from "./sweep";
 import { recordingJobs } from "./testing/recording-jobs";
 import { ticketWithRun } from "./testing/ticket-with-run";
+import { supersedeWaitingActions } from "./supersede";
 
 const db = useTestDb();
 const T0 = new Date("2026-12-27T09:00:00.000Z");
@@ -21,6 +22,7 @@ async function customerWrites(thread: string, when: Date): Promise<string> {
     db: db(),
     inbox: { address: "support@demo-store.test" },
     bodyMaxChars: 8000,
+    onActivity: supersedeWaitingActions,
     now: when,
     message: parsedMessage({
       gmailMessageId: `sweep-msg-${messageCount}`,

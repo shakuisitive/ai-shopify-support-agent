@@ -14,6 +14,7 @@ import { localInboxAdapter } from "./local-adapter";
 import { getTicketThread, listTickets } from "./queries";
 import { resetTicketData } from "./reset";
 import { syncInbox } from "./sync";
+import { ignoreActivity } from "./testing/activity";
 
 const db = useTestDb();
 const now = new Date("2026-12-25T10:00:00Z");
@@ -48,6 +49,7 @@ async function simulate(subject: string, replyToTicketId: string | null = null) 
     settings,
     now,
     log,
+    onActivity: ignoreActivity,
     email: { fromAddress: "alice@demo-store.test", fromName: "Alice Morgan", subject, body: "Hello", replyToTicketId },
   });
   if (!result.ok) throw new Error(result.error);
@@ -156,7 +158,7 @@ describe("resetTicketData", () => {
     await simulate("Where is my order?");
 
     await resetTicketData({ db: db(), adapter: adapter(), now: later });
-    const result = await syncInbox({ db: db(), adapter: adapter(), now: later, bodyMaxChars: 8000, log });
+    const result = await syncInbox({ db: db(), adapter: adapter(), now: later, bodyMaxChars: 8000, onActivity: ignoreActivity, log });
 
     expect(result).toMatchObject({ outcome: "synced", ingested: 0, duplicate: 0 });
     expect(await listTickets({ db: db() })).toEqual([]);

@@ -26,8 +26,9 @@ export type DecideRunResult =
       ok: false;
       /**
        * `withdrawn`: the plan was withdrawn before anyone decided. `changed_since_seen`: the plan
-       * still waits but the Ticket has moved on (the customer wrote again). `invalid_edit`: the
-       * edited reply is blank, the same as the draft, or too long. `nothing_to_decide`: no such
+       * still waits but the Ticket has left `awaiting_approval` (new activity withdraws the plan
+       * instead, so it reads `withdrawn`). `invalid_edit`: the edited reply is blank, the same as
+       * the draft, or too long. `nothing_to_decide`: no such
        * Run, or a Run that never waited for the Operator (Escalate, or Auto approved by the rules).
        */
       why: "withdrawn" | "changed_since_seen" | "invalid_edit" | "nothing_to_decide";

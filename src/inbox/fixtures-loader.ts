@@ -9,6 +9,7 @@ import { formatAddressHeader } from "./address-header";
 import { devToolsRefusal, type DevToolsRefusal, type DevToolsSettings } from "./dev-tools";
 import { FIXTURE_THREADS, STORE_SENDER_NAME, type FixtureThread } from "./fixtures";
 import { connectLocalInbox, localInboxAdapter, queueLocalMessage, type LocalMailboxMessage } from "./local-adapter";
+import type { OnActivity } from "./ingest";
 import { syncInbox } from "./sync";
 
 export type FixturesSettings = DevToolsSettings & { SEED_CUSTOMER_EMAIL_BASE?: string | undefined };
@@ -44,6 +45,8 @@ export async function loadFixtures(input: {
   addresses?: FixtureAddresses;
   /** Receives counts-only lines. */
   log: (line: string) => void;
+  /** Runs for each fixture Message that is new activity on a Ticket, as it does for Gmail mail. */
+  onActivity: OnActivity;
   threads?: readonly FixtureThread[];
 }): Promise<LoadFixturesResult> {
   const { db, settings, now } = input;
@@ -68,7 +71,7 @@ export async function loadFixtures(input: {
   // Oldest first, as the mail arrived, so each thread's first Message opens its Ticket.
   mailbox.sort((a, b) => a.internalDate.getTime() - b.internalDate.getTime());
   for (const message of mailbox) await queueLocalMessage({ db, message });
-  await syncInbox({ db, adapter, now, bodyMaxChars: settings.INBOX_BODY_MAX_CHARS, log: input.log });
+  await syncInbox({ db, adapter, now, bodyMaxChars: settings.INBOX_BODY_MAX_CHARS, log: input.log, onActivity: input.onActivity });
 
   const threadIds = [...new Set(mailbox.map((m) => m.threadId))];
   const loaded = await db.select({ id: tickets.id }).from(tickets).where(inArray(tickets.gmailThreadId, threadIds));

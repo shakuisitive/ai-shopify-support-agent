@@ -3,6 +3,7 @@ import type { Db } from "../../db/db";
 import { ingestMessage } from "../../inbox/ingest";
 import { parsedMessage } from "../../inbox/testing/parsed-message";
 import { recordFailedRun } from "../../ledger/testing/failed-run";
+import { supersedeWaitingActions } from "../supersede";
 
 let count = 0;
 
@@ -13,6 +14,7 @@ export async function ticketWithRun(db: Db, at = new Date("2026-12-27T08:00:00Z"
     db,
     inbox: { address: "support@demo-store.test" },
     bodyMaxChars: 8000,
+    onActivity: supersedeWaitingActions,
     now: at,
     message: parsedMessage({
       gmailMessageId: `run-msg-${count}`,

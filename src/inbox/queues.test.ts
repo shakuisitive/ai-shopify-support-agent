@@ -7,6 +7,7 @@ import { closeTicket, transitionTicketStatus } from "./status";
 import { parsedMessage } from "./testing/parsed-message";
 import { createOperator } from "../operators/operators";
 import { TEST_PASSWORD_HASHING } from "../operators/testing";
+import { ignoreActivity } from "./testing/activity";
 
 const db = useTestDb();
 const inbox = { address: "support@demo-store.test" };
@@ -23,6 +24,7 @@ async function newTicket(input: { at: Date; subject?: string; name?: string }): 
     db: db(),
     inbox,
     bodyMaxChars: 8000,
+    onActivity: ignoreActivity,
     now: input.at,
     message: parsedMessage({
       gmailMessageId: `msg-${n}`,
@@ -53,6 +55,7 @@ async function replyFromGmail(ticketId: string, at: Date) {
     db: db(),
     inbox,
     bodyMaxChars: 8000,
+    onActivity: ignoreActivity,
     now: at,
     message: parsedMessage({
       gmailMessageId: `msg-${n}`,
@@ -188,6 +191,7 @@ describe("getTicketThread", () => {
       db: db(),
       inbox,
       bodyMaxChars: 40,
+      onActivity: ignoreActivity,
       now: minutesLater(30),
       message: parsedMessage({
         gmailMessageId: "late-photo",

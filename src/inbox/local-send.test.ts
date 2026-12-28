@@ -6,6 +6,7 @@ import { connectLocalInbox, localInboxAdapter, queueLocalInboundEmail } from "./
 import { getTicketThread, listTickets } from "./queries";
 import { replyArguments, sentReplyMessage } from "./send";
 import { syncInbox } from "./sync";
+import { ignoreActivity } from "./testing/activity";
 
 const db = useTestDb();
 const now = new Date("2026-12-26T10:00:00Z");
@@ -16,7 +17,7 @@ const ACTION_ID = "0194f0c2-4444-7000-8000-000000000001";
 const adapter = (at = minutesLater(5)) => localInboxAdapter({ db: db(), address: INBOX_ADDRESS, now: () => at });
 
 function sync(at = minutesLater(10)) {
-  return syncInbox({ db: db(), adapter: adapter(), now: at, bodyMaxChars: 8000, log: () => {} });
+  return syncInbox({ db: db(), adapter: adapter(), now: at, bodyMaxChars: 8000, onActivity: ignoreActivity, log: () => {} });
 }
 
 /** A local Inbox with one Ticket from Alice, synced. */
@@ -75,6 +76,7 @@ describe("local send", () => {
       message: sentReplyMessage({ send: args, sent, inboxAddress: INBOX_ADDRESS, internalDate: sentAt! }),
       inbox: { address: INBOX_ADDRESS },
       bodyMaxChars: 8000,
+      onActivity: ignoreActivity,
       now: minutesLater(6),
     });
 

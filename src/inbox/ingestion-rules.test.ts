@@ -5,6 +5,7 @@ import { connectLocalInbox, localInboxAdapter, queueLocalMessage, type LocalMail
 import { getTicketThread, listTickets } from "./queries";
 import { transitionTicketStatus } from "./status";
 import { syncInbox } from "./sync";
+import { ignoreActivity } from "./testing/activity";
 
 const db = useTestDb();
 const inboxAddress = "support@demo-store.test";
@@ -43,6 +44,7 @@ function sync(options: { at?: Date; bodyMaxChars?: number } = {}) {
     adapter: adapter(),
     now: options.at ?? minutesLater(1),
     bodyMaxChars: options.bodyMaxChars ?? 8000,
+    onActivity: ignoreActivity,
     log: (line) => logs.push(line),
   });
 }

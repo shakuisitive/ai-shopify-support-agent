@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/db";
-import { messages, tickets, type MessageDirection, type TicketStatus } from "../db/schema";
+import { messages, tickets, type MessageDirection, type TicketStatus, type WithdrawalReason } from "../db/schema";
 import type { ParsedMessage } from "./adapter";
 import { messageBody } from "./body";
 import { routeMessage, type SkipReason } from "./filters";
@@ -21,6 +21,15 @@ const KEPT_ON_OPERATOR_REPLY: readonly TicketStatus[] = ["executing", "closed", 
 
 class AlreadyStored extends Error {}
 
+/** What new activity on a Ticket is: a customer's new Message, or an Operator's reply typed in Gmail. */
+export type ActivityKind = Extract<WithdrawalReason, "new_message" | "operator_reply">;
+
+/**
+ * Called inside the transaction that stores the Message, with that transaction as `db`, while the
+ * Ticket's row is locked. A throw rolls the Message back with it.
+ */
+export type OnActivity = (input: { db: Db; ticketId: string; because: ActivityKind; now: Date }) => Promise<unknown>;
+
 /**
  * The one write path for every source of mail: Gmail sync, the local adapter, the Simulate form
  * and fixtures. Spam, mail outside the Inbox, auto-replies, bulk mail, bounces and our own
@@ -37,6 +46,9 @@ class AlreadyStored extends Error {}
  * `closed` (or already `answered`). Only our sender sets that header, so a malformed one still means
  * a reply reached the customer, and it is treated as an Operator's reply. A Gmail message id seen before is
  * ignored, and so is a Message-ID header already stored on the same Ticket.
+ *
+ * A new customer Message and an Operator's reply from Gmail are new activity: `onActivity` runs
+ * for them in the same transaction. One of our own sends coming back is not.
  */
 export async function ingestMessage(input: {
   db: Db;
@@ -45,6 +57,7 @@ export async function ingestMessage(input: {
   /** `INBOX_BODY_MAX_CHARS`: the cap on a Message's new content. */
   bodyMaxChars: number;
   now: Date;
+  onActivity: OnActivity;
 }): Promise<IngestResult> {
   const { message, now } = input;
   const route = routeMessage(message, input.inbox.address);
@@ -150,12 +163,21 @@ export async function ingestMessage(input: {
         if (!moved.changed) throw new Error(`could not move a Ticket from ${statusBefore} to ${to}`);
       }
 
+      const activity = activityOf(direction, actionId);
+      if (activity) await input.onActivity({ db: tx, ticketId, because: activity, now });
+
       return { kind: "ingested", direction, ticketId, messageId: inserted.id, newTicket } as const;
     });
   } catch (e) {
     if (e instanceof AlreadyStored) return { kind: "duplicate" };
     throw e;
   }
+}
+
+/** The new activity a stored Message is, or null for one of our own sends coming back. */
+function activityOf(direction: MessageDirection, actionId: string | null): ActivityKind | null {
+  if (direction === "inbound") return "new_message";
+  return actionId === null ? "operator_reply" : null;
 }
 
 /** The status a new Message moves its Ticket to, or null to leave it. */

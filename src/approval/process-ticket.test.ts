@@ -20,6 +20,7 @@ import { buildCancelOrder, buildSendReply, serialisePayload } from "../store/act
 import { createActions, moveAction } from "./actions";
 import { processTicket, type ProcessTicketDeps } from "./process-ticket";
 import { recordingJobs } from "./testing/recording-jobs";
+import { supersedeWaitingActions } from "./supersede";
 
 const db = useTestDb();
 const T0 = new Date("2026-12-27T09:00:00.000Z");
@@ -66,6 +67,7 @@ async function customerWrites(thread: string, when = T0): Promise<{ ticketId: st
     db: db(),
     inbox: { address: "support@demo-store.test" },
     bodyMaxChars: 8000,
+    onActivity: supersedeWaitingActions,
     now: when,
     message: parsedMessage({
       gmailMessageId: `process-msg-${messageCount}`,
@@ -430,6 +432,7 @@ describe("processTicket while the Ticket moves under it", () => {
           db: db(),
           inbox: { address: "support@demo-store.test" },
           bodyMaxChars: 8000,
+          onActivity: supersedeWaitingActions,
           now: at(30),
           message: parsedMessage({
             gmailMessageId: `process-msg-${messageCount}`,
