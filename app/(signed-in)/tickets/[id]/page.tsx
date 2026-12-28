@@ -8,12 +8,12 @@ import { ticketRunView } from "../../../../src/approval/ticket-run-view";
 import { REJECT_REASON_TEXT } from "../../../../src/approval/words";
 import { loadEnv } from "../../../../src/config/env";
 import { appDb } from "../../../../src/db/app-db";
-import { getTicketThread, queueOfStatus, type TicketThread } from "../../../../src/inbox/queries";
+import { getTicketThread, queueOfStatus, shownReasonCodes, type TicketThread } from "../../../../src/inbox/queries";
 import { REJECT_REASONS } from "../../../../src/ledger/audit-entries";
 import { requireOperator } from "../../../../src/operators/require-operator";
 import { formatStoreTime } from "../../format-time";
 import { currentInboxStatus } from "../../_workspace/current-inbox-status";
-import { queueFromParam } from "../../_workspace/queues";
+import { queueFromParam, routeFilterFromParam } from "../../_workspace/queues";
 import { ReasonChips } from "../../_workspace/reason-chips";
 import { RoutePill } from "../../_workspace/route-pill";
 import { StatusText } from "../../_workspace/status-text";
@@ -36,7 +36,7 @@ export default async function TicketPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ queue?: string | string[] }>;
+  searchParams: Promise<{ queue?: string | string[]; route?: string | string[] }>;
 }) {
   const { operator } = await requireOperator();
   const thread = await getTicketThread({ db: appDb(), ticketId: (await params).id });
@@ -70,17 +70,13 @@ export default async function TicketPage({
   const ranPlan = needsYou && needsYou.kind !== "escalated" && card && card.planSteps.length > 0 ? card : null;
   const shown = pending ?? (decided || retried ? card : ranPlan);
   const route = card?.run.route ?? ticket.route;
-  const runCodes = card?.run.reasonCodes ?? ticket.reasonCodes;
-  // The Ticket's own reason (rejected, reopened, ...) shows beside the Run's codes.
-  const reasonCodes =
-    ticket.status === "needs_operator" && ticket.statusReasonCode && !runCodes.some((code) => code === ticket.statusReasonCode)
-      ? [...runCodes, ticket.statusReasonCode]
-      : runCodes;
+  const reasonCodes = shownReasonCodes({ ...ticket, runCodes: card?.run.reasonCodes ?? ticket.reasonCodes });
   // Opened without a queue (a pasted link), the list shows the queue the Ticket is in.
-  const queue = queueFromParam((await searchParams).queue, queueOfStatus(ticket.status));
+  const listParams = await searchParams;
+  const queue = queueFromParam(listParams.queue, queueOfStatus(ticket.status));
 
   return (
-    <Workspace operatorName={operator.name} queue={queue} selectedTicketId={ticket.id} now={now}>
+    <Workspace operatorName={operator.name} queue={queue} route={routeFilterFromParam(listParams.route)} selectedTicketId={ticket.id} now={now}>
       {/* Above both layouts, so why a decision didn't apply stays shown when the page moves on. */}
       <DecisionProvider key={ticket.id} pendingRunId={pending?.run.id ?? null}>
         <header className="flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 px-8">

@@ -4,13 +4,14 @@ import { appDb } from "../../src/db/app-db";
 import { listTickets, queueOfStatus, type TicketListRow } from "../../src/inbox/queries";
 import { requireOperator } from "../../src/operators/require-operator";
 import { ticketsNeedYouLabel } from "./home-text";
-import { queueFromParam, ticketHref } from "./_workspace/queues";
+import { queueFromParam, routeFilterFromParam, ticketHref } from "./_workspace/queues";
 import { waitText } from "./_workspace/wait-time";
 import { Workspace } from "./_workspace/workspace";
 
-export default async function HomePage({ searchParams }: { searchParams: Promise<{ queue?: string | string[] }> }) {
+export default async function HomePage({ searchParams }: { searchParams: Promise<{ queue?: string | string[]; route?: string | string[] }> }) {
   const { operator } = await requireOperator();
-  const queue = queueFromParam((await searchParams).queue, "awaiting_approval");
+  const params = await searchParams;
+  const queue = queueFromParam(params.queue, "awaiting_approval");
   const now = new Date();
   const db = appDb();
   const [awaiting, handedToYou] = await Promise.all([
@@ -21,7 +22,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const needYou = awaiting.length + handedToYou.length;
 
   return (
-    <Workspace operatorName={operator.name} queue={queue} now={now}>
+    <Workspace operatorName={operator.name} queue={queue} route={routeFilterFromParam(params.route)} now={now}>
       <div className="flex flex-1 flex-col items-center justify-center p-10 text-center">
         <div className="text-5xl font-semibold tracking-tight tabular-nums">{needYou}</div>
         <div className="mt-1 text-slate-500">{ticketsNeedYouLabel(needYou)}</div>
