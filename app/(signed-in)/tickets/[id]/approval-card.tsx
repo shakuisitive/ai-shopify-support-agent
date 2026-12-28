@@ -1,15 +1,20 @@
+import { cn } from "cn";
 import type { PlanStep } from "../../../../src/approval/plan-steps";
 import type { RunCard } from "../../../../src/approval/run-card";
 import { ACTION_KIND_TEXT, ACTION_STATE_TEXT } from "../../../../src/approval/words";
 import { formatStoreTime } from "../../format-time";
+import { REPLY_TEXT, ReplyBox } from "./reply-box";
 
 /**
  * What the agent wants to do and why, while a decision on the Run's plan is waiting: "If you
  * approve, we will" with numbered steps beside the full reply, side by side from `xl` and stacked
  * below it. Any earlier Action nobody has settled sits above the plan, as it is why an Auto Run
  * waits for a person.
+ *
+ * While the plan waits, the reply can be edited in place from the decision bar. Once decided, the
+ * plan and reply fade under the result banner and stay readable, an edited reply marked as such.
  */
-export function ApprovalCard({ card }: { card: RunCard }) {
+export function ApprovalCard({ card, decided = false, replyMark = null }: { card: RunCard; decided?: boolean; replyMark?: string | null }) {
   return (
     <div className="space-y-5">
       {card.unsettled.length > 0 ? (
@@ -25,7 +30,7 @@ export function ApprovalCard({ card }: { card: RunCard }) {
           </ul>
         </div>
       ) : null}
-      <div className="grid items-start gap-5 xl:grid-cols-2">
+      <div className={cn("grid items-start gap-5 xl:grid-cols-2", decided && "opacity-60")}>
         <section aria-label="Plan" className="min-w-0 rounded-xl border-2 border-indigo-100 bg-indigo-50/40 p-5">
           <h2 className="mb-3 text-xs font-semibold tracking-wide text-indigo-700 uppercase">If you approve, we will</h2>
           <ol className="space-y-2">
@@ -35,8 +40,17 @@ export function ApprovalCard({ card }: { card: RunCard }) {
           </ol>
         </section>
         <section aria-label={`Reply to ${card.firstName}`} className="min-w-0 rounded-xl border border-slate-200 p-5">
-          <h2 className="mb-2 text-xs font-semibold tracking-wide text-slate-500 uppercase">Reply to {card.firstName}</h2>
-          <p className="text-sm leading-relaxed break-words whitespace-pre-wrap text-slate-800">{card.reply}</p>
+          {!decided && card.reply !== null ? (
+            <ReplyBox firstName={card.firstName} draft={card.reply} />
+          ) : (
+            <>
+              <div className="mb-2 flex items-baseline justify-between gap-3">
+                <h2 className="text-xs font-semibold tracking-wide text-slate-500 uppercase">Reply to {card.firstName}</h2>
+                {replyMark ? <span className="text-xs font-medium text-indigo-700">{replyMark}</span> : null}
+              </div>
+              <p className={REPLY_TEXT}>{card.reply}</p>
+            </>
+          )}
         </section>
       </div>
     </div>
