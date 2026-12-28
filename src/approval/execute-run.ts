@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, max } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, max, or } from "drizzle-orm";
 import type { Db } from "../db/db";
 import { actions, inbox as inboxes, messages } from "../db/schema";
 import type { InboxAdapter } from "../inbox/adapter";
@@ -35,6 +35,9 @@ export type ExecuteRunOutcome =
 
 const EXECUTOR = { by: "executor" } as const;
 
+/** One of the executor's Action moves, its audit entry carrying the job's trace id. */
+type Move = (action: Action, from: "approved" | "executing", to: "executing" | "succeeded" | "superseded", changes?: ActionChanges) => Promise<{ moved: boolean }>;
+
 /**
  * Runs a Run's `approved` Actions: the change first, then the reply only once the change has
  * succeeded (a reply-only Run sends at once). Each Action is claimed (`approved` → `executing`) in
@@ -45,7 +48,9 @@ const EXECUTOR = { by: "executor" } as const;
  * Ticket moves `executing` → `answered`, unless it has moved on.
  *
  * The job runs in a trace in the Ticket's session, and every audit entry it writes carries the
- * trace id. A failed outside call throws, leaving its Action `executing` for the sweep.
+ * trace id. A failed outside call throws, leaving its Action `executing`: a retried job then finds it
+ * there and exits, and the sweep surfaces it. The change's payload is parsed from the stored text
+ * and handed on untouched, so it serialises back to exactly the stored bytes.
  */
 export async function executeRun(input: { runId: string; deps: ExecuteRunDeps }): Promise<ExecuteRunOutcome> {
   const { runId, deps } = input;
@@ -61,7 +66,7 @@ export async function executeRun(input: { runId: string; deps: ExecuteRunDeps })
 async function runPlan(run: StoredRun, deps: ExecuteRunDeps, traceId: string | null): Promise<ExecuteRunOutcome> {
   const { db } = deps;
   const load = () => db.select().from(actions).where(eq(actions.runId, run.id)).orderBy(asc(actions.seq));
-  const move = (action: Action, from: "approved" | "executing", to: "executing" | "succeeded" | "superseded", changes?: ActionChanges) =>
+  const move: Move = (action, from, to, changes) =>
     moveAction({ db, actionId: action.id, from, to, actor: EXECUTOR, now: deps.now(), changes, audit: { traceId } });
 
   const planned = await load();
@@ -112,14 +117,23 @@ async function runChange(change: Action, store: ExecuteRunDeps["store"]): Promis
   }
 }
 
-/** Whether the customer wrote after the newest Message the Run read. */
+/**
+ * Whether the customer wrote after the Run read the Ticket: an inbound Message no Run has read yet
+ * (which catches one stamped the same instant as the Run's), or one dated after the newest it read.
+ */
 async function customerWroteSince(db: Db, run: StoredRun): Promise<boolean> {
   const [read] = await db.select({ latest: max(messages.internalDate) }).from(messages).where(eq(messages.processedByRunId, run.id));
   const since = read?.latest ?? run.startedAt;
   const [newer] = await db
     .select({ id: messages.id })
     .from(messages)
-    .where(and(eq(messages.ticketId, run.ticketId), eq(messages.direction, "inbound"), gt(messages.internalDate, since)))
+    .where(
+      and(
+        eq(messages.ticketId, run.ticketId),
+        eq(messages.direction, "inbound"),
+        or(isNull(messages.processedAt), gt(messages.internalDate, since)),
+      ),
+    )
     .limit(1);
   return newer !== undefined;
 }
@@ -133,7 +147,7 @@ async function sendReply(
   run: StoredRun,
   reply: Action,
   deps: ExecuteRunDeps,
-  move: (action: Action, from: "executing", to: "succeeded", changes?: ActionChanges) => Promise<unknown>,
+  move: Move,
 ): Promise<void> {
   const { db } = deps;
   const text = reply.editedText ?? payloadVariables<{ text: string }>(reply.payload).text;

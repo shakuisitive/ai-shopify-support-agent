@@ -161,7 +161,7 @@ describe("the job port the worker hands processTicket", () => {
     const queued = await boss.findJobs(PROCESS_TICKET_QUEUE, { key: TICKET_D });
     expect(queued).toHaveLength(1);
     expect(Math.abs(queued[0]!.startAfter.getTime() - startAfter.getTime())).toBeLessThan(1_000);
-    const sent = (await boss.findJobs(EXECUTE_RUN_QUEUE)).filter((j) => (j.data as { runId: string }).runId.endsWith("e1"));
+    const sent = (await boss.findJobs(EXECUTE_RUN_QUEUE)).filter((j) => (j.data as { runId: string }).runId === "01900000-0000-7000-8000-0000000000e1");
     expect(sent.map((j) => j.data)).toEqual([{ runId: "01900000-0000-7000-8000-0000000000e1" }]);
   });
 });

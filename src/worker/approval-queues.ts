@@ -20,8 +20,9 @@ const PROCESS_TICKET_CONCURRENCY = 2;
  * on a Ticket. It is never retried: the job looks again for the work on its next send, and the sweep
  * sends it again while Messages wait.
  *
- * `executeRun` is retried with backoff: each Action's claim keeps a retry from repeating an outside
- * call, and a retry picks up what the failed attempt hadn't claimed. `createQueue` leaves an
+ * `executeRun` is retried with backoff: a failure before an Action's claim (reading the Run, say)
+ * is simply run again, and each claim keeps a retry from repeating an outside call; an Action a
+ * failed attempt left `executing` stays for the sweep. `createQueue` leaves an
  * existing queue's options alone, so they are applied again with `updateQueue`.
  */
 export async function createApprovalQueues(boss: PgBoss): Promise<void> {
@@ -60,10 +61,6 @@ export function pgBossApprovalJobs(boss: PgBoss): ApprovalJobs {
   };
 }
 
-function ticketIdOf(data: unknown): string | null {
-  return stringField(data, "ticketId");
-}
-
 function stringField(data: unknown, name: string): string | null {
   if (typeof data !== "object" || data === null) return null;
   const value = (data as Record<string, unknown>)[name];
@@ -93,7 +90,7 @@ export async function startApprovalWorkers(input: {
   const pollingIntervalSeconds = input.pollingIntervalSeconds ?? 2;
 
   await boss.work(PROCESS_TICKET_QUEUE, { pollingIntervalSeconds, localConcurrency: PROCESS_TICKET_CONCURRENCY }, async ([job]) => {
-    const ticketId = ticketIdOf(job?.data);
+    const ticketId = stringField(job?.data, "ticketId");
     if (ticketId === null) {
       log("processTicket: a job with no Ticket id, completed without running");
       return;

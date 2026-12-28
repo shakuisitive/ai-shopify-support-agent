@@ -55,8 +55,7 @@ const adapter =
 // The env loader requires every Gmail setting for the Gmail adapter, so this can't happen.
 if (!adapter) throw new Error("the Gmail adapter needs its settings");
 // Named again so `poll` and the executor below see the non-null type.
-const inboxReader = adapter;
-const inboxSender = adapter;
+const connectedInbox = adapter;
 
 const shopify = createShopifyClient({
   storeDomain: env.SHOPIFY_STORE_DOMAIN,
@@ -77,7 +76,7 @@ const logError = (line: string) => console.error(line);
 
 function poll(): Promise<void> {
   return withoutDetails("inbox sync", logError, async () => {
-    await syncInbox({ db, adapter: inboxReader, now: new Date(), bodyMaxChars: env.INBOX_BODY_MAX_CHARS, log });
+    await syncInbox({ db, adapter: connectedInbox, now: new Date(), bodyMaxChars: env.INBOX_BODY_MAX_CHARS, log });
   });
 }
 
@@ -124,7 +123,7 @@ async function startBoss(): Promise<void> {
           deps: {
             db,
             store: storeWrites,
-            inbox: inboxSender,
+            inbox: connectedInbox,
             now: () => new Date(),
             tracing,
             bodyMaxChars: env.INBOX_BODY_MAX_CHARS,

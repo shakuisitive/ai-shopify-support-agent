@@ -238,6 +238,18 @@ describe("executeRun", () => {
     expect(await ticketOf(ticketId)).toMatchObject({ status: "processing" });
   });
 
+  it("withdraws the reply for a customer Message no Run has read yet, even one stamped the same instant as the Run's", async () => {
+    const { ticketId, runId } = await ticketWithRun(refundResult);
+    await decide(runId);
+    const { deps } = await world();
+    await customerWrites(db(), `execute-${threads}`, at(0));
+
+    await executeRun({ runId, deps });
+
+    expect((await actionsOf(db(), runId)).map((a) => a.state)).toEqual(["succeeded", "superseded"]);
+    expect(await outboundOf(ticketId)).toEqual([]);
+  });
+
   it("makes one outside call per Action when two jobs run the same Run", async () => {
     const { ticketId, runId } = await ticketWithRun(refundResult);
     await decide(runId);

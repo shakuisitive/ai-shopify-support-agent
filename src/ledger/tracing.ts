@@ -105,16 +105,16 @@ export async function startTracing(
   const failedTraces = new WeakMap<object, RunTrace>();
 
   async function withTrace<T>(span: TraceSpan, work: (trace: RunTrace | null) => Promise<T>): Promise<Traced<T>> {
-    let traceId: string | null = null;
+    let trace: RunTrace | null = null;
     // Set once the work has run, so a failure can be told apart: the work's own (rethrown) from
     // Laminar's before it started (run the work untraced) or after it finished (keep its value).
     let settled: { ok: true; value: T } | { ok: false; error: unknown } | undefined;
     try {
       await port.inSpan(span, async () => {
-        traceId = readTraceId();
-        const id: string | null = traceId;
+        const id = readTraceId();
+        trace = id === null ? null : traceOf(id);
         try {
-          settled = { ok: true, value: await work(id === null ? null : traceOf(id)) };
+          settled = { ok: true, value: await work(trace) };
           return settled.value;
         } catch (error) {
           settled = { ok: false, error };
@@ -127,8 +127,6 @@ export async function startTracing(
     }
     // Laminar failed before the work started: run it untraced, still exactly once.
     if (settled === undefined) return { value: await work(null), trace: null };
-    const id: string | null = traceId;
-    const trace = id === null ? null : traceOf(id);
     if (!settled.ok) {
       const { error } = settled;
       if (trace !== null && typeof error === "object" && error !== null) failedTraces.set(error, trace);
