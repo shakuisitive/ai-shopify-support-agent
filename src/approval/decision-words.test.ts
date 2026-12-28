@@ -1,0 +1,90 @@
+import { describe, expect, it } from "vitest";
+import { approvedBanner, refusalText, rejectedBanner } from "./decision-words";
+
+const NOW = new Date("2026-12-28T15:00:00.000Z");
+const ago = (seconds: number) => new Date(NOW.getTime() - seconds * 1000);
+/** Stands in for the store-time formatter, so the tests show exactly where a time goes. */
+const formatTime = (date: Date) => `<${date.toISOString().slice(11, 16)}>`;
+const OLIVE = "0193f5a0-0000-7000-8000-00000000000a";
+const SAM = "0193f5a0-0000-7000-8000-00000000000b";
+
+describe("refusalText", () => {
+  it("names who decided first and when, and what they decided", () => {
+    expect(refusalText({ ok: false, why: "already_decided", decision: "approved", by: "Sam Rivera", at: ago(90) }, formatTime)).toBe(
+      "Already decided by Sam Rivera at <14:58>: approved. Your decision wasn't applied.",
+    );
+    expect(refusalText({ ok: false, why: "already_decided", decision: "rejected", by: "Sam Rivera", at: ago(90) }, formatTime)).toBe(
+      "Already decided by Sam Rivera at <14:58>: rejected. Your decision wasn't applied.",
+    );
+  });
+
+  it.each([
+    ["withdrawn", "This plan was withdrawn before anyone decided. Nothing was sent or changed."],
+    ["changed_since_seen", "This Ticket changed since you opened it: a new email came in or someone replied from Gmail. Nothing was sent or changed."],
+    ["invalid_edit", "Your edited reply can't replace the draft: it's blank, the same as the draft, or over 10,000 characters. Nothing was sent or changed."],
+    ["nothing_to_decide", "There's no plan waiting for a decision on this Ticket. Nothing was sent or changed."],
+    ["unreadable_form", "Something went wrong. Reload the page and try again. Nothing was sent or changed."],
+  ] as const)("says plainly that nothing ran when the plan is %s", (why, text) => {
+    expect(refusalText({ ok: false, why }, formatTime)).toBe(text);
+  });
+});
+
+describe("approvedBanner", () => {
+  const steps = ["Refund Ceramic Mug ×2, $36.00", "Send the reply below to Bob"];
+
+  it("says who approved, just now, queued, lists the steps and that the order is re-checked first", () => {
+    expect(
+      approvedBanner({ by: "Olive Operator", byOperatorId: OLIVE, at: ago(5) }, { viewerId: OLIVE, now: NOW, formatTime, edited: false, steps, hasOrder: true }),
+    ).toEqual({
+      title: "Approved by Olive Operator, just now. Queued.",
+      steps,
+      recheck: "The order is re-checked first. If it changed since the agent looked, nothing runs and the Ticket comes back to you.",
+      editedBy: null,
+    });
+  });
+
+  it("mentions your edited reply and marks the reply edited by you", () => {
+    const banner = approvedBanner(
+      { by: "Olive Operator", byOperatorId: OLIVE, at: ago(5) },
+      { viewerId: OLIVE, now: NOW, formatTime, edited: true, steps, hasOrder: true },
+    );
+    expect(banner.title).toBe("Approved with your edited reply by Olive Operator, just now. Queued.");
+    expect(banner.editedBy).toBe("Edited by you");
+  });
+
+  it("names a colleague's edit as theirs and gives the time once it isn't just now", () => {
+    const banner = approvedBanner(
+      { by: "Olive Operator", byOperatorId: OLIVE, at: ago(60) },
+      { viewerId: SAM, now: NOW, formatTime, edited: true, steps, hasOrder: true },
+    );
+    expect(banner.title).toBe("Approved with an edited reply by Olive Operator, <14:59>. Queued.");
+    expect(banner.editedBy).toBe("Edited by Olive Operator");
+  });
+
+  it("has no order re-check to mention when the Run read no order", () => {
+    const banner = approvedBanner(
+      { by: "Olive Operator", byOperatorId: OLIVE, at: ago(5) },
+      { viewerId: OLIVE, now: NOW, formatTime, edited: false, steps: ["Send the reply below to Bob"], hasOrder: false },
+    );
+    expect(banner.recheck).toBeNull();
+  });
+});
+
+describe("rejectedBanner", () => {
+  it("names the Operator, the reason and the note, and that nothing was sent or changed", () => {
+    expect(
+      rejectedBanner({ by: "Olive Operator", at: ago(5), reason: "policy_disallows", note: "Final sale item" }, { now: NOW, formatTime }),
+    ).toEqual({
+      title: "Rejected by Olive Operator, just now: The Store policy doesn't allow this",
+      note: "Final sale item",
+      outcome: "Nothing was sent or changed. The Ticket moved to Needs you.",
+    });
+  });
+
+  it("leaves the reason out for a rejection recorded without one", () => {
+    expect(rejectedBanner({ by: "Olive Operator", at: ago(600), reason: null, note: null }, { now: NOW, formatTime })).toMatchObject({
+      title: "Rejected by Olive Operator, <14:50>",
+      note: null,
+    });
+  });
+});

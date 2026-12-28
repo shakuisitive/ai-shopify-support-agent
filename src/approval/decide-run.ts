@@ -8,10 +8,10 @@ import { getRun } from "../ledger/runs";
 import { moveAction, type Action, type ActionMoveAudit } from "./actions";
 import type { ApprovalJobs } from "./jobs";
 import { payloadVariables } from "./plan-steps";
+import { editedReplyText } from "./reply-edit";
 import { decisionOf } from "./run-decision";
 
-/** The longest reply an Operator may approve in place of the draft. */
-export const EDITED_REPLY_MAX_CHARS = 10_000;
+export { EDITED_REPLY_MAX_CHARS } from "./reply-edit";
 
 /** One decision for a whole Run. */
 export type Decision =
@@ -61,11 +61,7 @@ function movesFor(decision: Decision): { actionTo: "approved" | "rejected"; tick
 /** The edited reply to store, trimmed, or null when it may not be sent in place of the draft. */
 function editedReply(text: string, runActions: readonly Action[]): string | null {
   const reply = runActions.find((a) => a.kind === "send_reply");
-  if (!reply) return null;
-  const edited = text.trim();
-  const draft = payloadVariables<{ text: string }>(reply.payload).text.trim();
-  if (edited === "" || edited === draft || edited.length > EDITED_REPLY_MAX_CHARS) return null;
-  return edited;
+  return reply ? editedReplyText(text, payloadVariables<{ text: string }>(reply.payload).text) : null;
 }
 
 /**

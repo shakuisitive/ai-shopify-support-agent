@@ -79,7 +79,7 @@ describe("runCard", () => {
     }
     await db().update(operators).set({ deactivatedAt: at(40) }).where(eq(operators.id, operator.operatorId));
 
-    expect((await card(runId)).decision).toEqual({ kind: "approved", by: "Petra Paused", at: at(30) });
+    expect((await card(runId)).decision).toEqual({ kind: "approved", by: "Petra Paused", byOperatorId: operator.operatorId, at: at(30) });
   });
 
   it("names the Operator who rejected and when, with no reason when the rejection recorded none", async () => {
@@ -90,7 +90,7 @@ describe("runCard", () => {
       await moveAction({ db: db(), actionId: action.id, from: "awaiting_approval", to: "rejected", actor: operator, now: at(30) });
     }
 
-    expect((await card(runId)).decision).toEqual({ kind: "rejected", by: "Olive Operator", at: at(30), reason: null, note: null });
+    expect((await card(runId)).decision).toEqual({ kind: "rejected", by: "Olive Operator", byOperatorId: operator.operatorId, at: at(30), reason: null, note: null });
   });
 
   it("says a plan withdrawn by new activity was withdrawn, and why", async () => {

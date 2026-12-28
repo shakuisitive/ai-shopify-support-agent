@@ -3,13 +3,13 @@ import type { ActionState, WithdrawalReason } from "../db/schema";
 import { auditTrailForTicket, type RejectReason } from "../ledger/audit-entries";
 import type { StoredRun } from "../ledger/runs";
 
-/** Where the Run's plan stands. */
+/** Where the Run's plan stands. `by` names the deciding Operator; `byOperatorId` tells the screen whether that was the viewer. */
 export type RunDecision =
   /** Waiting for the Operator since its Actions were created. */
   | { kind: "pending"; since: Date }
-  | { kind: "approved"; by: string; at: Date }
+  | { kind: "approved"; by: string; byOperatorId: string; at: Date }
   /** `reason` is null only for a rejection recorded without one. */
-  | { kind: "rejected"; by: string; at: Date; reason: RejectReason | null; note: string | null }
+  | { kind: "rejected"; by: string; byOperatorId: string; at: Date; reason: RejectReason | null; note: string | null }
   /** Withdrawn before anyone decided; `because` is null when no reason was stored. */
   | { kind: "withdrawn"; because: WithdrawalReason | null }
   /** An Auto Run: the routing rules approved it. */
@@ -41,9 +41,9 @@ export async function decisionOf(db: Db, run: Pick<StoredRun, "id" | "ticketId">
       (entry.toState === "approved" || entry.toState === "rejected"),
   );
   if (decided?.operator) {
-    const by = decided.operator.name;
-    if (decided.toState === "approved") return { kind: "approved", by, at: decided.at };
-    return { kind: "rejected", by, at: decided.at, reason: decided.detail?.rejectReason ?? null, note: decided.note };
+    const { name: by, id: byOperatorId } = decided.operator;
+    if (decided.toState === "approved") return { kind: "approved", by, byOperatorId, at: decided.at };
+    return { kind: "rejected", by, byOperatorId, at: decided.at, reason: decided.detail?.rejectReason ?? null, note: decided.note };
   }
   const created = trail.find((entry) => entry.kind === "action_state" && entry.runId === run.id && entry.fromState === null);
   if (created?.toState === "approved") return { kind: "auto" };

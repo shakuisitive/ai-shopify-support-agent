@@ -142,6 +142,7 @@ describe("decideRun", () => {
     expect((await runCard({ db: db(), runId, policy }))!.decision).toEqual({
       kind: "rejected",
       by: "Olive Operator",
+      byOperatorId: olive.operatorId,
       at: at(30),
       reason: "wrong_amount_or_items",
       note: "Only one mug was broken",
