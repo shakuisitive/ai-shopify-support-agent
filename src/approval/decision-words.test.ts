@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approvedBanner, refusalText, rejectedBanner, resultBanner } from "./decision-words";
+import { approvedBanner, deferredReplySince, refusalText, rejectedBanner, resultBanner } from "./decision-words";
 import type { RunCard } from "./run-card";
 
 const NOW = new Date("2026-12-28T15:00:00.000Z");
@@ -151,5 +151,18 @@ describe("resultBanner", () => {
     ["a plan still waiting", { ...card(approved), decision: { kind: "pending", since: ago(60) } }, { status: "awaiting_approval", statusReasonCode: null }],
   ] as const)("shows no banner for %s", (_case, aCard, ticket) => {
     expect(resultBanner(aCard, ticket, view)).toBeNull();
+  });
+});
+
+describe("deferredReplySince", () => {
+  const since = new Date("2026-12-27T14:00:00Z");
+  it.each([
+    { state: "approved", kind: "send_reply", deferredSince: since, waiting: since },
+    { state: "approved", kind: "send_reply", deferredSince: null, waiting: null },
+    { state: "executing", kind: "send_reply", deferredSince: since, waiting: null },
+    { state: "failed", kind: "send_reply", deferredSince: since, waiting: null },
+    { state: "approved", kind: "refund_order", deferredSince: since, waiting: null },
+  ] as const)("a $state $kind deferred since $deferredSince waits since $waiting", ({ waiting, ...action }) => {
+    expect(deferredReplySince([action])).toEqual(waiting);
   });
 });

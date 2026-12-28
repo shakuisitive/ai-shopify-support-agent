@@ -42,11 +42,11 @@ describe("retryNotice", () => {
 });
 
 describe("retryQueuedBanner", () => {
-  const view = { now: at(30), formatTime };
+  const view = { now: at(30), formatTime, replyDeferralHours: 24 };
   const retries = new Map([[RETRY, { by: "Olive Operator", at: at(0) }]]);
-  const replies = (retryState: string) => [
-    { id: FAILED, kind: "send_reply" as const, state: "failed", retryOfActionId: null },
-    { id: RETRY, kind: "send_reply" as const, state: retryState, retryOfActionId: FAILED },
+  const replies = (retryState: string, deferredSince: Date | null = null) => [
+    { id: FAILED, kind: "send_reply" as const, state: "failed", retryOfActionId: null, deferredSince: null },
+    { id: RETRY, kind: "send_reply" as const, state: retryState, retryOfActionId: FAILED, deferredSince },
   ];
 
   it("says who retried the reply, that it is queued, and what happens next while the Ticket is executing", () => {
@@ -54,9 +54,20 @@ describe("retryQueuedBanner", () => {
       title: "Reply retried by Olive Operator, just now. Queued.",
       lines: ["It goes out again as a new send; nothing on the order runs again.", "The Ticket is answered when it's sent."],
     });
-    expect(retryQueuedBanner({ ticket: { status: "executing" }, actions: replies("executing"), retries }, { now: at(600), formatTime })?.title).toBe(
+    expect(retryQueuedBanner({ ticket: { status: "executing" }, actions: replies("executing"), retries }, { now: at(600), formatTime, replyDeferralHours: 24 })?.title).toBe(
       "Reply retried by Olive Operator, 14:00. Queued.",
     );
+  });
+
+  it("says the retried reply is waiting for the Inbox, since when and when it gives up, while the Inbox is disconnected", () => {
+    expect(retryQueuedBanner({ ticket: { status: "executing" }, actions: replies("approved", at(10)), retries }, view)).toEqual({
+      title: "Reply retried by Olive Operator, just now. The reply is waiting for the Inbox.",
+      lines: [
+        "The Inbox is disconnected, so the reply hasn't been sent. It has waited since 14:00. Reconnect the Inbox in Settings and it goes out. If it is still disconnected at 14:00, the reply won't be sent and the Ticket comes back to you.",
+        "It goes out again as a new send; nothing on the order runs again.",
+        "The Ticket is answered when it's sent.",
+      ],
+    });
   });
 
   it("is gone once the retry has run, the Ticket has moved on, or the Run was never retried", () => {

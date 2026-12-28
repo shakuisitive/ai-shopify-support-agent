@@ -31,6 +31,7 @@ function change(over: Partial<NeedsYouAction> = {}): NeedsYouAction {
     changedFields: null,
     retryOfActionId: null,
     payload: addressPayload,
+    deferredSince: null,
     ...over,
   };
 }

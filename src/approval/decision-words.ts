@@ -76,7 +76,8 @@ export function approvedBanner(
   };
 }
 
-function replyWaitingText(waiting: { since: Date; hours: number }, formatTime: FormatTime): string {
+/** Why a reply hasn't gone, since when, and when it gives up, while it waits for a disconnected Inbox. */
+export function replyWaitingText(waiting: { since: Date; hours: number }, formatTime: FormatTime): string {
   const givesUp = new Date(waiting.since.getTime() + waiting.hours * 3_600_000);
   return (
     `The Inbox is disconnected, so the reply hasn't been sent. It has waited since ${formatTime(waiting.since)}. ` +
@@ -104,6 +105,11 @@ export function rejectedBanner(
   };
 }
 
+/** When the Run's approved reply was first held back for a disconnected Inbox; null while none is waiting. */
+export function deferredReplySince(actions: readonly { kind: string; state: string; deferredSince: Date | null }[]): Date | null {
+  return actions.find((a) => a.kind === "send_reply" && a.state === "approved" && a.deferredSince !== null)?.deferredSince ?? null;
+}
+
 /** States only a claimed Action reaches (a failed one may not have been claimed, but then the Ticket has moved on). */
 const isClaimed = (state: ActionState) => state === "executing" || state === "succeeded" || state === "unknown";
 
@@ -126,7 +132,7 @@ export function resultBanner(
 ): ResultBanner | null {
   const { decision } = card;
   if (decision.kind === "approved" && ticket.status === "executing") {
-    const deferred = card.actions.find((a) => a.kind === "send_reply" && a.state === "approved" && a.deferredSince !== null);
+    const deferredSince = deferredReplySince(card.actions);
     return {
       kind: "approved",
       banner: approvedBanner(decision, {
@@ -135,7 +141,7 @@ export function resultBanner(
         steps: card.planSteps.map((step) => step.title),
         // The executor re-checks the order only before the Run's first claim.
         hasOrder: card.snapshot !== null && !card.actions.some((a) => isClaimed(a.state)),
-        replyWaiting: deferred?.deferredSince ? { since: deferred.deferredSince, hours: view.replyDeferralHours } : null,
+        replyWaiting: deferredSince ? { since: deferredSince, hours: view.replyDeferralHours } : null,
       }),
     };
   }

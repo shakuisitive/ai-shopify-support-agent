@@ -1,4 +1,4 @@
-import { whenText, type FormatTime } from "./decision-words";
+import { deferredReplySince, replyWaitingText, whenText, type FormatTime } from "./decision-words";
 import { INBOX_DISCONNECTED_NOTE } from "./needs-you";
 import type { RetrySendResult } from "./retry-send";
 
@@ -34,23 +34,27 @@ export interface RetryQueuedBanner {
 
 /**
  * The green banner while a retried reply waits to go out: who retried it, when, and that it is
- * queued. Null unless the Ticket is `executing` on a retry that hasn't run yet.
+ * queued, or, while it waits for a disconnected Inbox, since when and when it gives up. Null unless
+ * the Ticket is `executing` on a retry that hasn't run yet.
  */
 export function retryQueuedBanner(
   input: {
     ticket: { status: string };
-    actions: readonly { id: string; kind: string; state: string; retryOfActionId: string | null }[];
+    actions: readonly { id: string; kind: string; state: string; retryOfActionId: string | null; deferredSince: Date | null }[];
     /** Each retry's Operator and time, by the new Action's id. */
     retries: ReadonlyMap<string, { by: string; at: Date }>;
   },
-  view: { now: Date; formatTime: FormatTime },
+  /** `replyDeferralHours`: `REPLY_DEFERRAL_HOURS`, for when a waiting reply gives up. */
+  view: { now: Date; formatTime: FormatTime; replyDeferralHours: number },
 ): RetryQueuedBanner | null {
   if (input.ticket.status !== "executing") return null;
   const waiting = input.actions.find((a) => a.retryOfActionId !== null && (a.state === "approved" || a.state === "executing"));
   const retry = waiting ? input.retries.get(waiting.id) : undefined;
-  if (!retry) return null;
+  if (!waiting || !retry) return null;
+  const since = deferredReplySince([waiting]);
+  const lines = ["It goes out again as a new send; nothing on the order runs again.", "The Ticket is answered when it's sent."];
   return {
-    title: `Reply retried by ${retry.by}, ${whenText(retry.at, view.now, view.formatTime)}. Queued.`,
-    lines: ["It goes out again as a new send; nothing on the order runs again.", "The Ticket is answered when it's sent."],
+    title: `Reply retried by ${retry.by}, ${whenText(retry.at, view.now, view.formatTime)}. ${since ? "The reply is waiting for the Inbox." : "Queued."}`,
+    lines: since ? [replyWaitingText({ since, hours: view.replyDeferralHours }, view.formatTime), ...lines] : lines,
   };
 }

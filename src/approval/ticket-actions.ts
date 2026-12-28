@@ -16,6 +16,7 @@ export const NEEDS_YOU_ACTION_COLUMNS = {
   changedFields: actions.changedFields,
   retryOfActionId: actions.retryOfActionId,
   payload: actions.payload,
+  deferredSince: actions.deferredSince,
 };
 
 /**

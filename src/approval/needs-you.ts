@@ -23,6 +23,8 @@ export interface NeedsYouAction {
   retryOfActionId: string | null;
   /** The stored payload text, for the order it acts on. */
   payload: string;
+  /** For an approved reply: when it was first held back for a disconnected Inbox; else null. */
+  deferredSince: Date | null;
 }
 
 /** An Operator's "It happened" / "It didn't happen" on an Action, from the audit trail. */
