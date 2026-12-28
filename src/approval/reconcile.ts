@@ -39,13 +39,31 @@ export interface ReconcileResult {
   read: string;
 }
 
-/** A stored `reconcile_result` read back, or null when it isn't one. */
+const REFUND_RESENT = "Sent again with the same key, Shopify confirmed the refund";
+const REFUND_FOUND = "The order has the refund this Action made";
+const REFUND_NOT_FOUND = "The order has no refund from this Action";
+
+/**
+ * A stored `read` in plain words. Refund checks once stored Shopify's refund ids in their text; those
+ * rows read as the words written today, and any other Shopify id left in a read becomes "a refund",
+ * "the order" or "an item".
+ */
+const SHOPIFY_ID_WORDS: Record<string, string> = { Refund: "a refund", Order: "the order" };
+
+function plainRead(read: string): string {
+  if (/^Resent with the same key, Shopify returned refund \S+$/.test(read)) return REFUND_RESENT;
+  if (/^The order has refund \S+ with this Action's id in its note$/.test(read)) return REFUND_FOUND;
+  if (read === "The order has no refund with this Action's id in its note") return REFUND_NOT_FOUND;
+  return read.replace(/gid:\/\/shopify\/(\w+)\/\S+/g, (_, type: string) => SHOPIFY_ID_WORDS[type] ?? "an item");
+}
+
+/** A stored `reconcile_result` read back, with its `read` in plain words, or null when it isn't one. */
 export function readReconcileResult(value: unknown): ReconcileResult | null {
   if (typeof value !== "object" || value === null) return null;
   const { checkedAt, outcome, read } = value as Record<string, unknown>;
   if (typeof checkedAt !== "string" || typeof read !== "string") return null;
   if (outcome !== "confirmed" && outcome !== "not_confirmed" && outcome !== "couldnt_check") return null;
-  return { checkedAt, outcome, read };
+  return { checkedAt, outcome, read: plainRead(read) };
 }
 
 export type ReconcileOutcome =
@@ -169,13 +187,13 @@ async function check(action: Action, claimedAt: Date, deps: ReconcileCheckDeps):
       if (deps.now().getTime() < claimedAt.getTime() + KEY_WINDOW_MS) {
         // The stored payload as stored: the same key with the same request is the same refund.
         const { refundId } = await deps.store.createRefund(payload);
-        return { confirmed: true, read: `Resent with the same key, Shopify returned refund ${refundId}`, outsideRef: refundId };
+        return { confirmed: true, read: REFUND_RESENT, outsideRef: refundId };
       }
       const refunds = await deps.store.findRefundsByNote(payload.variables.input.orderId, action.id);
       const [refund] = refunds;
       return refund
-        ? { confirmed: true, read: `The order has refund ${refund.id} with this Action's id in its note`, outsideRef: refund.id }
-        : { confirmed: false, read: "The order has no refund with this Action's id in its note" };
+        ? { confirmed: true, read: REFUND_FOUND, outsideRef: refund.id }
+        : { confirmed: false, read: REFUND_NOT_FOUND };
     }
     case "send_reply": {
       const [ticket] = await deps.db.select({ threadId: tickets.gmailThreadId }).from(tickets).where(eq(tickets.id, action.ticketId));

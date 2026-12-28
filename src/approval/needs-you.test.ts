@@ -139,6 +139,33 @@ describe("needsYouView, a change or reply that didn't go through", () => {
     expect(unchecked.lines).toEqual(["Not checked yet."]);
   });
 
+  it("words a refund check stored with Shopify's refund id plainly", () => {
+    const view = outcome({
+      actions: [
+        change({
+          state: "unknown",
+          reconcileResult: {
+            checkedAt: at(20).toISOString(),
+            outcome: "not_confirmed",
+            read: "The order has no refund with this Action's id in its note",
+          },
+        }),
+        change({
+          state: "succeeded",
+          reconcileResult: {
+            checkedAt: at(20).toISOString(),
+            outcome: "confirmed",
+            read: "The order has refund gid://shopify/Refund/991 with this Action's id in its note",
+          },
+        }),
+      ],
+    });
+    const lines = view.items.flatMap((item) => item.lines).join("\n");
+    expect(lines).toContain("Last check: The order has no refund from this Action");
+    expect(lines).toContain("A later check confirmed it, t+20m: The order has the refund this Action made");
+    expect(lines).not.toContain("gid://");
+  });
+
   it("says plainly that a change a later check confirmed happened, that the reply was not sent, and to reply from Gmail", () => {
     const view = outcome({
       actions: [

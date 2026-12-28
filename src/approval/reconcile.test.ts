@@ -13,7 +13,7 @@ import { policyConfig } from "../store/policy/config";
 import type { RefundOrderPayload } from "../store/writes";
 import { decideRun } from "./decide-run";
 import { executeRun, type ExecuteRunDeps } from "./execute-run";
-import { reconcileAction, type ReconcileDeps } from "./reconcile";
+import { readReconcileResult, reconcileAction, type ReconcileDeps } from "./reconcile";
 import { actionsOf, anOperator, cannedResult, customerWrites, REFUND_REPLY, refundResult, runWith } from "./testing/canned-runs";
 import { recordingJobs } from "./testing/recording-jobs";
 import { snapshotOf } from "./testing/snapshot";
@@ -222,7 +222,11 @@ describe("reconciling a refund", () => {
     const [refund, reply] = await actionsOf(db(), runId);
     expect(w.refunds).toHaveLength(2);
     for (const sent of w.refunds) expect(JSON.stringify(sent)).toBe(refund!.payload);
-    expect(refund).toMatchObject({ state: "succeeded", outsideRef: "gid://shopify/Refund/fake-1", reconcileResult: { outcome: "confirmed" } });
+    expect(refund).toMatchObject({
+      state: "succeeded",
+      outsideRef: "gid://shopify/Refund/fake-1",
+      reconcileResult: { outcome: "confirmed", read: "Sent again with the same key, Shopify confirmed the refund" },
+    });
     expect(await w.store.findRefundsByNote(mugOrder.id, refund!.id)).toHaveLength(1);
     expect(reply!.state).toBe("succeeded");
     expect((await outboundOf(ticketId)).map((m) => m.text)).toEqual([REFUND_REPLY]);
@@ -243,7 +247,11 @@ describe("reconciling a refund", () => {
 
     expect(w.refunds).toHaveLength(sentBefore);
     const [refund] = await actionsOf(db(), runId);
-    expect(refund).toMatchObject({ state: "succeeded", outsideRef: "gid://shopify/Refund/fake-1", reconcileResult: { outcome: "confirmed" } });
+    expect(refund).toMatchObject({
+      state: "succeeded",
+      outsideRef: "gid://shopify/Refund/fake-1",
+      reconcileResult: { outcome: "confirmed", read: "The order has the refund this Action made" },
+    });
   });
 
   it("after 24 hours leaves a refund the order doesn't carry unknown, never resending it", async () => {
@@ -259,9 +267,24 @@ describe("reconciling a refund", () => {
     expect(w.refunds).toHaveLength(sentBefore);
     expect((await actionsOf(db(), runId))[0]).toMatchObject({
       state: "unknown",
-      reconcileResult: { outcome: "not_confirmed", read: "The order has no refund with this Action's id in its note" },
+      reconcileResult: { outcome: "not_confirmed", read: "The order has no refund from this Action" },
     });
     expect(await ticketOf(ticketId)).toMatchObject({ status: "needs_operator", statusReasonCode: "action_failed" });
+  });
+});
+
+describe("readReconcileResult", () => {
+  it("reads a refund check stored with Shopify's refund ids in plain words", () => {
+    const stored = (read: string) => readReconcileResult({ checkedAt: "2026-12-27T09:00:00.000Z", outcome: "confirmed", read })?.read;
+    expect(stored("Resent with the same key, Shopify returned refund gid://shopify/Refund/991")).toBe(
+      "Sent again with the same key, Shopify confirmed the refund",
+    );
+    expect(stored("The order has refund gid://shopify/Refund/991 with this Action's id in its note")).toBe(
+      "The order has the refund this Action made",
+    );
+    expect(stored("The order has no refund with this Action's id in its note")).toBe("The order has no refund from this Action");
+    expect(stored("Shopify listed gid://shopify/Refund/991 twice")).toBe("Shopify listed a refund twice");
+    expect(stored("The order is not cancelled")).toBe("The order is not cancelled");
   });
 });
 
