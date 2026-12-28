@@ -42,37 +42,60 @@ describe("retryNotice", () => {
 });
 
 describe("retryQueuedBanner", () => {
-  const view = { now: at(30), formatTime, replyDeferralHours: 24 };
+  const queued = { kind: "queued" } as const;
+  const view = { now: at(30), formatTime, replyDeferralHours: 24, stage: queued };
   const retries = new Map([[RETRY, { by: "Olive Operator", at: at(0) }]]);
   const replies = (retryState: string, deferredSince: Date | null = null) => [
     { id: FAILED, kind: "send_reply" as const, state: "failed", retryOfActionId: null, deferredSince: null },
     { id: RETRY, kind: "send_reply" as const, state: retryState, retryOfActionId: FAILED, deferredSince },
   ];
+  const AGAIN = "It goes out again as a new send; nothing on the order runs again.";
+  const WAITING =
+    "The Inbox is disconnected, so the reply hasn't been sent. It has waited since 14:00. Reconnect the Inbox in Settings and it goes out. If it is still disconnected at 14:00, the reply won't be sent and the Ticket comes back to you.";
 
   it("says who retried the reply, that it is queued, and what happens next while the Ticket is executing", () => {
-    expect(retryQueuedBanner({ ticket: { status: "executing" }, actions: replies("approved"), retries }, view)).toEqual({
-      title: "Reply retried by Olive Operator, just now. Queued.",
-      lines: ["It goes out again as a new send; nothing on the order runs again.", "The Ticket is answered when it's sent."],
-    });
-    expect(retryQueuedBanner({ ticket: { status: "executing" }, actions: replies("executing"), retries }, { now: at(600), formatTime, replyDeferralHours: 24 })?.title).toBe(
-      "Reply retried by Olive Operator, 14:00. Queued.",
-    );
+    const banner = retryQueuedBanner({ ticket: { status: "executing" }, actions: replies("approved"), retries }, view);
+    expect(banner?.title.text).toBe("Reply retried by Olive Operator, just now. Queued.");
+    expect(banner?.note.text).toBe("It hasn't been sent yet. The Ticket is answered when it's sent.");
+    expect(banner?.lines).toEqual([AGAIN]);
+    const later = retryQueuedBanner({ ticket: { status: "executing" }, actions: replies("approved"), retries }, { ...view, now: at(600) });
+    expect(later?.title.text).toBe("Reply retried by Olive Operator, 14:00. Queued.");
+  });
+
+  it("says the retried reply is being sent once the executor has it", () => {
+    const banner = retryQueuedBanner({ ticket: { status: "executing" }, actions: replies("executing"), retries }, { ...view, stage: { kind: "running" } });
+    expect(banner?.title.text).toBe("Reply retried by Olive Operator, just now. Running.");
+    expect(banner?.note.text).toBe("It's being sent now. The Ticket is answered when it's sent, or comes back to you if it fails.");
   });
 
   it("says the retried reply is waiting for the Inbox, since when and when it gives up, while the Inbox is disconnected", () => {
-    expect(retryQueuedBanner({ ticket: { status: "executing" }, actions: replies("approved", at(10)), retries }, view)).toEqual({
-      title: "Reply retried by Olive Operator, just now. The reply is waiting for the Inbox.",
-      lines: [
-        "The Inbox is disconnected, so the reply hasn't been sent. It has waited since 14:00. Reconnect the Inbox in Settings and it goes out. If it is still disconnected at 14:00, the reply won't be sent and the Ticket comes back to you.",
-        "It goes out again as a new send; nothing on the order runs again.",
-        "The Ticket is answered when it's sent.",
-      ],
-    });
+    const banner = retryQueuedBanner(
+      { ticket: { status: "executing" }, actions: replies("approved", at(10)), retries },
+      { ...view, stage: { kind: "waiting", since: at(10) } },
+    );
+    expect(banner?.title.text).toBe("Reply retried by Olive Operator, just now. The reply is waiting for the Inbox.");
+    expect(banner?.note.text).toBe(WAITING);
+    expect(banner?.lines).toEqual([AGAIN]);
   });
 
-  it("is gone once the retry has run, the Ticket has moved on, or the Run was never retried", () => {
-    expect(retryQueuedBanner({ ticket: { status: "executing" }, actions: replies("succeeded"), retries }, view)).toBeNull();
-    expect(retryQueuedBanner({ ticket: { status: "answered" }, actions: replies("approved"), retries }, view)).toBeNull();
+  it("carries every version of its title and note, so the banner keeps its size as the retry moves on", () => {
+    const banner = retryQueuedBanner({ ticket: { status: "executing" }, actions: replies("approved"), retries }, view);
+    expect(banner?.title.versions).toHaveLength(3);
+    expect(banner?.note.versions).toEqual([
+      "It hasn't been sent yet. The Ticket is answered when it's sent.",
+      "It's being sent now. The Ticket is answered when it's sent, or comes back to you if it fails.",
+      WAITING,
+    ]);
+  });
+
+  it("stays, running, after the retry was sent until the Ticket is answered", () => {
+    const banner = retryQueuedBanner({ ticket: { status: "executing" }, actions: replies("succeeded"), retries }, { ...view, stage: { kind: "running" } });
+    expect(banner?.title.text).toBe("Reply retried by Olive Operator, just now. Running.");
+  });
+
+  it("is gone once the Ticket has moved on, or the Run was never retried", () => {
+    expect(retryQueuedBanner({ ticket: { status: "answered" }, actions: replies("succeeded"), retries }, { ...view, stage: { kind: "done" } })).toBeNull();
+    expect(retryQueuedBanner({ ticket: { status: "needs_operator" }, actions: replies("failed"), retries }, { ...view, stage: { kind: "came_back" } })).toBeNull();
     expect(retryQueuedBanner({ ticket: { status: "executing" }, actions: replies("approved").slice(0, 1), retries }, view)).toBeNull();
   });
 });

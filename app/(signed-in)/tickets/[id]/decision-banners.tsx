@@ -1,21 +1,37 @@
-import type { ApprovedBanner, RejectedBanner } from "../../../../src/approval/decision-words";
+import { cn } from "cn";
+import type { ApprovedBanner, LiveText, RejectedBanner } from "../../../../src/approval/decision-words";
 import type { RetryQueuedBanner } from "../../../../src/approval/retry-words";
 
-/** Green, after approve: who and when, queued (or why the reply waits for the Inbox), the steps in order and that the order is re-checked first. */
+/**
+ * Text that moves on with the Run. Every version sits in the same grid cell and only the current
+ * one is visible, so the slot always has the tallest version's height and nothing below it jumps.
+ */
+function LiveTextView({ live, className }: { live: LiveText; className?: string }) {
+  return (
+    <div className={cn("grid", className)}>
+      {live.versions.map((version, i) => (
+        <p key={i} aria-hidden={version !== live.text} className={cn("[grid-area:1/1]", version !== live.text && "invisible")}>
+          {version}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** Green, after approve: who and when, the stage (queued, running, waiting for the Inbox), the steps in order and what happens next. */
 export function ApprovedBannerView({ banner }: { banner: ApprovedBanner }) {
   return (
-    <div role="status" className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
-      <p className="font-semibold">
-        <span aria-hidden>✓ </span>
-        {banner.title}
-      </p>
-      {banner.waiting ? <p className="mt-1.5 font-medium">{banner.waiting}</p> : null}
+    <div role="status" data-banner="approved" className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
+      <div className="flex gap-1 font-semibold">
+        <span aria-hidden>✓</span>
+        <LiveTextView live={banner.title} className="min-w-0 flex-1" />
+      </div>
       <ol className="mt-1.5 list-decimal space-y-0.5 pl-5">
         {banner.steps.map((step, i) => (
           <li key={i}>{step}</li>
         ))}
       </ol>
-      {banner.recheck ? <p className="mt-1.5 text-emerald-800">{banner.recheck}</p> : null}
+      <LiveTextView live={banner.note} className="mt-1.5 text-emerald-800" />
     </div>
   );
 }
@@ -34,14 +50,15 @@ export function RejectedBannerView({ banner }: { banner: RejectedBanner }) {
   );
 }
 
-/** Green, while a retried reply waits to go out: who retried it, when, and that it is queued. */
+/** Green, while a retried reply goes out: who retried it, when, the stage it is at and what happens next. */
 export function RetryQueuedBannerView({ banner }: { banner: RetryQueuedBanner }) {
   return (
-    <div role="status" className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
-      <p className="font-semibold">
-        <span aria-hidden>✓ </span>
-        {banner.title}
-      </p>
+    <div role="status" data-banner="retry" className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
+      <div className="flex gap-1 font-semibold">
+        <span aria-hidden>✓</span>
+        <LiveTextView live={banner.title} className="min-w-0 flex-1" />
+      </div>
+      <LiveTextView live={banner.note} className="mt-1 text-emerald-800" />
       {banner.lines.map((line) => (
         <p key={line} className="mt-1 text-emerald-800">
           {line}

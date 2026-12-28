@@ -1,6 +1,6 @@
-import type { ActionState } from "../db/schema";
 import type { RejectReason } from "../ledger/audit-entries";
 import type { DecideRunResult } from "./decide-run";
+import type { ExecutionStage, LiveStage } from "./execution-stage";
 import { EDITED_REPLY_MAX_CHARS } from "./reply-edit";
 import type { CardAction, RunCard } from "./run-card";
 import type { RunDecision } from "./run-decision";
@@ -36,19 +36,52 @@ export function refusalText(refusal: DecisionRefusal, formatTime: FormatTime): s
   }
 }
 
-export interface ApprovedBanner {
-  title: string;
-  /** The plan's steps in order. */
-  steps: readonly string[];
-  /** Null when the Run read no order, so there is none to re-check. */
-  recheck: string | null;
-  /** The mark on an edited reply, or null when the draft goes out as written. */
-  editedBy: string | null;
-  /** Why the reply hasn't gone, since when and when it gives up, while it waits for a disconnected Inbox; else null. */
-  waiting: string | null;
+/** Banner text that changes as the Run moves on, with every version it can take, so the banner keeps the tallest one's height. */
+export interface LiveText {
+  text: string;
+  versions: readonly string[];
 }
 
-/** The green banner after a Run's plan was approved: who, when, the steps, and that it is queued. */
+/**
+ * `words` for the stage now, and for each stage a still-executing Run can be in. The waiting version
+ * the Run isn't in uses `now` as its start, which reads as long as the real one.
+ */
+export function liveText(stage: LiveStage, now: Date, words: (stage: LiveStage) => string): LiveText {
+  const stages: LiveStage[] = [{ kind: "queued" }, { kind: "running" }, stage.kind === "waiting" ? stage : { kind: "waiting", since: now }];
+  return { text: words(stage), versions: stages.map(words) };
+}
+
+/** The title's last sentence for each stage. */
+export function stageTitleWord(stage: LiveStage): string {
+  switch (stage.kind) {
+    case "queued":
+      return "Queued.";
+    case "running":
+      return "Running.";
+    case "waiting":
+      return "The reply is waiting for the Inbox.";
+  }
+}
+
+/** A Ticket stage at or after the executor starts, as the green banners show it; null once it has moved on. */
+export function liveStageOf(stage: ExecutionStage | null): LiveStage | null {
+  return stage && (stage.kind === "queued" || stage.kind === "running" || stage.kind === "waiting") ? stage : null;
+}
+
+const RECHECK = "The order is re-checked first. If it changed since the agent looked, nothing runs and the Ticket comes back to you.";
+
+export interface ApprovedBanner {
+  /** Who and when, then the stage: queued, running or waiting for the Inbox. */
+  title: LiveText;
+  /** The plan's steps in order. */
+  steps: readonly string[];
+  /** What happens next at this stage: the order re-check while queued, what running leads to, or the Inbox wait. */
+  note: LiveText;
+  /** The mark on an edited reply, or null when the draft goes out as written. */
+  editedBy: string | null;
+}
+
+/** The green banner after a Run's plan was approved: who, when, the steps, and where the executor is with them. */
 export function approvedBanner(
   decision: Pick<Extract<RunDecision, { kind: "approved" }>, "by" | "byOperatorId" | "at">,
   view: {
@@ -57,22 +90,30 @@ export function approvedBanner(
     formatTime: FormatTime;
     edited: boolean;
     steps: readonly string[];
+    /** Whether the Run read an order, so the executor re-checks it before the first step. */
     hasOrder: boolean;
-    /** The reply's wait for a disconnected Inbox: since its first deferral, giving up `hours` later. */
-    replyWaiting?: { since: Date; hours: number } | null;
+    stage: LiveStage;
+    /** `REPLY_DEFERRAL_HOURS`, for when a waiting reply gives up. */
+    replyDeferralHours: number;
   },
 ): ApprovedBanner {
   const mine = decision.byOperatorId === view.viewerId;
   const withEdit = view.edited ? (mine ? " with your edited reply" : " with an edited reply") : "";
-  const waiting = view.replyWaiting ?? null;
+  const who = `Approved${withEdit} by ${decision.by}, ${whenText(decision.at, view.now, view.formatTime)}.`;
   return {
-    title: `Approved${withEdit} by ${decision.by}, ${whenText(decision.at, view.now, view.formatTime)}. ${waiting ? "The reply is waiting for the Inbox." : "Queued."}`,
+    title: liveText(view.stage, view.now, (stage) => `${who} ${stageTitleWord(stage)}`),
     steps: view.steps,
-    recheck: view.hasOrder
-      ? "The order is re-checked first. If it changed since the agent looked, nothing runs and the Ticket comes back to you."
-      : null,
+    note: liveText(view.stage, view.now, (stage) => {
+      switch (stage.kind) {
+        case "queued":
+          return view.hasOrder ? RECHECK : "Nothing has run yet.";
+        case "running":
+          return "The steps are running now. When they finish the Ticket is answered, or it comes back to you if one fails.";
+        case "waiting":
+          return replyWaitingText({ since: stage.since, hours: view.replyDeferralHours }, view.formatTime);
+      }
+    }),
     editedBy: view.edited ? `Edited by ${mine ? "you" : decision.by}` : null,
-    waiting: waiting ? replyWaitingText(waiting, view.formatTime) : null,
   };
 }
 
@@ -110,38 +151,34 @@ export function deferredReplySince(actions: readonly { kind: string; state: stri
   return actions.find((a) => a.kind === "send_reply" && a.state === "approved" && a.deferredSince !== null)?.deferredSince ?? null;
 }
 
-/** States only a claimed Action reaches (a failed one may not have been claimed, but then the Ticket has moved on). */
-const isClaimed = (state: ActionState) => state === "executing" || state === "succeeded" || state === "unknown";
-
 export type ResultBanner = { kind: "approved"; banner: ApprovedBanner } | { kind: "rejected"; banner: RejectedBanner };
 
 /**
  * The result banner over the Ticket's latest Run while the Ticket is where that decision put it:
- * approved and executing, or rejected and needing the Operator because of the rejection. Null
- * otherwise, so once the Ticket moves on (answered, reopened, another reason) the page shows it as
- * usual.
+ * approved and executing, at the Run's stage, or rejected and needing the Operator because of the
+ * rejection. Null otherwise, so once the Ticket moves on (answered, back to Needs you, reopened)
+ * the page shows it as usual.
  */
 export function resultBanner(
   card: Pick<RunCard, "decision" | "snapshot"> & {
-    actions: readonly Pick<CardAction, "kind" | "state" | "editedText" | "deferredSince">[];
+    actions: readonly Pick<CardAction, "kind" | "editedText">[];
     planSteps: readonly { title: string }[];
   },
   ticket: { status: string; statusReasonCode: string | null },
-  /** `replyDeferralHours`: `REPLY_DEFERRAL_HOURS`, for when a waiting reply gives up. */
-  view: { viewerId: string; now: Date; formatTime: FormatTime; replyDeferralHours: number },
+  /** `stage`: the Run's `executionStage`, the same one the Ticket header shows. `replyDeferralHours`: `REPLY_DEFERRAL_HOURS`. */
+  view: { viewerId: string; now: Date; formatTime: FormatTime; replyDeferralHours: number; stage: ExecutionStage | null },
 ): ResultBanner | null {
   const { decision } = card;
-  if (decision.kind === "approved" && ticket.status === "executing") {
-    const deferredSince = deferredReplySince(card.actions);
+  const stage = liveStageOf(view.stage);
+  if (decision.kind === "approved" && ticket.status === "executing" && stage) {
     return {
       kind: "approved",
       banner: approvedBanner(decision, {
         ...view,
+        stage,
         edited: card.actions.some((a) => a.editedText !== null),
         steps: card.planSteps.map((step) => step.title),
-        // The executor re-checks the order only before the Run's first claim.
-        hasOrder: card.snapshot !== null && !card.actions.some((a) => isClaimed(a.state)),
-        replyWaiting: deferredSince ? { since: deferredSince, hours: view.replyDeferralHours } : null,
+        hasOrder: card.snapshot !== null,
       }),
     };
   }

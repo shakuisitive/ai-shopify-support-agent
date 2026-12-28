@@ -1,3 +1,4 @@
+import type { ExecutionStage } from "../../../src/approval/execution-stage";
 import type { TicketStatus } from "../../../src/db/schema";
 
 const STATUS_WORDS: Record<TicketStatus, { text: string; tone: string }> = {
@@ -10,10 +11,12 @@ const STATUS_WORDS: Record<TicketStatus, { text: string; tone: string }> = {
 };
 
 /**
- * A Ticket's status in plain words with its text colour. `replyWaiting`: an approved reply is held
- * back for a disconnected Inbox, which an executing Ticket says instead of "queued".
+ * A Ticket's status in plain words with its text colour. `stage`: the Run's `executionStage`, the
+ * same one the green banner shows, so an executing Ticket says queued, running or that its reply
+ * is waiting for the Inbox in step with it.
  */
-export function ticketStatusWords(status: TicketStatus, input: { replyWaiting: boolean }): { text: string; tone: string } {
-  if (status === "executing" && input.replyWaiting) return { text: "Approved, reply waiting for the Inbox", tone: "text-amber-700" };
+export function ticketStatusWords(status: TicketStatus, input: { stage: ExecutionStage | null }): { text: string; tone: string } {
+  if (status === "executing" && input.stage?.kind === "running") return { text: "Approved, running", tone: "text-emerald-700" };
+  if (status === "executing" && input.stage?.kind === "waiting") return { text: "Approved, reply waiting for the Inbox", tone: "text-amber-700" };
   return STATUS_WORDS[status];
 }

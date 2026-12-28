@@ -1,4 +1,5 @@
-import { deferredReplySince, replyWaitingText, whenText, type FormatTime } from "./decision-words";
+import { liveStageOf, liveText, replyWaitingText, stageTitleWord, whenText, type FormatTime, type LiveText } from "./decision-words";
+import type { ExecutionStage } from "./execution-stage";
 import { INBOX_DISCONNECTED_NOTE } from "./needs-you";
 import type { RetrySendResult } from "./retry-send";
 
@@ -28,33 +29,45 @@ export function retryNotice(result: RetrySendResult | { ok: false; why: "unreada
 }
 
 export interface RetryQueuedBanner {
-  title: string;
+  /** Who retried it and when, then the stage: queued, running or waiting for the Inbox. */
+  title: LiveText;
+  /** What happens next at this stage, or since when it waits and when it gives up. */
+  note: LiveText;
   lines: string[];
 }
 
 /**
- * The green banner while a retried reply waits to go out: who retried it, when, and that it is
- * queued, or, while it waits for a disconnected Inbox, since when and when it gives up. Null unless
- * the Ticket is `executing` on a retry that hasn't run yet.
+ * The green banner while a retried reply goes out: who retried it, when, and the stage it is at,
+ * the same stages an approved plan moves through. Null unless the Ticket is `executing` on a retry.
  */
 export function retryQueuedBanner(
   input: {
     ticket: { status: string };
-    actions: readonly { id: string; kind: string; state: string; retryOfActionId: string | null; deferredSince: Date | null }[];
+    actions: readonly { id: string; retryOfActionId: string | null }[];
     /** Each retry's Operator and time, by the new Action's id. */
     retries: ReadonlyMap<string, { by: string; at: Date }>;
   },
-  /** `replyDeferralHours`: `REPLY_DEFERRAL_HOURS`, for when a waiting reply gives up. */
-  view: { now: Date; formatTime: FormatTime; replyDeferralHours: number },
+  /** `stage`: the Run's `executionStage`, the same one the Ticket header shows. `replyDeferralHours`: `REPLY_DEFERRAL_HOURS`. */
+  view: { now: Date; formatTime: FormatTime; replyDeferralHours: number; stage: ExecutionStage | null },
 ): RetryQueuedBanner | null {
-  if (input.ticket.status !== "executing") return null;
-  const waiting = input.actions.find((a) => a.retryOfActionId !== null && (a.state === "approved" || a.state === "executing"));
-  const retry = waiting ? input.retries.get(waiting.id) : undefined;
-  if (!waiting || !retry) return null;
-  const since = deferredReplySince([waiting]);
-  const lines = ["It goes out again as a new send; nothing on the order runs again.", "The Ticket is answered when it's sent."];
+  const stage = liveStageOf(view.stage);
+  if (input.ticket.status !== "executing" || !stage) return null;
+  const latest = input.actions.findLast((a) => a.retryOfActionId !== null);
+  const retry = latest ? input.retries.get(latest.id) : undefined;
+  if (!retry) return null;
+  const who = `Reply retried by ${retry.by}, ${whenText(retry.at, view.now, view.formatTime)}.`;
   return {
-    title: `Reply retried by ${retry.by}, ${whenText(retry.at, view.now, view.formatTime)}. ${since ? "The reply is waiting for the Inbox." : "Queued."}`,
-    lines: since ? [replyWaitingText({ since, hours: view.replyDeferralHours }, view.formatTime), ...lines] : lines,
+    title: liveText(stage, view.now, (s) => `${who} ${stageTitleWord(s)}`),
+    note: liveText(stage, view.now, (s) => {
+      switch (s.kind) {
+        case "queued":
+          return "It hasn't been sent yet. The Ticket is answered when it's sent.";
+        case "running":
+          return "It's being sent now. The Ticket is answered when it's sent, or comes back to you if it fails.";
+        case "waiting":
+          return replyWaitingText({ since: s.since, hours: view.replyDeferralHours }, view.formatTime);
+      }
+    }),
+    lines: ["It goes out again as a new send; nothing on the order runs again."],
   };
 }

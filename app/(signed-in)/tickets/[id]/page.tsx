@@ -2,7 +2,8 @@ import { cn } from "cn";
 import { notFound } from "next/navigation";
 import { REJECT_NOTE_MAX_CHARS } from "../../../../src/approval/decision-form";
 import { costBreakdown } from "../../../../src/approval/cost-breakdown";
-import { deferredReplySince, resultBanner } from "../../../../src/approval/decision-words";
+import { resultBanner } from "../../../../src/approval/decision-words";
+import { executionStage } from "../../../../src/approval/execution-stage";
 import { resolutionStrip, type ResolutionStrip } from "../../../../src/approval/resolution-words";
 import { inboxAddressOf, needsYouView, outcomeItem } from "../../../../src/approval/needs-you";
 import { retryQueuedBanner } from "../../../../src/approval/retry-words";
@@ -62,12 +63,16 @@ export default async function TicketPage({
   // Right after a decision the card stays, faded, under its result banner, until the Ticket moves on.
   // A retried reply waiting to go out has its own banner in place of the plan's approval.
   const { SHOPIFY_STORE_DOMAIN: storeDomain, REPLY_DEFERRAL_HOURS: replyDeferralHours } = env;
+  // One stage for the header and the green banner, so they always agree; each auto-refresh reads it again.
+  const stage = executionStage(ticket.status, runView.actions);
   const retried = retryQueuedBanner(
     { ticket, actions: runView.actions, retries: runView.retries },
-    { now, formatTime: formatStoreTime, replyDeferralHours },
+    { now, formatTime: formatStoreTime, replyDeferralHours, stage },
   );
   const decided =
-    card && !pending && !retried ? resultBanner(card, ticket, { viewerId: operator.id, now, formatTime: formatStoreTime, replyDeferralHours }) : null;
+    card && !pending && !retried
+      ? resultBanner(card, ticket, { viewerId: operator.id, now, formatTime: formatStoreTime, replyDeferralHours, stage })
+      : null;
   const itemWords = { settlements: runView.settlements, storeDomain, formatTime: formatStoreTime };
   // Why the Ticket came back to the Operator; a rejected plan shows as its banner instead.
   const inbox = await currentInboxStatus();
@@ -105,7 +110,7 @@ export default async function TicketPage({
           <span data-slot="route" className="contents">
             {route ? <RoutePill route={route} /> : null}
           </span>
-          <StatusText status={ticket.status} replyWaiting={deferredReplySince(runView.actions) !== null} />
+          <StatusText status={ticket.status} stage={stage} />
           <span
             className="ml-auto min-w-0 truncate text-sm text-slate-500"
             title={`${ticket.customerName ?? ticket.customerEmail} · ${ticket.customerEmail}`}
