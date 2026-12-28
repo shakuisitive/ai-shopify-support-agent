@@ -5,10 +5,10 @@ import { transitionTicketStatus } from "../inbox/status";
 import { looksLikeUuid } from "../inbox/ticket-id";
 import { appendAuditEntry, type RejectReason } from "../ledger/audit-entries";
 import { getRun } from "../ledger/runs";
-import { moveAction, type Action } from "./actions";
+import { moveAction, type Action, type ActionMoveAudit } from "./actions";
 import type { ApprovalJobs } from "./jobs";
 import { payloadVariables } from "./plan-steps";
-import { decisionOf } from "./run-card";
+import { decisionOf } from "./run-decision";
 
 /** The longest reply an Operator may approve in place of the draft. */
 export const EDITED_REPLY_MAX_CHARS = 10_000;
@@ -37,11 +37,25 @@ export type DecideRunResult =
 
 type Refusal = Extract<DecideRunResult, { ok: false }>;
 
-/** Thrown inside the transaction to roll it back; carries what to tell the Operator, or null to read it afterwards. */
+/**
+ * Thrown inside the transaction to roll it back. Carries what to tell the Operator, or
+ * `no_longer_waiting` when the plan had already left `awaiting_approval` (another decision came
+ * first, or it was withdrawn), which is read from the committed state afterwards.
+ */
 class Refused extends Error {
-  constructor(readonly refusal: Refusal | null) {
+  constructor(readonly refusal: Refusal | "no_longer_waiting") {
     super("decision refused");
   }
+}
+
+/** Where a decision moves the Actions and the Ticket, and what each Action's audit entry adds. */
+function movesFor(decision: Decision): { actionTo: "approved" | "rejected"; ticketTo: "executing" | "needs_operator"; audit?: ActionMoveAudit } {
+  if (decision.kind !== "reject") return { actionTo: "approved", ticketTo: "executing" };
+  return {
+    actionTo: "rejected",
+    ticketTo: "needs_operator",
+    audit: { note: decision.note?.trim() || null, detail: { rejectReason: decision.reason } },
+  };
 }
 
 /** The edited reply to store, trimmed, or null when it may not be sent in place of the draft. */
@@ -81,6 +95,7 @@ export async function decideRun(input: {
   const run = await getRun({ db, runId });
   if (!run) return { ok: false, why: "nothing_to_decide" };
   const operator = { by: "operator", operatorId } as const;
+  const { actionTo, ticketTo, audit } = movesFor(decision);
 
   try {
     await db.transaction(async (tx) => {
@@ -88,13 +103,11 @@ export async function decideRun(input: {
       const [ticket] = await tx.select({ status: tickets.status }).from(tickets).where(eq(tickets.id, run.ticketId)).for("update");
       const runActions = await tx.select().from(actions).where(eq(actions.runId, runId)).orderBy(asc(actions.seq));
       const waiting = runActions.filter((a) => a.state === "awaiting_approval");
-      if (waiting.length === 0) throw new Refused(null);
+      if (waiting.length === 0) throw new Refused("no_longer_waiting");
       if (ticket?.status !== "awaiting_approval") throw new Refused({ ok: false, why: "changed_since_seen" });
 
       const edited = decision.kind === "approve_edited" ? editedReply(decision.text, runActions) : null;
       if (decision.kind === "approve_edited" && edited === null) throw new Refused({ ok: false, why: "invalid_edit" });
-      const note = decision.kind === "reject" ? decision.note?.trim() || null : null;
-      const to = decision.kind === "reject" ? "rejected" : "approved";
 
       for (const action of waiting) {
         const editsThis = edited !== null && action.kind === "send_reply";
@@ -102,14 +115,14 @@ export async function decideRun(input: {
           db: tx,
           actionId: action.id,
           from: "awaiting_approval",
-          to,
+          to: actionTo,
           actor: operator,
           now,
-          changes: editsThis ? { editedText: edited, editedByOperatorId: operatorId, editedAt: now } : undefined,
-          audit: decision.kind === "reject" ? { note, detail: { rejectReason: decision.reason } } : undefined,
+          changes: editsThis ? { edit: { text: edited, byOperatorId: operatorId, at: now } } : undefined,
+          audit,
         });
         // Another decision moved it first: undo ours and report theirs.
-        if (!moved.moved) throw new Refused(null);
+        if (!moved.moved) throw new Refused("no_longer_waiting");
         if (editsThis) {
           await appendAuditEntry({
             db: tx,
@@ -132,8 +145,8 @@ export async function decideRun(input: {
         db: tx,
         ticketId: run.ticketId,
         from: "awaiting_approval",
-        to: decision.kind === "reject" ? "needs_operator" : "executing",
-        reasonCode: decision.kind === "reject" ? "rejected" : undefined,
+        to: ticketTo,
+        reasonCode: ticketTo === "needs_operator" ? "rejected" : undefined,
         actor: operator,
         now,
       });
@@ -141,10 +154,10 @@ export async function decideRun(input: {
     });
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
-    return error.refusal ?? (await whyNotWaiting(db, run));
+    return error.refusal === "no_longer_waiting" ? await whyNotWaiting(db, run) : error.refusal;
   }
 
-  if (decision.kind !== "reject") {
+  if (ticketTo === "executing") {
     // After commit. A lost send leaves the Run's Actions approved, where the sweep finds them.
     await input.jobs.executeRun({ runId }).catch(() => {});
   }

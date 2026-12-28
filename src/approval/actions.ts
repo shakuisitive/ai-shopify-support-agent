@@ -130,10 +130,15 @@ export interface ActionChanges {
   reconcileResult?: unknown;
   withdrawnBecause?: WithdrawalReason;
   changedFields?: string[];
-  /** The reply an Operator approved in place of the draft; the three are set together, only on a `send_reply`. */
-  editedText?: string;
-  editedByOperatorId?: string;
-  editedAt?: Date;
+  /** The reply an Operator approved in place of the draft, only on a `send_reply`. */
+  edit?: { text: string; byOperatorId: string; at: Date };
+}
+
+/** The columns a move's changes set; an edit fills the three edited columns together. */
+function storedChanges(changes: ActionChanges | undefined) {
+  if (!changes) return {};
+  const { edit, ...rest } = changes;
+  return edit ? { ...rest, editedText: edit.text, editedByOperatorId: edit.byOperatorId, editedAt: edit.at } : rest;
 }
 
 /** Extra facts for the move's audit entry. */
@@ -180,7 +185,7 @@ export async function moveAction(input: {
         state: to,
         stateChangedAt: now,
         ...(to === "executing" ? { claimedAt: now } : {}),
-        ...input.changes,
+        ...storedChanges(input.changes),
       })
       .where(and(eq(actions.id, input.actionId), eq(actions.state, from)))
       .returning({ ticketId: actions.ticketId, runId: actions.runId });
