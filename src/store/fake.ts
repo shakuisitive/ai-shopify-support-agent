@@ -26,7 +26,11 @@ export interface FakeStoreOptions {
   emailLookupLimit?: number;
   /** Make an operation fail as if the store could not be reached. */
   unreachable?: Partial<Record<keyof Store | keyof StoreWrites, boolean>>;
+  /** Make a write unclear, as if the answer was lost: it throws `unclear`, with the change applied or not. */
+  unclear?: Partial<Record<UnclearWrite, { applied: boolean }>>;
 }
+
+type UnclearWrite = keyof Pick<StoreWrites, "createRefund" | "startCancel" | "updateShippingAddress">;
 
 export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
   // Parsing checks each order and gives the fake its own copy. A tag becomes the eval stand-in address.
@@ -57,7 +61,7 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
   // A cancel job is not done on the first look, as with Shopify's async job.
   const jobs = new Map<string, { orderId: string; refund: boolean; looks: number; applied: boolean }>();
 
-  return {
+  const store: Store & StoreWrites = {
     async findOrdersByNumber(rawText) {
       guard("findOrdersByNumber");
       const name = normaliseOrderNumber(rawText);
@@ -277,6 +281,20 @@ export function createFakeStore(opts: FakeStoreOptions): Store & StoreWrites {
       return o.shippingAddress ? { ...o.shippingAddress } : null;
     },
   };
+  return withUnclearWrites(store, opts.unclear ?? {});
+}
+
+/** Wraps each write named in `unclear` so it throws `unclear`, after applying the change when asked to. */
+function withUnclearWrites(store: Store & StoreWrites, unclear: NonNullable<FakeStoreOptions["unclear"]>): Store & StoreWrites {
+  const wrapped = { ...store };
+  for (const [op, how] of Object.entries(unclear) as [UnclearWrite, { applied: boolean }][]) {
+    const write = store[op] as (payload: never) => Promise<unknown>;
+    (wrapped as Record<UnclearWrite, unknown>)[op] = async (payload: never) => {
+      if (how.applied) await write(payload);
+      throw new StoreError({ kind: "unclear", message: "injected fault: the answer was lost" });
+    };
+  }
+  return wrapped;
 }
 
 /** Province codes whose names Shopify returned in recorded runs (US). */
