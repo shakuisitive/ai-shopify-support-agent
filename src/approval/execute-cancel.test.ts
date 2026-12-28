@@ -237,6 +237,29 @@ describe("pollCancel", () => {
     expect(await outboundOf(ticketId)).toEqual([]);
   });
 
+  it("leaves a running cancel alone when executeRun is sent again while it is polled", async () => {
+    const { runId } = await approvedCancel();
+    const w = await world();
+    await startedCancel(w, runId);
+
+    w.setClock(at(63));
+    expect(await executeRun({ runId, deps: w.execute })).toEqual({ kind: "in_progress" });
+    expect(w.cancels).toHaveLength(1);
+    expect((await actionsOf(db(), runId)).map((a) => a.state)).toEqual(["executing", "approved"]);
+  });
+
+  it("turns a timed-out cancel unknown but leaves a Ticket the customer wrote on meanwhile in its new status", async () => {
+    const { ticketId, runId } = await approvedCancel();
+    const w = await world();
+    const cancelId = await startedCancel(w, runId);
+    await customerWrites(db(), `cancel-${threads}`, at(100));
+
+    expect(await look(w, cancelId, 7, 180, neverDone)).toEqual({ kind: "timed_out" });
+
+    expect((await actionsOf(db(), runId)).map((a) => a.state)).toEqual(["unknown", "superseded"]);
+    expect((await ticketOf(ticketId)).status).toBe("processing");
+  });
+
   it("still succeeds a cancel whose job is done at the deadline's look", async () => {
     const { runId } = await approvedCancel();
     const w = await world();

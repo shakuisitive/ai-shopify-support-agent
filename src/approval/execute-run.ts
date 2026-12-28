@@ -328,7 +328,11 @@ function changeCall(change: Action, store: ExecuteRunDeps["store"]): (() => Prom
  * too long `unknown`, and reconcile reads the order.
  */
 async function awaitCancel(cancel: Action, jobId: string, deps: ExecuteRunDeps): Promise<void> {
-  await recordCancelJob({ db: deps.db, actionId: cancel.id, jobId });
+  // Not recorded only when the cancel isn't the claimed one any more: its job is no longer ours to watch.
+  if (!(await recordCancelJob({ db: deps.db, actionId: cancel.id, jobId }))) {
+    deps.log(`executeRun: the cancel job for Action ${cancel.id} couldn't be kept, the sweep will surface it`);
+    return;
+  }
   const look = nextCancelLook({ attempt: 1, now: deps.now() });
   await deps.jobs.pollCancel({ actionId: cancel.id, ...look }).catch((error: unknown) => {
     deps.log(`executeRun: couldn't send the cancel poll for Action ${cancel.id} (${errorName(error)}), the sweep will surface it`);

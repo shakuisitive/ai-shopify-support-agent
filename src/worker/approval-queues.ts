@@ -37,14 +37,14 @@ export async function createApprovalQueues(boss: PgBoss): Promise<void> {
     // A Run is a few model calls and Store reads, each with its own timeout; this is far past them.
     expireInSeconds: 15 * 60,
   });
-  await boss.createQueue(EXECUTE_RUN_QUEUE, { policy: "standard", ...EXECUTE_RUN_RETRIES });
-  await boss.updateQueue(EXECUTE_RUN_QUEUE, EXECUTE_RUN_RETRIES);
-  await boss.createQueue(POLL_CANCEL_QUEUE, { policy: "standard", ...EXECUTE_RUN_RETRIES });
-  await boss.updateQueue(POLL_CANCEL_QUEUE, EXECUTE_RUN_RETRIES);
+  await boss.createQueue(EXECUTE_RUN_QUEUE, { policy: "standard", ...APPROVAL_JOB_RETRIES });
+  await boss.updateQueue(EXECUTE_RUN_QUEUE, APPROVAL_JOB_RETRIES);
+  await boss.createQueue(POLL_CANCEL_QUEUE, { policy: "standard", ...APPROVAL_JOB_RETRIES });
+  await boss.updateQueue(POLL_CANCEL_QUEUE, APPROVAL_JOB_RETRIES);
 }
 
 /** Up to three retries, 5 s, 10 s and 20 s after a failure; a job running past 10 minutes counts as failed. */
-const EXECUTE_RUN_RETRIES = { retryLimit: 3, retryDelay: 5, retryBackoff: true, expireInSeconds: 10 * 60 } as const;
+const APPROVAL_JOB_RETRIES = { retryLimit: 3, retryDelay: 5, retryBackoff: true, expireInSeconds: 10 * 60 } as const;
 
 /** Queues `processTicket` for the Ticket. Null when a job for it is already queued. */
 export function sendProcessTicket(boss: PgBoss, input: { ticketId: string; startAfter?: Date }): Promise<string | null> {
