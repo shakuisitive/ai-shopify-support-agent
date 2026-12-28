@@ -219,7 +219,7 @@ describe("executeRun", () => {
   it("stores nothing when Gmail's time can't be read, and the poller's copy brings the reply with its Action id", async () => {
     const { ticketId, runId } = await ticketWithRun(() => cannedResult());
     const { deps, adapter } = await world();
-    const failingRead = { ...deps, inbox: { send: adapter.send, getSentInternalDate: async () => Promise.reject(new Error("read failed")) } };
+    const failingRead = { ...deps, inbox: { ...adapter, getSentInternalDate: async () => Promise.reject(new Error("read failed")) } };
 
     await executeRun({ runId, deps: failingRead });
     expect(await outboundOf(ticketId)).toEqual([]);
@@ -356,10 +356,10 @@ describe("executeRun when a write goes wrong", () => {
     expect(await ticketOf(ticketId)).toMatchObject({ status: "needs_operator", statusReasonCode: "action_failed" });
   });
 
-  it.each([true, false])("leaves an unclear address change unknown, whether or not it was applied (applied: %s)", async (applied) => {
+  it("leaves an unclear address change the order doesn't show unknown", async () => {
     const { ticketId, runId } = await ticketWithRun(addressResult);
     await decide(runId);
-    const { deps, logged } = await world({ unclear: { updateShippingAddress: { applied } } });
+    const { deps, logged } = await world({ unclear: { updateShippingAddress: { applied: false } } });
 
     await executeRun({ runId, deps });
 

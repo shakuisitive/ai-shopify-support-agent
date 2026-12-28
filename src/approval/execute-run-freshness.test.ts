@@ -136,6 +136,7 @@ async function world(options: { executeAt?: Date; store?: Pick<FakeStoreOptions,
   const deps: ExecuteRunDeps = {
     db: db(),
     store: {
+      ...store,
       buildSnapshot: async (orderId) => {
         reads.push(orderId);
         const snapshot = await store.buildSnapshot(orderId);

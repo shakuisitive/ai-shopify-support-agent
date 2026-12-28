@@ -232,3 +232,17 @@ export async function recordCancelJob(input: { db: Db; actionId: string; jobId: 
     .returning({ id: actions.id });
   return rows.length > 0;
 }
+
+/**
+ * Keeps reconcile's latest check on an `unknown` Action that it didn't confirm. Not a state move, so
+ * no audit entry; it applies only while the Action is still `unknown`, and returns whether it did.
+ */
+export async function recordReconcileResult(input: { db: Db; actionId: string; result: unknown }): Promise<boolean> {
+  if (!looksLikeUuid(input.actionId)) return false;
+  const rows = await input.db
+    .update(actions)
+    .set({ reconcileResult: input.result })
+    .where(and(eq(actions.id, input.actionId), eq(actions.state, "unknown")))
+    .returning({ id: actions.id });
+  return rows.length > 0;
+}

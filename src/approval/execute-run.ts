@@ -1,9 +1,8 @@
 import { and, asc, eq, gt, isNull, max, or } from "drizzle-orm";
 import type { Db } from "../db/db";
-import { actions, auditEntries, inbox as inboxes, messages } from "../db/schema";
+import { actions, auditEntries, messages } from "../db/schema";
 import type { InboxAdapter } from "../inbox/adapter";
-import { ingestMessage } from "../inbox/ingest";
-import { replyArguments, sentReplyMessage } from "../inbox/send";
+import { replyArguments } from "../inbox/send";
 import { transitionTicketStatus } from "../inbox/status";
 import { looksLikeUuid } from "../inbox/ticket-id";
 import { getRun, type StoredRun } from "../ledger/runs";
@@ -17,13 +16,15 @@ import { nextCancelLook } from "./cancel-looks";
 import { freshness } from "./freshness";
 import type { ApprovalJobs } from "./jobs";
 import { payloadVariables } from "./plan-steps";
-import { supersedeWaitingActions } from "./supersede";
+import { reconcileAtOnce, type ReconcileDeps } from "./reconcile";
+import { storeSentReply } from "./sent-reply";
 import { outcomeOfWriteError, type WriteOutcome } from "./write-errors";
 
 export interface ExecuteRunDeps {
   db: Db;
-  store: Pick<Store, "buildSnapshot"> & Pick<StoreWrites, "createRefund" | "startCancel" | "updateShippingAddress">;
-  inbox: Pick<InboxAdapter, "send" | "getSentInternalDate">;
+  /** The writes, and reconcile's reads for a write that may have happened. */
+  store: Pick<Store, "buildSnapshot"> & Pick<StoreWrites, "createRefund" | "startCancel" | "updateShippingAddress"> & ReconcileDeps["store"];
+  inbox: Pick<InboxAdapter, "send"> & ReconcileDeps["inbox"];
   /** Sends the fresh Run after a stale plan, and the first look at a started cancel. */
   jobs: Pick<ApprovalJobs, "processTicket" | "pollCancel">;
   now: () => Date;
@@ -127,6 +128,8 @@ async function runPlan(run: StoredRun, deps: ExecuteRunDeps, traceId: string | n
     );
     if (!result.ok) {
       await endInFailure(change, result.outcome, move);
+      // A change reconcile confirms at once goes on as if Shopify had answered: its reply still waits.
+      if (result.outcome.state === "unknown" && (await confirmedAtOnce(change, deps, traceId))) continue;
       break;
     }
     if ("cancelJobId" in result.done) {
@@ -150,7 +153,7 @@ async function runPlan(run: StoredRun, deps: ExecuteRunDeps, traceId: string | n
       await move(reply, "approved", "superseded", { withdrawnBecause: "new_message" });
     } else {
       if (!(await move(reply, "approved", "executing")).moved) return { kind: "in_progress" };
-      await sendReply(run, reply, deps, move);
+      await sendReply(run, reply, deps, move, traceId);
     }
   }
 
@@ -296,6 +299,12 @@ async function endInFailure(action: Action, outcome: WriteOutcome, move: Move): 
   await move(action, "executing", state, { failureText, ...(failureReasonCode ? { failureReasonCode } : {}) });
 }
 
+/** Reconciles an Action that just turned `unknown`, in the job's trace; whether it is now confirmed `succeeded`. */
+async function confirmedAtOnce(action: Action, deps: ExecuteRunDeps, traceId: string | null): Promise<boolean> {
+  const reconciled = await reconcileAtOnce({ actionId: action.id, deps, traceId });
+  return reconciled.kind === "confirmed";
+}
+
 /** What a change's outside call gave back: the outside reference (the refund id) if any, or a started cancel's job id. */
 type ChangeDone = { outsideRef?: string } | { cancelJobId: string };
 
@@ -363,14 +372,14 @@ async function customerWroteSince(db: Db, run: StoredRun): Promise<boolean> {
 
 /**
  * Sends the claimed reply into the Ticket's thread and marks it succeeded, then stores it as an
- * outbound Message with Gmail's `internalDate`. If that read fails nothing is stored: the poller
- * stores Gmail's copy, which carries the Action id, with Gmail's time.
+ * outbound Message (see `storeSentReply`). A send that may have gone out is reconciled at once.
  */
 async function sendReply(
   run: StoredRun,
   reply: Action,
   deps: ExecuteRunDeps,
   move: Move,
+  traceId: string | null,
 ): Promise<void> {
   const { db } = deps;
   const text = reply.editedText ?? payloadVariables<{ text: string }>(reply.payload).text;
@@ -381,20 +390,10 @@ async function sendReply(
   const sent = await deps.inbox.send(args).catch((error: unknown) => ({ ok: false as const, error }));
   if (!sent.ok) {
     const outcome = outcomeOfWriteError("error" in sent ? { from: "thrown", error: sent.error } : { from: "send", kind: sent.kind });
-    return endInFailure(reply, outcome, move);
+    await endInFailure(reply, outcome, move);
+    if (outcome.state === "unknown") await confirmedAtOnce(reply, deps, traceId);
+    return;
   }
   await move(reply, "executing", "succeeded", { outsideRef: sent.messageId });
-
-  const internalDate = await deps.inbox.getSentInternalDate(sent.messageId).catch(() => null);
-  const [recorded] = await db.select({ address: inboxes.address }).from(inboxes);
-  if (!internalDate || !recorded) return;
-  await ingestMessage({
-    db,
-    message: sentReplyMessage({ send: args, sent, inboxAddress: recorded.address, internalDate }),
-    inbox: { address: recorded.address },
-    bodyMaxChars: deps.bodyMaxChars,
-    now: deps.now(),
-    // The stored reply carries its Action id, so it never withdraws a plan; wired as every ingestion is.
-    onActivity: supersedeWaitingActions,
-  });
+  await storeSentReply({ db, inbox: deps.inbox, send: args, sent, bodyMaxChars: deps.bodyMaxChars, now: deps.now() });
 }
