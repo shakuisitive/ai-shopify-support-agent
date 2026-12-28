@@ -125,9 +125,13 @@ async function runPlan(run: StoredRun, deps: ExecuteRunDeps, traceId: string | n
     waitingReply !== undefined &&
     planned.every((a) => a === waitingReply || (a.kind === "send_reply" ? a.state !== "approved" : a.state === "succeeded"));
   if (onlyReplyLeft && !(await inboxCanSend(deps))) {
-    if ((await holdBackReply(run, waitingReply, deps, move)) === "deferred") return { kind: "deferred" };
-    await finishTicket({ db, run, now: deps.now(), traceId });
-    return { kind: "ran" };
+    const held = await holdBackReply(run, waitingReply, deps, move);
+    if (held === "deferred") return { kind: "deferred" };
+    if (held !== null) {
+      await finishTicket({ db, run, now: deps.now(), traceId });
+      return { kind: "ran" };
+    }
+    // The Inbox came back since the look above: the reply goes the usual way, order re-check first.
   }
   if (run.snapshot !== null && (await needsFreshnessCheck(db, run, planned))) {
     const stopped = await checkFreshness({ ...run, snapshot: run.snapshot }, planned, deps, traceId);

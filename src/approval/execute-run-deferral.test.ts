@@ -125,6 +125,22 @@ describe("executeRun with the Inbox disconnected before the reply", () => {
     expect(outbound).toHaveLength(1);
   });
 
+  it("sends a waiting reply when the Inbox reconnects while the executor is deciding whether to defer it", async () => {
+    const { ticketId, runId, replyId, counts } = await approvedWhileDisconnected();
+    await executeRun({ runId, deps: depsAt(at(60), counts) });
+    await reconnect();
+    const deps = depsAt(at(HOUR), counts);
+    // The first look at the Inbox still finds it disconnected (another Inbox is asked for); every later one finds it back.
+    let looks = 0;
+    const realKind = deps.inbox.kind;
+    const inbox = Object.defineProperty({ ...deps.inbox }, "kind", { get: () => (looks++ === 0 ? "gmail" : realKind) });
+
+    expect(await executeRun({ runId, deps: { ...deps, inbox } })).toEqual({ kind: "ran" });
+    expect(counts.sends).toBe(1);
+    expect(await replyOf(runId, replyId)).toMatchObject({ state: "succeeded" });
+    expect(await ticketOf(ticketId)).toMatchObject({ status: "answered" });
+  });
+
   it("withdraws the deferred reply, unsent, when the customer wrote again meanwhile, even before a reconnect", async () => {
     const { ticketId, runId, thread, replyId, counts } = await approvedWhileDisconnected();
     await executeRun({ runId, deps: depsAt(at(60), counts) });
