@@ -13,6 +13,7 @@ import { syncInbox } from "../inbox/sync";
 import { getRun } from "../ledger/runs";
 import { untraced } from "../ledger/tracing";
 import { createFakeStore } from "../store/fake";
+import { executeRun } from "./execute-run";
 import { processTicket } from "./process-ticket";
 import { sweep } from "./sweep";
 import { recordingJobs } from "./testing/recording-jobs";
@@ -133,6 +134,58 @@ describe("a customer email through the worker's Run", () => {
     const stored = await db().select({ processedAt: messages.processedAt }).from(messages).where(eq(messages.ticketId, ticketId));
     expect(stored.every((m) => m.processedAt !== null)).toBe(true);
     expect(sent).toEqual([{ name: "executeRun", runId: outcome.runId }]);
+  });
+});
+
+describe("a customer email answered end to end", () => {
+  it("goes from an ingested Message through an Auto Run to a reply sent through the local Inbox, and the Ticket is answered", async () => {
+    const adapter = localInboxAdapter({ db: db(), address: INBOX, now: () => NOW });
+    await connectLocalInbox({ db: db(), adapter, now: NOW });
+    await queueLocalInboundEmail({
+      db: db(),
+      inboxAddress: INBOX,
+      now: NOW,
+      email: { fromAddress: CUSTOMER, fromName: "Dana Reyes", subject: "Where is my parcel?", body: "Where is my order #9001?", thread: null },
+    });
+    await syncInbox({ db: db(), adapter, now: NOW, bodyMaxChars: 8000, log: () => undefined });
+    const [ticket] = await db().select({ id: tickets.id }).from(tickets).where(eq(tickets.subject, "Where is my parcel?"));
+    const store = createFakeStore({ now: NOW, timeZone: ZONE, extraOrders: [inTransit] });
+
+    const { jobs, sent } = recordingJobs();
+    await processTicket({
+      ticketId: ticket!.id,
+      deps: {
+        db: db(),
+        agent: ticketAgent({ store, model: model(), timeZone: ZONE, now: () => NOW }),
+        now: () => NOW,
+        newId: () => randomUUIDv7(),
+        prices: priceTable,
+        jobs,
+        tracing: untraced,
+        spendCapMicros: null,
+        retryDelaysSeconds: [60, 300],
+        log: () => undefined,
+      },
+    });
+    const [job] = sent;
+    if (job?.name !== "executeRun") throw new Error("expected executeRun to be sent");
+
+    await executeRun({
+      runId: job.runId,
+      deps: { db: db(), store, inbox: adapter, now: () => NOW, tracing: untraced, bodyMaxChars: 8000, log: () => undefined },
+    });
+
+    const thread = await db()
+      .select({ direction: messages.direction, text: messages.newContent })
+      .from(messages)
+      .where(eq(messages.ticketId, ticket!.id))
+      .orderBy(asc(messages.internalDate), asc(messages.direction));
+    expect(thread).toEqual([
+      { direction: "inbound", text: "Where is my order #9001?" },
+      { direction: "outbound", text: REPLY },
+    ]);
+    const [answered] = await db().select({ status: tickets.status }).from(tickets).where(eq(tickets.id, ticket!.id));
+    expect(answered?.status).toBe("answered");
   });
 });
 
