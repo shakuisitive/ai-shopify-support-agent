@@ -1,12 +1,14 @@
 import { randomUUIDv7 } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { tickets } from "../db/schema";
+import { actions, tickets } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
 import { recordFailedRun } from "../ledger/testing/failed-run";
 import { buildSendReply, serialisePayload } from "../store/actions";
 import { createActions, moveAction, recordReconcileResult } from "./actions";
+import { retrySend } from "./retry-send";
 import { settleUnknown } from "./settle-unknown";
+import { recordingJobs } from "./testing/recording-jobs";
 import { anOperator } from "./testing/canned-runs";
 import { changeEndedIn } from "./testing/unclear-change";
 import { ticketRunView } from "./ticket-run-view";
@@ -77,7 +79,25 @@ describe("ticketRunView", () => {
     ]);
   });
 
+  it("names the Operator who retried a reply and when, by the new reply, which says what it retries", async () => {
+    const { ticketId, replyId } = await changeEndedIn(db(), "succeeded", T0);
+    // The reply went out after the change and Gmail refused it.
+    await db().update(actions).set({ state: "failed", withdrawnBecause: null }).where(eq(actions.id, replyId));
+    const sam = await anOperator(db(), "Sam Rivera");
+    const retried = await retrySend({ db: db(), failedActionId: replyId, operatorId: sam.operatorId, inboxConnected: true, now: at(600), jobs: recordingJobs().jobs });
+    if (!retried.ok) throw new Error(retried.why);
+
+    const view = await ticketRunView({ db: db(), ticketId, policy });
+
+    expect(view.retries).toEqual(new Map([[retried.actionId, { by: "Sam Rivera", at: at(600) }]]));
+    expect(view.actions.map((a) => [a.id, a.retryOfActionId])).toEqual([
+      [expect.any(String), null],
+      [replyId, null],
+      [retried.actionId, replyId],
+    ]);
+  });
+
   it("has no card or Actions for a Ticket with no Run", async () => {
-    expect(await ticketRunView({ db: db(), ticketId: randomUUIDv7(), policy })).toEqual({ card: null, actions: [], settlements: new Map() });
+    expect(await ticketRunView({ db: db(), ticketId: randomUUIDv7(), policy })).toEqual({ card: null, actions: [], settlements: new Map(), retries: new Map() });
   });
 });

@@ -13,7 +13,7 @@ type FormatTime = (date: Date) => string;
 const NOTHING_RAN = "Nothing was sent or changed.";
 
 /** "just now" within a minute of the decision, else its time. */
-function whenText(at: Date, now: Date, formatTime: FormatTime): string {
+export function whenText(at: Date, now: Date, formatTime: FormatTime): string {
   return now.getTime() - at.getTime() < 60_000 ? "just now" : formatTime(at);
 }
 

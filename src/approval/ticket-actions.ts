@@ -4,6 +4,20 @@ import { actions, auditEntries } from "../db/schema";
 import { looksLikeUuid } from "../inbox/ticket-id";
 import type { NeedsYouAction } from "./needs-you";
 
+/** The columns an Action is read with for the Needs-you detail and the held-plan box. */
+export const NEEDS_YOU_ACTION_COLUMNS = {
+  id: actions.id,
+  kind: actions.kind,
+  state: actions.state,
+  failureText: actions.failureText,
+  failureReasonCode: actions.failureReasonCode,
+  reconcileResult: actions.reconcileResult,
+  withdrawnBecause: actions.withdrawnBecause,
+  changedFields: actions.changedFields,
+  retryOfActionId: actions.retryOfActionId,
+  payload: actions.payload,
+};
+
 /**
  * Whether an earlier Run's change or reply on the Ticket is still going out (`approved` or
  * `executing`), so a new Run should wait and read the thread after it.
@@ -45,16 +59,8 @@ export async function unsettledActions(input: { db: Db; ticketId: string; limit?
     );
   const query = input.db
     .select({
-      id: actions.id,
-      kind: actions.kind,
-      state: actions.state,
+      ...NEEDS_YOU_ACTION_COLUMNS,
       stateChangedAt: actions.stateChangedAt,
-      failureText: actions.failureText,
-      failureReasonCode: actions.failureReasonCode,
-      reconcileResult: actions.reconcileResult,
-      withdrawnBecause: actions.withdrawnBecause,
-      changedFields: actions.changedFields,
-      payload: actions.payload,
     })
     .from(actions)
     .where(

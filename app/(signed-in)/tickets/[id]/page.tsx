@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { REJECT_NOTE_MAX_CHARS } from "../../../../src/approval/decision-form";
 import { resultBanner } from "../../../../src/approval/decision-words";
 import { inboxAddressOf, needsYouView, outcomeItem } from "../../../../src/approval/needs-you";
+import { retryQueuedBanner } from "../../../../src/approval/retry-words";
 import { ticketRunView } from "../../../../src/approval/ticket-run-view";
 import { REJECT_REASON_TEXT } from "../../../../src/approval/words";
 import { loadEnv } from "../../../../src/config/env";
@@ -19,7 +20,7 @@ import { StatusText } from "../../_workspace/status-text";
 import { WaitTime } from "../../_workspace/wait-time";
 import { Workspace } from "../../_workspace/workspace";
 import { ApprovalCard } from "./approval-card";
-import { ApprovedBannerView, RejectedBannerView } from "./decision-banners";
+import { ApprovedBannerView, RejectedBannerView, RetryQueuedBannerView } from "./decision-banners";
 import { DecisionBar, type RejectPill } from "./decision-bar";
 import { DecisionNotice, DecisionProvider } from "./decision-context";
 import { EvidenceTabs } from "./evidence-tabs";
@@ -48,21 +49,25 @@ export default async function TicketPage({
   const pending = pendingSince ? card : null;
   const now = new Date();
   // Right after a decision the card stays, faded, under its result banner, until the Ticket moves on.
-  const decided = card && !pending ? resultBanner(card, ticket, { viewerId: operator.id, now, formatTime: formatStoreTime }) : null;
+  // A retried reply waiting to go out has its own banner in place of the plan's approval.
+  const retried = retryQueuedBanner({ ticket, actions: runView.actions, retries: runView.retries }, { now, formatTime: formatStoreTime });
+  const decided = card && !pending && !retried ? resultBanner(card, ticket, { viewerId: operator.id, now, formatTime: formatStoreTime }) : null;
   const storeDomain = loadEnv().SHOPIFY_STORE_DOMAIN;
   const itemWords = { settlements: runView.settlements, storeDomain, formatTime: formatStoreTime };
   // Why the Ticket came back to the Operator; a rejected plan shows as its banner instead.
+  const inbox = await currentInboxStatus();
   const needsYou = needsYouView({
     ticket,
     run: card ? { route: card.run.route, reasonCodes: card.run.reasonCodes, reply: card.run.reply } : null,
     actions: runView.actions,
     ...itemWords,
-    inboxAddress: inboxAddressOf(await currentInboxStatus(), loadEnv().LOCAL_INBOX_ADDRESS),
+    inboxAddress: inboxAddressOf(inbox, loadEnv().LOCAL_INBOX_ADDRESS),
+    inboxConnected: inbox.kind !== "disconnected",
     now,
   });
   // A plan that ran (or was withdrawn) stays readable, faded, under the Needs-you detail.
   const ranPlan = needsYou && needsYou.kind !== "escalated" && card && card.planSteps.length > 0 ? card : null;
-  const shown = pending ?? (decided ? card : ranPlan);
+  const shown = pending ?? (decided || retried ? card : ranPlan);
   const route = card?.run.route ?? ticket.route;
   const runCodes = card?.run.reasonCodes ?? ticket.reasonCodes;
   // The Ticket's own reason (rejected, reopened, ...) shows beside the Run's codes.
@@ -104,6 +109,7 @@ export default async function TicketPage({
           <>
             {/* One scroll for the whole card: the plan and reply on top, the conversation and the tabs below. */}
             <div className="min-h-0 flex-1 overflow-y-auto scroll-pane px-8 pt-6 pb-8">
+              {retried ? <RetryQueuedBannerView banner={retried} /> : null}
               {decided?.kind === "approved" ? <ApprovedBannerView banner={decided.banner} /> : null}
               {decided?.kind === "rejected" ? <RejectedBannerView banner={decided.banner} /> : null}
               {needsYou ? <NeedsYouDetail view={needsYou} now={now} /> : null}

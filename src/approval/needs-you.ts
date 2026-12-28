@@ -18,6 +18,8 @@ export interface NeedsYouAction {
   reconcileResult: unknown;
   withdrawnBecause: WithdrawalReason | null;
   changedFields: string[] | null;
+  /** For a retried reply: the failed reply it retries. */
+  retryOfActionId: string | null;
   /** The stored payload text, for the order it acts on. */
   payload: string;
 }
@@ -40,6 +42,8 @@ export interface OutcomeItem {
   orderUrl: string | null;
   /** Whether It happened / It didn't happen apply: only while the Action is `unknown`. */
   canSettle: boolean;
+  /** Retry send, for a failed reply after any change succeeded; `disabledNote` says why it can't be pressed now. Null when not offered. */
+  retry: { disabledNote: string | null } | null;
 }
 
 export type NeedsYouView =
@@ -59,6 +63,8 @@ export interface NeedsYouInput {
   settlements: ReadonlyMap<string, Settlement>;
   storeDomain: string | null;
   inboxAddress: string;
+  /** Whether the Inbox can send now: Retry send waits for it. */
+  inboxConnected: boolean;
   now: Date;
   formatTime: FormatTime;
 }
@@ -97,6 +103,7 @@ export function outcomeItem(
     actionId: action.id,
     orderUrl: isReply(action) ? null : shopifyOrderUrl(view.storeDomain, orderIdOf(action.payload)),
     canSettle: false,
+    retry: null,
   };
   const quote = (label: string) => (action.failureText ? { label, text: action.failureText } : null);
 
@@ -142,15 +149,19 @@ export function outcomeItem(
   }
 }
 
+const INBOX_DISCONNECTED_NOTE = "The Inbox is disconnected, so nothing can send it. Reconnect it in Settings, then retry.";
+
 const answeredWhenSent = "the Ticket is answered when your reply is sent.";
 
 /** The `action_failed` view: what each Action came to, and what to do next. */
 function outcomeView(input: NeedsYouInput): NeedsYouView | null {
-  const change = input.actions.find((a) => !isReply(a));
-  const reply = input.actions.find(isReply);
+  // A reply the Operator retried is told by its retry, the latest try.
+  const latest = input.actions.filter((a) => !input.actions.some((b) => b.retryOfActionId === a.id));
+  const change = latest.find((a) => !isReply(a));
+  const reply = latest.find(isReply);
   const replyFrom = `Reply from ${input.inboxAddress}`;
   const changeText = change ? ACTION_KIND_TEXT[change.kind].toLowerCase() : "";
-  const shown = input.actions.filter((a) => a.state === "succeeded" || a.state === "failed" || a.state === "unknown");
+  const shown = latest.filter((a) => a.state === "succeeded" || a.state === "failed" || a.state === "unknown");
   const items = shown.map((a) => outcomeItem(a, input));
 
   if (change?.state === "failed") {
@@ -179,8 +190,14 @@ function outcomeView(input: NeedsYouInput): NeedsYouView | null {
     };
   }
   if (reply?.state === "failed") {
-    // Retry send belongs here: a failed reply can go again as a new Action.
-    return { kind: "outcome", title: "The reply didn't go through.", items, next: `Nothing reached the customer. ${replyFrom}; ${answeredWhenSent}` };
+    // Any change came first and succeeded (the branches above), so the reply can go again as a new Action.
+    const retry = { disabledNote: input.inboxConnected ? null : INBOX_DISCONNECTED_NOTE };
+    return {
+      kind: "outcome",
+      title: "The reply didn't go through.",
+      items: items.map((item) => (item.actionId === reply.id ? { ...item, retry } : item)),
+      next: `Nothing reached the customer. Retry send to send it again, or reply from ${input.inboxAddress}; ${answeredWhenSent}`,
+    };
   }
   // Withdrawals made before this case stored a reason have none.
   const replyHeldBack = reply?.state === "superseded" && (reply.withdrawnBecause === "change_did_not_succeed" || reply.withdrawnBecause === null);

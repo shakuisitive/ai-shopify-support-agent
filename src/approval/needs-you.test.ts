@@ -29,6 +29,7 @@ function change(over: Partial<NeedsYouAction> = {}): NeedsYouAction {
     reconcileResult: null,
     withdrawnBecause: null,
     changedFields: null,
+    retryOfActionId: null,
     payload: addressPayload,
     ...over,
   };
@@ -53,6 +54,7 @@ function input(over: Partial<NeedsYouInput> = {}): NeedsYouInput {
     settlements: new Map(),
     storeDomain: "demo-store.myshopify.com",
     inboxAddress: "support@demo-store.test",
+    inboxConnected: true,
     now: at(30),
     formatTime,
     ...over,
@@ -80,6 +82,7 @@ describe("needsYouView, a change or reply that didn't go through", () => {
         lines: [],
         orderUrl: "https://demo-store.myshopify.com/admin/orders/5002",
         canSettle: false,
+        retry: null,
       },
     ]);
     expect(view.next).toBe(
@@ -113,6 +116,7 @@ describe("needsYouView, a change or reply that didn't go through", () => {
         lines: ["Last check: Couldn't check: Shopify couldn't be reached", "Last checked t+12m. It's checked again every few minutes."],
         orderUrl: "https://demo-store.myshopify.com/admin/orders/5002",
         canSettle: true,
+        retry: null,
       },
     ]);
     expect(view.next).toBe(
@@ -155,6 +159,7 @@ describe("needsYouView, a change or reply that didn't go through", () => {
         lines: ["A later check confirmed it, t+20m: The order has the new address"],
         orderUrl: "https://demo-store.myshopify.com/admin/orders/5002",
         canSettle: false,
+        retry: null,
       },
     ]);
     expect(view.next).toBe(
@@ -201,9 +206,53 @@ describe("needsYouView, a change or reply that didn't go through", () => {
         lines: [],
         orderUrl: null,
         canSettle: false,
+        retry: { disabledNote: null },
       },
     ]);
-    expect(view.next).toBe("Nothing reached the customer. Reply from support@demo-store.test; the Ticket is answered when your reply is sent.");
+    expect(view.next).toBe(
+      "Nothing reached the customer. Retry send to send it again, or reply from support@demo-store.test; the Ticket is answered when your reply is sent.",
+    );
+  });
+
+  it("offers Retry send for a failed reply after a change that succeeded, disabled with a note while the Inbox is disconnected", () => {
+    const actions = [change({ state: "succeeded" }), reply({ state: "failed", withdrawnBecause: null, failureText: "Gmail refused it" })];
+    expect(outcome({ actions }).items.map((item) => item.retry)).toEqual([null, { disabledNote: null }]);
+    expect(outcome({ actions, inboxConnected: false }).items.map((item) => item.retry)).toEqual([
+      null,
+      { disabledNote: "The Inbox is disconnected, so nothing can send it. Reconnect it in Settings, then retry." },
+    ]);
+  });
+
+  it("offers Retry send for a reply the Operator said didn't go out", () => {
+    const settled = new Map([[reply().id, { by: "Sam Rivera", at: at(20), happened: false }]]);
+    const view = outcome({ actions: [reply({ state: "failed", withdrawnBecause: null })], settlements: settled });
+    expect(view.items).toEqual([expect.objectContaining({ heading: "Reply to the customer: didn't happen", retry: { disabledNote: null } })]);
+  });
+
+  it("shows only the latest try of a reply retried and failed again, with its own Retry send", () => {
+    const retryId = "0193f1c2-7a4b-7c3d-9e8f-0000000000a3";
+    const view = outcome({
+      actions: [
+        change({ state: "succeeded" }),
+        reply({ state: "failed", withdrawnBecause: null, failureText: "first" }),
+        reply({ id: retryId, state: "failed", withdrawnBecause: null, failureText: "second", retryOfActionId: reply().id }),
+      ],
+    });
+    expect(view.title).toBe("The reply didn't go through.");
+    expect(view.items.map((item) => [item.actionId, item.said?.text, item.retry])).toEqual([
+      [change().id, undefined, null],
+      [retryId, "second", { disabledNote: null }],
+    ]);
+  });
+
+  it.each([
+    ["failed", "failed"],
+    ["unknown", "superseded"],
+    ["succeeded", "superseded"],
+    ["succeeded", "unknown"],
+  ] as const)("never offers Retry send with a change %s and its reply %s", (changeState, replyState) => {
+    const view = outcome({ actions: [change({ state: changeState }), reply({ state: replyState })] });
+    expect(view.items.every((item) => item.retry === null)).toBe(true);
   });
 
   it("offers to settle an unknown reply, checking the thread in Gmail, after a change that succeeded", () => {

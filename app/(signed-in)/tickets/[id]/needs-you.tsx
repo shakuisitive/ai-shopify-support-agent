@@ -1,5 +1,6 @@
 import type { NeedsYouView, OutcomeItem } from "../../../../src/approval/needs-you";
 import { WaitTime } from "../../_workspace/wait-time";
+import { RetryButton } from "./retry-button";
 import { SettleButtons } from "./settle-buttons";
 import { SuggestedReply } from "./suggested-reply";
 
@@ -86,6 +87,7 @@ export function OutcomeItemView({ item }: { item: OutcomeItem }) {
         </a>
       ) : null}
       {item.canSettle ? <SettleButtons actionId={item.actionId} /> : null}
+      {item.retry ? <RetryButton actionId={item.actionId} disabledNote={item.retry.disabledNote} /> : null}
     </div>
   );
 }
