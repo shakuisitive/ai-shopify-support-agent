@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyListText, listHref, queueFromParam, routeFilterFromParam, ticketHref } from "./queues";
+import { emptyListText, listHref, listNeighbours, queueFromParam, routeFilterFromParam, ticketHref } from "./queues";
 
 const TICKET = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b";
 
@@ -43,5 +43,37 @@ describe("emptyListText", () => {
   it("says the queue is empty with every route shown, and names the Route when one is picked", () => {
     expect(emptyListText("needs_operator", "all")).toBe("Nothing needs you right now");
     expect(emptyListText("needs_operator", "auto")).toBe("No Auto Tickets here");
+  });
+});
+
+describe("listNeighbours", () => {
+  const ids = ["t1", "t2", "t3"];
+
+  it("links the Tickets either side of the open one, in the list's order, keeping the queue and Route filter", () => {
+    expect(listNeighbours({ ticketIds: ids, selectedTicketId: "t2", queue: "awaiting_approval", route: "approval" })).toEqual({
+      previous: "/tickets/t1?queue=awaiting_approval&route=approval",
+      next: "/tickets/t3?queue=awaiting_approval&route=approval",
+    });
+  });
+
+  it("has nothing past the first and last Tickets", () => {
+    expect(listNeighbours({ ticketIds: ids, selectedTicketId: "t1", queue: "all", route: "all" })).toEqual({
+      previous: null,
+      next: "/tickets/t2?queue=all",
+    });
+    expect(listNeighbours({ ticketIds: ids, selectedTicketId: "t3", queue: "all", route: "all" }).next).toBeNull();
+  });
+
+  it("starts at the first Ticket when none of the list is open", () => {
+    for (const selectedTicketId of [null, "elsewhere"]) {
+      expect(listNeighbours({ ticketIds: ids, selectedTicketId, queue: "all", route: "all" })).toEqual({
+        previous: null,
+        next: "/tickets/t1?queue=all",
+      });
+    }
+  });
+
+  it("has nowhere to go in an empty list", () => {
+    expect(listNeighbours({ ticketIds: [], selectedTicketId: null, queue: "all", route: "auto" })).toEqual({ previous: null, next: null });
   });
 });

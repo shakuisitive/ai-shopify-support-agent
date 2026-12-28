@@ -1,5 +1,6 @@
 import { ROUTES, type Route } from "../../../src/agent/result";
 import { QUEUES, type Queue } from "../../../src/inbox/queries";
+import type { ListKeys } from "../../../src/approval/keyboard-keys";
 
 export const QUEUE_LABEL: Record<Queue, string> = {
   awaiting_approval: "Awaiting approval",
@@ -59,4 +60,23 @@ export function queueHref(queue: Queue): string {
 
 export function ticketHref(ticketId: string, queue: Queue, route: RouteFilter = "all"): string {
   return listHref({ queue, route, ticketId });
+}
+
+/**
+ * The links J and K follow: the Tickets either side of the open one in the list as shown (its order
+ * and Route filter), or the first Ticket when none of the list is open. Null past either end.
+ */
+export function listNeighbours(input: {
+  ticketIds: readonly string[];
+  selectedTicketId: string | null;
+  queue: Queue;
+  route: RouteFilter;
+}): ListKeys {
+  const { ticketIds, queue, route } = input;
+  const at = input.selectedTicketId === null ? -1 : ticketIds.indexOf(input.selectedTicketId);
+  const link = (index: number) => {
+    const id = ticketIds[index];
+    return id === undefined ? null : ticketHref(id, queue, route);
+  };
+  return { previous: at <= 0 ? null : link(at - 1), next: link(at + 1) };
 }
