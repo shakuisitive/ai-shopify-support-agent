@@ -116,7 +116,7 @@ describe("needsYouView, a change or reply that didn't go through", () => {
       },
     ]);
     expect(view.next).toBe(
-      "Check the order in Shopify, then say whether it happened. Saying so only records it: nothing is sent or changed.",
+      "Check the order in Shopify, then say whether it happened.",
     );
   });
 
@@ -213,7 +213,7 @@ describe("needsYouView, a change or reply that didn't go through", () => {
       expect.objectContaining({ heading: "Address change: done", canSettle: false }),
       expect.objectContaining({ heading: "Reply to the customer: not sure it was sent", orderUrl: null, canSettle: true }),
     ]);
-    expect(view.next).toBe("Check the thread in Gmail, then say whether it was sent. Saying so only records it: nothing is sent or changed.");
+    expect(view.next).toBe("Check the thread in Gmail, then say whether it was sent.");
   });
 });
 
@@ -246,7 +246,6 @@ describe("needsYouView, other reasons", () => {
     expect(view).toEqual({
       kind: "escalated",
       waitingSince: at(-190),
-      why: "Customer mentions legal action.",
       guidance: ESCALATION_GUIDANCE.legal_threat,
       next: "No Actions were planned, so there is nothing to approve. Reply from support@demo-store.test; the Ticket is answered when your reply is sent.",
       suggestion: "We're sorry to hear that.",
@@ -270,7 +269,6 @@ describe("needsYouView, other reasons", () => {
     );
     expect(agentDown).toMatchObject({
       kind: "escalated",
-      why: "Agent couldn't run.",
       suggestion: null,
       noSuggestion: "The agent couldn't run, so it wrote no reply.",
     });

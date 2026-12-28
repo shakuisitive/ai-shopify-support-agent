@@ -1,15 +1,18 @@
+import { cn } from "cn";
 import { notFound } from "next/navigation";
 import { REJECT_NOTE_MAX_CHARS } from "../../../../src/approval/decision-form";
 import { resultBanner } from "../../../../src/approval/decision-words";
-import { runCard, type RunCard } from "../../../../src/approval/run-card";
+import { needsYouView, outcomeItem } from "../../../../src/approval/needs-you";
+import { ticketRunView } from "../../../../src/approval/ticket-run-view";
 import { REJECT_REASON_TEXT } from "../../../../src/approval/words";
 import { loadEnv } from "../../../../src/config/env";
 import { appDb } from "../../../../src/db/app-db";
+import type { InboxStatus } from "../../../../src/inbox/inbox-status";
 import { getTicketThread, queueOfStatus, type TicketThread } from "../../../../src/inbox/queries";
 import { REJECT_REASONS } from "../../../../src/ledger/audit-entries";
-import { latestRouteForTickets } from "../../../../src/ledger/runs";
 import { requireOperator } from "../../../../src/operators/require-operator";
 import { formatStoreTime } from "../../format-time";
+import { currentInboxStatus } from "../../_workspace/current-inbox-status";
 import { queueFromParam } from "../../_workspace/queues";
 import { ReasonChips } from "../../_workspace/reason-chips";
 import { RoutePill } from "../../_workspace/route-pill";
@@ -22,16 +25,11 @@ import { DecisionBar, type RejectPill } from "./decision-bar";
 import { DecisionNotice, DecisionProvider } from "./decision-context";
 import { EvidenceTabs } from "./evidence-tabs";
 import { MessageBubble } from "./message-bubble";
+import { NeedsYouDetail } from "./needs-you";
 import { StatusButton } from "./status-button";
 import { webStorePolicy } from "./store-policy";
 
 const REJECT_PILLS: RejectPill[] = REJECT_REASONS.map((value) => ({ value, label: REJECT_REASON_TEXT[value] }));
-
-/** The approval card of the Ticket's latest Run, or null before its first Run. */
-async function latestRunCard(ticketId: string): Promise<RunCard | null> {
-  const latest = (await latestRouteForTickets({ db: appDb(), ticketIds: [ticketId] })).get(ticketId);
-  return latest ? runCard({ db: appDb(), runId: latest.runId, policy: webStorePolicy() }) : null;
-}
 
 export default async function TicketPage({
   params,
@@ -44,14 +42,28 @@ export default async function TicketPage({
   const thread = await getTicketThread({ db: appDb(), ticketId: (await params).id });
   if (!thread) notFound();
   const { ticket } = thread;
-  const card = await latestRunCard(ticket.id);
+  const runView = await ticketRunView({ db: appDb(), ticketId: ticket.id, policy: webStorePolicy() });
+  const { card } = runView;
   // A plan waits for the Operator only while the Ticket does too.
   const pendingSince = card?.decision.kind === "pending" && ticket.status === "awaiting_approval" ? card.decision.since : null;
   const pending = pendingSince ? card : null;
   const now = new Date();
   // Right after a decision the card stays, faded, under its result banner, until the Ticket moves on.
   const decided = card && !pending ? resultBanner(card, ticket, { viewerId: operator.id, now, formatTime: formatStoreTime }) : null;
-  const shown = pending ?? (decided ? card : null);
+  const storeDomain = loadEnv().SHOPIFY_STORE_DOMAIN;
+  const itemWords = { settlements: runView.settlements, storeDomain, formatTime: formatStoreTime };
+  // Why the Ticket came back to the Operator; a rejected plan shows as its banner instead.
+  const needsYou = needsYouView({
+    ticket,
+    run: card ? { route: card.run.route, reasonCodes: card.run.reasonCodes, reply: card.run.reply } : null,
+    actions: runView.actions,
+    ...itemWords,
+    inboxAddress: inboxAddressOf(await currentInboxStatus()),
+    now,
+  });
+  // A plan that ran (or was withdrawn) stays readable, faded, under the Needs-you detail.
+  const ranPlan = needsYou && needsYou.kind !== "escalated" && card && card.planSteps.length > 0 ? card : null;
+  const shown = pending ?? (decided ? card : ranPlan);
   const route = card?.run.route ?? ticket.route;
   const runCodes = card?.run.reasonCodes ?? ticket.reasonCodes;
   // The Ticket's own reason (rejected, reopened, ...) shows beside the Run's codes.
@@ -89,19 +101,28 @@ export default async function TicketPage({
           <ReasonChips codes={reasonCodes} />
         </div>
         <DecisionNotice />
-        {shown ? (
+        {shown || needsYou ? (
           <>
             {/* One scroll for the whole card: the plan and reply on top, the conversation and the tabs below. */}
             <div className="min-h-0 flex-1 overflow-y-auto scroll-pane px-8 pt-6 pb-8">
               {decided?.kind === "approved" ? <ApprovedBannerView banner={decided.banner} /> : null}
               {decided?.kind === "rejected" ? <RejectedBannerView banner={decided.banner} /> : null}
-              <ApprovalCard card={shown} decided={decided !== null} replyMark={decided?.kind === "approved" ? decided.banner.editedBy : null} />
-              <div className="mt-8 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem] 2xl:grid-cols-[minmax(0,1fr)_24rem]">
+              {needsYou ? <NeedsYouDetail view={needsYou} reasonCodes={card?.run.reasonCodes ?? []} now={now} /> : null}
+              {shown ? (
+                <ApprovalCard
+                  card={shown}
+                  unsettled={pending ? pending.unsettled.map((action) => outcomeItem(action, itemWords)) : []}
+                  decided={!pending}
+                  replyMark={decided?.kind === "approved" ? decided.banner.editedBy : null}
+                  planHeading={shown === ranPlan ? "The agent's plan" : undefined}
+                />
+              ) : null}
+              <div className={cn("grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem] 2xl:grid-cols-[minmax(0,1fr)_24rem]", shown && "mt-8")}>
                 <section aria-label="Conversation" className="min-w-0">
                   <Conversation thread={thread} />
                 </section>
                 <section aria-label="What the agent used" className="min-w-0 xl:sticky xl:top-0">
-                  <EvidenceTabs card={shown} pending={pending !== null} />
+                  <EvidenceTabs card={shown ?? card} pending={pending !== null} />
                 </section>
               </div>
             </div>
@@ -133,6 +154,12 @@ export default async function TicketPage({
       </DecisionProvider>
     </Workspace>
   );
+}
+
+/** The address replies go out from, for "Reply from …". */
+function inboxAddressOf(status: InboxStatus): string {
+  if (status.kind === "local") return loadEnv().LOCAL_INBOX_ADDRESS;
+  return status.address ?? "the store's Gmail";
 }
 
 /** The Ticket's Messages oldest first, under a closed or answered note when the Ticket is done. */

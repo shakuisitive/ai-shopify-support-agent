@@ -1,6 +1,5 @@
 import { REASON_CODES, type ReasonCode, type Route } from "../agent/result";
 import type { ActionFailureReason, ActionState, WithdrawalReason } from "../db/schema";
-import { REASON_TEXT } from "../inbox/reason-text";
 import type { ActionKind } from "../store/actions";
 import { ESCALATION_GUIDANCE, noSuggestionText } from "./guidance";
 import type { ReconcileResult } from "./reconcile";
@@ -48,7 +47,7 @@ export type NeedsYouView =
   /** The order changed before the plan ran (`order_changed`). */
   | { kind: "order_changed"; title: string; changes: string[]; next: string }
   /** The agent handed the Ticket over for a Reason code; the banner reads "Handed to you · waiting" since `waitingSince`. */
-  | { kind: "escalated"; waitingSince: Date; why: string; guidance: string; next: string; suggestion: string | null; noSuggestion: string | null };
+  | { kind: "escalated"; waitingSince: Date; guidance: string; next: string; suggestion: string | null; noSuggestion: string | null };
 
 export interface NeedsYouInput {
   ticket: { status: string; statusReasonCode: string | null; waitingSince: Date | null };
@@ -151,7 +150,6 @@ export function outcomeItem(
 }
 
 const answeredWhenSent = "the Ticket is answered when your reply is sent.";
-const settleOnly = "Saying so only records it: nothing is sent or changed.";
 
 /** The `action_failed` view: what each Action came to, and what to do next. */
 function outcomeView(input: NeedsYouInput): NeedsYouView | null {
@@ -176,7 +174,7 @@ function outcomeView(input: NeedsYouInput): NeedsYouView | null {
       kind: "outcome",
       title: `Not sure the ${changeText} happened. The reply was not sent.`,
       items,
-      next: `Check the order in Shopify, then say whether it happened. ${settleOnly}`,
+      next: "Check the order in Shopify, then say whether it happened.",
     };
   }
   if (reply?.state === "unknown") {
@@ -184,7 +182,7 @@ function outcomeView(input: NeedsYouInput): NeedsYouView | null {
       kind: "outcome",
       title: "Not sure the reply was sent.",
       items,
-      next: `Check the thread in Gmail, then say whether it was sent. ${settleOnly}`,
+      next: "Check the thread in Gmail, then say whether it was sent.",
     };
   }
   if (reply?.state === "failed") {
@@ -229,7 +227,6 @@ export function needsYouView(input: NeedsYouInput): NeedsYouView | null {
   return {
     kind: "escalated",
     waitingSince: ticket.waitingSince ?? input.now,
-    why: `${REASON_TEXT[code]}.`,
     guidance: ESCALATION_GUIDANCE[code],
     next: `No Actions were planned, so there is nothing to approve. Reply from ${input.inboxAddress}; ${answeredWhenSent}`,
     suggestion,

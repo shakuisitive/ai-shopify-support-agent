@@ -1,30 +1,42 @@
 import { cn } from "cn";
+import type { OutcomeItem } from "../../../../src/approval/needs-you";
 import type { PlanStep } from "../../../../src/approval/plan-steps";
 import type { RunCard } from "../../../../src/approval/run-card";
-import { ACTION_KIND_TEXT, ACTION_STATE_TEXT } from "../../../../src/approval/words";
-import { formatStoreTime } from "../../format-time";
+import { OutcomeItemView } from "./needs-you";
 import { REPLY_TEXT, ReplyBox } from "./reply-box";
 
 /**
  * What the agent wants to do and why, while a decision on the Run's plan is waiting: "If you
  * approve, we will" with numbered steps beside the full reply, side by side from `xl` and stacked
  * below it. Any earlier Action nobody has settled sits above the plan, as it is why an Auto Run
- * waits for a person.
+ * waits for a person, with It happened / It didn't happen while its outcome is unclear.
  *
  * While the plan waits, the reply can be edited in place from the decision bar. Once decided, the
  * plan and reply fade under the result banner and stay readable, an edited reply marked as such.
  */
-export function ApprovalCard({ card, decided = false, replyMark = null }: { card: RunCard; decided?: boolean; replyMark?: string | null }) {
+export function ApprovalCard({
+  card,
+  unsettled = [],
+  decided = false,
+  replyMark = null,
+  planHeading = "If you approve, we will",
+}: {
+  card: RunCard;
+  /** The earlier Actions nobody has settled, as `outcomeItem` words them. */
+  unsettled?: readonly OutcomeItem[];
+  decided?: boolean;
+  replyMark?: string | null;
+  planHeading?: string;
+}) {
   return (
     <div className="space-y-5">
-      {card.unsettled.length > 0 ? (
+      {unsettled.length > 0 ? (
         <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
           <p className="font-semibold">An earlier change or reply on this Ticket isn&apos;t settled, so this plan waits for you.</p>
-          <ul className="mt-1.5 space-y-0.5">
-            {card.unsettled.map((action) => (
-              <li key={action.id}>
-                {ACTION_KIND_TEXT[action.kind]}: {ACTION_STATE_TEXT[action.state].toLowerCase()}, {formatStoreTime(action.stateChangedAt)}
-                {action.failureText ? <span className="text-rose-700"> · “{action.failureText}”</span> : null}
+          <ul className="mt-2 space-y-3">
+            {unsettled.map((item) => (
+              <li key={item.actionId}>
+                <OutcomeItemView item={item} />
               </li>
             ))}
           </ul>
@@ -32,7 +44,7 @@ export function ApprovalCard({ card, decided = false, replyMark = null }: { card
       ) : null}
       <div className={cn("grid items-start gap-5 xl:grid-cols-2", decided && "opacity-60")}>
         <section aria-label="Plan" className="min-w-0 rounded-xl border-2 border-indigo-100 bg-indigo-50/40 p-5">
-          <h2 className="mb-3 text-xs font-semibold tracking-wide text-indigo-700 uppercase">If you approve, we will</h2>
+          <h2 className="mb-3 text-xs font-semibold tracking-wide text-indigo-700 uppercase">{planHeading}</h2>
           <ol className="space-y-2">
             {card.planSteps.map((step) => (
               <Step key={step.actionId} step={step} />
