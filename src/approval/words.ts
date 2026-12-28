@@ -1,6 +1,7 @@
 import type { ActionState, WithdrawalReason } from "../db/schema";
 import type { RejectReason } from "../ledger/audit-entries";
 import type { ActionKind } from "../store/actions";
+import type { ChangedField } from "./freshness";
 
 /**
  * The one mapping from Action states to the words Operators see. Typed against every state, so a
@@ -53,3 +54,25 @@ export const REJECT_REASON_TEXT: Record<RejectReason, string> = {
   will_reply_myself: "I'll reply to the customer myself",
   other: "Other",
 };
+
+/**
+ * The one mapping from the facts that can make an approved plan out of date to the words
+ * Operators see, as "what changed". Typed against every field, so a new field fails the typecheck
+ * until it has words.
+ */
+export const CHANGED_FIELD_TEXT: Record<ChangedField, string> = {
+  fulfillmentStatus: "The order's shipping status changed",
+  cancelled: "The order was cancelled or uncancelled",
+  refundedTotal: "The amount refunded on the order changed",
+  shippingAddress: "The shipping address changed",
+  financialStatus: "The order's payment status changed",
+  returnStatus: "The order's return status changed",
+  refundWindow: "The refund window closed",
+  fulfillmentDisplayStatus: "A shipment's delivery status changed",
+  latestTrackingEvent: "The carrier posted a new tracking update",
+};
+
+/** The plain words for a stored changed field, or the field name itself for one with no words. */
+export function changedFieldText(field: string): string {
+  return Object.hasOwn(CHANGED_FIELD_TEXT, field) ? CHANGED_FIELD_TEXT[field as ChangedField] : field;
+}

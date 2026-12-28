@@ -146,7 +146,7 @@ describe("runCard", () => {
     expect(found.run.route).toBe("auto");
     expect(found.decision).toEqual({ kind: "pending", since: at(22) });
     expect(found.unsettled).toEqual([
-      { id: earlierReply!.id, kind: "send_reply", state: "failed", stateChangedAt: at(6), failureText: "Recipient address rejected" },
+      expect.objectContaining({ id: earlierReply!.id, kind: "send_reply", state: "failed", stateChangedAt: at(6), failureText: "Recipient address rejected" }),
     ]);
   });
 });

@@ -1,8 +1,8 @@
 import { and, asc, eq, gte, inArray, notExists, or } from "drizzle-orm";
 import type { Db } from "../db/db";
-import type { ActionKind } from "../store/actions";
 import { actions, auditEntries } from "../db/schema";
 import { looksLikeUuid } from "../inbox/ticket-id";
+import type { NeedsYouAction } from "./needs-you";
 
 /**
  * Whether an earlier Run's change or reply on the Ticket is still going out (`approved` or
@@ -18,14 +18,10 @@ export async function hasActionGoingOut(input: { db: Db; ticketId: string }): Pr
   return row !== undefined;
 }
 
-/** An Action on the Ticket whose outcome nobody has dealt with yet. */
-export interface UnsettledAction {
-  id: string;
-  kind: ActionKind;
+/** An Action on the Ticket whose outcome nobody has dealt with yet, with what the card shows of it. */
+export interface UnsettledAction extends NeedsYouAction {
   state: "unknown" | "failed";
   stateChangedAt: Date;
-  /** What Shopify or Gmail said, for a failed Action. */
-  failureText: string | null;
 }
 
 /**
@@ -54,6 +50,11 @@ export async function unsettledActions(input: { db: Db; ticketId: string; limit?
       state: actions.state,
       stateChangedAt: actions.stateChangedAt,
       failureText: actions.failureText,
+      failureReasonCode: actions.failureReasonCode,
+      reconcileResult: actions.reconcileResult,
+      withdrawnBecause: actions.withdrawnBecause,
+      changedFields: actions.changedFields,
+      payload: actions.payload,
     })
     .from(actions)
     .where(
