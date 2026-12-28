@@ -33,6 +33,7 @@ export function ApprovalCard({
       {unsettled.length > 0 ? (
         <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
           <p className="font-semibold">An earlier change or reply on this Ticket isn&apos;t settled, so this plan waits for you.</p>
+          <p className="mt-0.5 text-rose-800">Approving or rejecting this plan counts as your decision on anything that didn&apos;t go through.</p>
           <ul className="mt-2 space-y-3">
             {unsettled.map((item) => (
               <li key={item.actionId}>

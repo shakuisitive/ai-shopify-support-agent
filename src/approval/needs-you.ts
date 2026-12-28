@@ -1,8 +1,9 @@
 import { REASON_CODES, type ReasonCode, type Route } from "../agent/result";
 import type { ActionFailureReason, ActionState, WithdrawalReason } from "../db/schema";
 import type { ActionKind } from "../store/actions";
+import { REASON_TEXT } from "../inbox/reason-text";
 import { ESCALATION_GUIDANCE, noSuggestionText } from "./guidance";
-import type { ReconcileResult } from "./reconcile";
+import { readReconcileResult } from "./reconcile";
 import { ACTION_KIND_TEXT, changedFieldText } from "./words";
 
 type FormatTime = (date: Date) => string;
@@ -47,7 +48,7 @@ export type NeedsYouView =
   /** The order changed before the plan ran (`order_changed`). */
   | { kind: "order_changed"; title: string; changes: string[]; next: string }
   /** The agent handed the Ticket over for a Reason code; the banner reads "Handed to you · waiting" since `waitingSince`. */
-  | { kind: "escalated"; waitingSince: Date; guidance: string; next: string; suggestion: string | null; noSuggestion: string | null };
+  | { kind: "escalated"; waitingSince: Date; why: string; guidance: string; next: string; suggestion: string | null; noSuggestion: string | null };
 
 export interface NeedsYouInput {
   ticket: { status: string; statusReasonCode: string | null; waitingSince: Date | null };
@@ -77,14 +78,6 @@ function orderIdOf(payload: string): string | null {
   }
 }
 
-function reconcileOf(value: unknown): ReconcileResult | null {
-  if (typeof value !== "object" || value === null) return null;
-  const { checkedAt, outcome, read } = value as Record<string, unknown>;
-  if (typeof checkedAt !== "string" || typeof read !== "string") return null;
-  if (outcome !== "confirmed" && outcome !== "not_confirmed" && outcome !== "couldnt_check") return null;
-  return { checkedAt, outcome, read };
-}
-
 const isReply = (action: Pick<NeedsYouAction, "kind">) => action.kind === "send_reply";
 
 /**
@@ -99,7 +92,7 @@ export function outcomeItem(
 ): OutcomeItem {
   const kindText = ACTION_KIND_TEXT[action.kind];
   const settled = view.settlements.get(action.id);
-  const check = reconcileOf(action.reconcileResult);
+  const check = readReconcileResult(action.reconcileResult);
   const base = {
     actionId: action.id,
     orderUrl: isReply(action) ? null : shopifyOrderUrl(view.storeDomain, orderIdOf(action.payload)),
@@ -189,7 +182,9 @@ function outcomeView(input: NeedsYouInput): NeedsYouView | null {
     // Retry send belongs here: a failed reply can go again as a new Action.
     return { kind: "outcome", title: "The reply didn't go through.", items, next: `Nothing reached the customer. ${replyFrom}; ${answeredWhenSent}` };
   }
-  if (change?.state === "succeeded" && reply?.withdrawnBecause === "change_did_not_succeed") {
+  // Withdrawals made before this case stored a reason have none.
+  const replyHeldBack = reply?.state === "superseded" && (reply.withdrawnBecause === "change_did_not_succeed" || reply.withdrawnBecause === null);
+  if (change?.state === "succeeded" && replyHeldBack) {
     // The change was confirmed (or settled) after its reply was withdrawn; the reply never goes out by itself.
     return {
       kind: "outcome",
@@ -227,6 +222,7 @@ export function needsYouView(input: NeedsYouInput): NeedsYouView | null {
   return {
     kind: "escalated",
     waitingSince: ticket.waitingSince ?? input.now,
+    why: `The agent handed it to a person because: ${whyCodes(input.run?.reasonCodes, code)}.`,
     guidance: ESCALATION_GUIDANCE[code],
     next: `No Actions were planned, so there is nothing to approve. Reply from ${input.inboxAddress}; ${answeredWhenSent}`,
     suggestion,
@@ -235,3 +231,15 @@ export function needsYouView(input: NeedsYouInput): NeedsYouView | null {
 }
 
 const isRunReasonCode = (code: string | null): code is ReasonCode => (REASON_CODES as readonly (string | null)[]).includes(code);
+
+/** The Run's Reason codes in plain words, lower-cased to read as one sentence; the Ticket's own code when the Run has none. */
+function whyCodes(runCodes: readonly ReasonCode[] | undefined, code: ReasonCode): string {
+  const codes = runCodes?.length ? runCodes : [code];
+  return codes.map((c) => REASON_TEXT[c].charAt(0).toLowerCase() + REASON_TEXT[c].slice(1)).join("; ");
+}
+
+/** The address replies go out from, for "Reply from …": the local Inbox's, Gmail's, or the store's Gmail when none is connected. */
+export function inboxAddressOf(status: { kind: "local" } | { kind: string; address: string | null }, localAddress: string): string {
+  if (!("address" in status)) return localAddress;
+  return status.address ?? "the store's Gmail";
+}

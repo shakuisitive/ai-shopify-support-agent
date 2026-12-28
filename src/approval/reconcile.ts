@@ -39,6 +39,15 @@ export interface ReconcileResult {
   read: string;
 }
 
+/** A stored `reconcile_result` read back, or null when it isn't one. */
+export function readReconcileResult(value: unknown): ReconcileResult | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { checkedAt, outcome, read } = value as Record<string, unknown>;
+  if (typeof checkedAt !== "string" || typeof read !== "string") return null;
+  if (outcome !== "confirmed" && outcome !== "not_confirmed" && outcome !== "couldnt_check") return null;
+  return { checkedAt, outcome, read };
+}
+
 export type ReconcileOutcome =
   | { kind: "unknown_action" }
   /** The Action isn't `unknown` (settled already, or never was): nothing was checked. */

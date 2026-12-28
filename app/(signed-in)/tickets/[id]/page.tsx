@@ -2,12 +2,11 @@ import { cn } from "cn";
 import { notFound } from "next/navigation";
 import { REJECT_NOTE_MAX_CHARS } from "../../../../src/approval/decision-form";
 import { resultBanner } from "../../../../src/approval/decision-words";
-import { needsYouView, outcomeItem } from "../../../../src/approval/needs-you";
+import { inboxAddressOf, needsYouView, outcomeItem } from "../../../../src/approval/needs-you";
 import { ticketRunView } from "../../../../src/approval/ticket-run-view";
 import { REJECT_REASON_TEXT } from "../../../../src/approval/words";
 import { loadEnv } from "../../../../src/config/env";
 import { appDb } from "../../../../src/db/app-db";
-import type { InboxStatus } from "../../../../src/inbox/inbox-status";
 import { getTicketThread, queueOfStatus, type TicketThread } from "../../../../src/inbox/queries";
 import { REJECT_REASONS } from "../../../../src/ledger/audit-entries";
 import { requireOperator } from "../../../../src/operators/require-operator";
@@ -58,7 +57,7 @@ export default async function TicketPage({
     run: card ? { route: card.run.route, reasonCodes: card.run.reasonCodes, reply: card.run.reply } : null,
     actions: runView.actions,
     ...itemWords,
-    inboxAddress: inboxAddressOf(await currentInboxStatus()),
+    inboxAddress: inboxAddressOf(await currentInboxStatus(), loadEnv().LOCAL_INBOX_ADDRESS),
     now,
   });
   // A plan that ran (or was withdrawn) stays readable, faded, under the Needs-you detail.
@@ -107,7 +106,7 @@ export default async function TicketPage({
             <div className="min-h-0 flex-1 overflow-y-auto scroll-pane px-8 pt-6 pb-8">
               {decided?.kind === "approved" ? <ApprovedBannerView banner={decided.banner} /> : null}
               {decided?.kind === "rejected" ? <RejectedBannerView banner={decided.banner} /> : null}
-              {needsYou ? <NeedsYouDetail view={needsYou} reasonCodes={card?.run.reasonCodes ?? []} now={now} /> : null}
+              {needsYou ? <NeedsYouDetail view={needsYou} now={now} /> : null}
               {shown ? (
                 <ApprovalCard
                   card={shown}
@@ -154,12 +153,6 @@ export default async function TicketPage({
       </DecisionProvider>
     </Workspace>
   );
-}
-
-/** The address replies go out from, for "Reply from …". */
-function inboxAddressOf(status: InboxStatus): string {
-  if (status.kind === "local") return loadEnv().LOCAL_INBOX_ADDRESS;
-  return status.address ?? "the store's Gmail";
 }
 
 /** The Ticket's Messages oldest first, under a closed or answered note when the Ticket is done. */

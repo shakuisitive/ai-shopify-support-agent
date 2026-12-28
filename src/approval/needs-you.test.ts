@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildSendReply, buildUpdateShippingAddress, serialisePayload } from "../store/actions";
 import { ESCALATION_GUIDANCE } from "./guidance";
-import { needsYouView, outcomeItem, shopifyOrderUrl, type NeedsYouAction, type NeedsYouInput, type Settlement } from "./needs-you";
+import { inboxAddressOf, needsYouView, outcomeItem, shopifyOrderUrl, type NeedsYouAction, type NeedsYouInput, type Settlement } from "./needs-you";
 
 const T0 = new Date("2026-12-27T09:00:00.000Z");
 const at = (minutes: number) => new Date(T0.getTime() + minutes * 60_000);
@@ -162,6 +162,11 @@ describe("needsYouView, a change or reply that didn't go through", () => {
     );
   });
 
+  it("says the same for a reply withdrawn behind it before withdrawals stored a reason", () => {
+    const view = outcome({ actions: [change({ state: "succeeded" }), reply({ withdrawnBecause: null })] });
+    expect(view.title).toBe("The address change happened, but the reply was not sent.");
+  });
+
   it("names the Operator who settled a change either way, keeping why it was unclear only when it didn't happen", () => {
     const settled = (happened: boolean): Map<string, Settlement> => new Map([[change().id, { by: "Sam Rivera", at: at(25), happened }]]);
 
@@ -246,6 +251,7 @@ describe("needsYouView, other reasons", () => {
     expect(view).toEqual({
       kind: "escalated",
       waitingSince: at(-190),
+      why: "The agent handed it to a person because: customer mentions legal action; customer is upset.",
       guidance: ESCALATION_GUIDANCE.legal_threat,
       next: "No Actions were planned, so there is nothing to approve. Reply from support@demo-store.test; the Ticket is answered when your reply is sent.",
       suggestion: "We're sorry to hear that.",
@@ -269,6 +275,7 @@ describe("needsYouView, other reasons", () => {
     );
     expect(agentDown).toMatchObject({
       kind: "escalated",
+      why: "The agent handed it to a person because: agent couldn't run.",
       suggestion: null,
       noSuggestion: "The agent couldn't run, so it wrote no reply.",
     });
@@ -279,6 +286,14 @@ describe("needsYouView, other reasons", () => {
     for (const statusReasonCode of ["rejected", "reopened", null]) {
       expect(needsYouView(input({ ticket: { status: "needs_operator", statusReasonCode, waitingSince: at(0) } }))).toBeNull();
     }
+  });
+});
+
+describe("inboxAddressOf", () => {
+  it("names the address replies go out from, or the store's Gmail when none is connected", () => {
+    expect(inboxAddressOf({ kind: "local" }, "support@demo-store.test")).toBe("support@demo-store.test");
+    expect(inboxAddressOf({ kind: "connected", address: "help@demo-store.test" }, "support@demo-store.test")).toBe("help@demo-store.test");
+    expect(inboxAddressOf({ kind: "disconnected", address: null }, "support@demo-store.test")).toBe("the store's Gmail");
   });
 });
 

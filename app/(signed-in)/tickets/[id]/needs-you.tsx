@@ -1,6 +1,4 @@
 import type { NeedsYouView, OutcomeItem } from "../../../../src/approval/needs-you";
-import type { ReasonCode } from "../../../../src/agent/result";
-import { ReasonChips } from "../../_workspace/reason-chips";
 import { WaitTime } from "../../_workspace/wait-time";
 import { SettleButtons } from "./settle-buttons";
 import { SuggestedReply } from "./suggested-reply";
@@ -10,7 +8,7 @@ import { SuggestedReply } from "./suggested-reply";
  * reply came to (with It happened / It didn't happen while unclear), what changed on the order, or
  * the rose hand-over banner with guidance and the suggestion. Escalated Tickets get no Action buttons.
  */
-export function NeedsYouDetail({ view, reasonCodes, now }: { view: NeedsYouView; reasonCodes: readonly ReasonCode[]; now: Date }) {
+export function NeedsYouDetail({ view, now }: { view: NeedsYouView; now: Date }) {
   switch (view.kind) {
     case "outcome":
       return (
@@ -45,11 +43,7 @@ export function NeedsYouDetail({ view, reasonCodes, now }: { view: NeedsYouView;
             <h2 className="text-base font-semibold">
               Handed to you · waiting <WaitTime since={view.waitingSince} now={now} className="font-semibold text-white" />
             </h2>
-            {reasonCodes.length > 0 ? (
-              <div className="mt-2">
-                <ReasonChips codes={[...reasonCodes]} />
-              </div>
-            ) : null}
+            <p className="mt-1">{view.why}</p>
           </section>
           <div className="grid items-start gap-4 xl:grid-cols-2">
             <section aria-label="What you can do" className="min-w-0 rounded-xl border border-slate-200 p-4 text-sm text-slate-800">
