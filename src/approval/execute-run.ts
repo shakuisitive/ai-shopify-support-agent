@@ -15,9 +15,8 @@ import { moveAction, recordCancelJob, type Action, type ActionChanges } from "./
 import { nextCancelLook } from "./cancel-looks";
 import { freshness } from "./freshness";
 import type { ApprovalJobs } from "./jobs";
-import { payloadVariables } from "./plan-steps";
 import { reconcileAtOnce, type ReconcileDeps } from "./reconcile";
-import { storeSentReply } from "./sent-reply";
+import { replyText, storeSentReply } from "./sent-reply";
 import { outcomeOfWriteError, type WriteOutcome } from "./write-errors";
 
 export interface ExecuteRunDeps {
@@ -129,7 +128,7 @@ async function runPlan(run: StoredRun, deps: ExecuteRunDeps, traceId: string | n
     if (!result.ok) {
       await endInFailure(change, result.outcome, move);
       // A change reconcile confirms at once goes on as if Shopify had answered: its reply still waits.
-      if (result.outcome.state === "unknown" && (await confirmedAtOnce(change, deps, traceId))) continue;
+      if (result.outcome.state === "unknown" && (await reconcileNow(change, deps, traceId))) continue;
       break;
     }
     if ("cancelJobId" in result.done) {
@@ -299,8 +298,8 @@ async function endInFailure(action: Action, outcome: WriteOutcome, move: Move): 
   await move(action, "executing", state, { failureText, ...(failureReasonCode ? { failureReasonCode } : {}) });
 }
 
-/** Reconciles an Action that just turned `unknown`, in the job's trace; whether it is now confirmed `succeeded`. */
-async function confirmedAtOnce(action: Action, deps: ExecuteRunDeps, traceId: string | null): Promise<boolean> {
+/** Reconciles an Action that just turned `unknown`, in the job's trace, and says whether it is now confirmed `succeeded`. */
+async function reconcileNow(action: Action, deps: ExecuteRunDeps, traceId: string | null): Promise<boolean> {
   const reconciled = await reconcileAtOnce({ actionId: action.id, deps, traceId });
   return reconciled.kind === "confirmed";
 }
@@ -382,7 +381,7 @@ async function sendReply(
   traceId: string | null,
 ): Promise<void> {
   const { db } = deps;
-  const text = reply.editedText ?? payloadVariables<{ text: string }>(reply.payload).text;
+  const text = replyText(reply);
   const args = await replyArguments({ db, ticketId: run.ticketId, body: text, actionId: reply.id });
   // Nothing was sent: there is no customer Message to answer.
   if (!args) return endInFailure(reply, { state: "failed", failureText: "The Ticket has no customer Message to reply to" }, move);
@@ -391,7 +390,8 @@ async function sendReply(
   if (!sent.ok) {
     const outcome = outcomeOfWriteError("error" in sent ? { from: "thrown", error: sent.error } : { from: "send", kind: sent.kind });
     await endInFailure(reply, outcome, move);
-    if (outcome.state === "unknown") await confirmedAtOnce(reply, deps, traceId);
+    // Confirmed or not, the Ticket is finished from the Actions' states.
+    if (outcome.state === "unknown") await reconcileNow(reply, deps, traceId);
     return;
   }
   await move(reply, "executing", "succeeded", { outsideRef: sent.messageId });

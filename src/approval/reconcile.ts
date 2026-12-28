@@ -9,8 +9,7 @@ import { StoreError } from "../store/errors";
 import type { SnapshotAddress } from "../store/snapshot";
 import type { CancelOrderPayload, RefundOrderPayload, StoreWrites, UpdateShippingAddressPayload } from "../store/writes";
 import { getAction, moveAction, recordReconcileResult, type Action } from "./actions";
-import { payloadVariables } from "./plan-steps";
-import { storeSentReply } from "./sent-reply";
+import { replyText, storeSentReply } from "./sent-reply";
 import { outcomeOfWriteError } from "./write-errors";
 
 export interface ReconcileDeps {
@@ -95,7 +94,7 @@ async function reconcileUnknown(input: { action: Action; deps: ReconcileCheckDep
   try {
     found = await check(action, action.claimedAt, deps);
   } catch (error) {
-    const read = readNothing(error);
+    const read = foundNothingText(error);
     if (read) {
       found = { confirmed: false, read };
     } else {
@@ -134,7 +133,7 @@ async function reconcileUnknown(input: { action: Action; deps: ReconcileCheckDep
  * A read that worked and found nothing to confirm: Shopify has no such order, or refused the
  * resent refund. Null for anything else, which means the check couldn't be made.
  */
-function readNothing(error: unknown): string | null {
+function foundNothingText(error: unknown): string | null {
   if (!(error instanceof StoreError)) return null;
   const { detail } = error;
   if (detail.kind === "not_found") return `Shopify has no such ${detail.what}`;
@@ -209,7 +208,7 @@ function addressLine(a: SnapshotAddress): string {
 
 /** Stores a reply reconcile found in Gmail as an outbound Message, as the executor stores one it sent. */
 async function storeConfirmedReply(reply: Action, messageId: string, deps: ReconcileCheckDeps): Promise<void> {
-  const text = reply.editedText ?? payloadVariables<{ text: string }>(reply.payload).text;
+  const text = replyText(reply);
   const send = await replyArguments({ db: deps.db, ticketId: reply.ticketId, body: text, actionId: reply.id });
   if (!send) return;
   await storeSentReply({ db: deps.db, inbox: deps.inbox, send, sent: { messageId, threadId: send.threadId }, bodyMaxChars: deps.bodyMaxChars, now: deps.now() });

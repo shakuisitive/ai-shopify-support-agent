@@ -3,7 +3,14 @@ import { inbox as inboxes } from "../db/schema";
 import type { InboxAdapter, SendInput, SentReply } from "../inbox/adapter";
 import { ingestMessage } from "../inbox/ingest";
 import { sentReplyMessage } from "../inbox/send";
+import type { Action } from "./actions";
+import { payloadVariables } from "./plan-steps";
 import { supersedeWaitingActions } from "./supersede";
+
+/** The reply's text as it goes out: the Operator's edit when there is one, else the draft. */
+export function replyText(reply: Action): string {
+  return reply.editedText ?? payloadVariables<{ text: string }>(reply.payload).text;
+}
 
 /**
  * Stores a reply that is in Gmail as an outbound Message with Gmail's `internalDate`. If that read
