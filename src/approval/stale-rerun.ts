@@ -6,8 +6,8 @@ import { isRetryableFailure, MAX_ATTEMPTS } from "./attempts";
 
 /**
  * The Run whose plan went stale and is owed its one fresh Run, or null. The Ticket must be
- * `processing`, and its latest Run either has Actions that all went `stale` and isn't itself a
- * re-run (a stale re-run goes to the Operator instead), or is a re-run's attempt that couldn't reach
+ * `processing`, and its latest Run either had its plan go `stale` (some Action stale, none still
+ * waiting or going out) and isn't itself a re-run (a stale re-run goes to the Operator instead), or is a re-run's attempt that couldn't reach
  * the store or whose agent threw, with attempts left: the next attempt then re-plans the same Run.
  */
 export async function pendingStaleRerun(input: { db: Db; ticketId: string }): Promise<string | null> {
@@ -26,7 +26,8 @@ export async function pendingStaleRerun(input: { db: Db; ticketId: string }): Pr
     return isRetryableFailure(latest) && latest.attempt < MAX_ATTEMPTS ? latest.rerunOfRunId : null;
   }
   const states = await db.select({ state: actions.state }).from(actions).where(and(eq(actions.runId, latest.id), eq(actions.ticketId, ticketId)));
-  return states.length > 0 && states.every((a) => a.state === "stale") ? latest.id : null;
+  const withdrawn = states.every((a) => a.state === "stale" || a.state === "superseded");
+  return withdrawn && states.some((a) => a.state === "stale") ? latest.id : null;
 }
 
 /** Every Ticket owed a stale re-run (see `pendingStaleRerun`). */

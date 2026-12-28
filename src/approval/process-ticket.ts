@@ -109,7 +109,8 @@ function guardMissingDraft(result: AgentResult): AgentResult {
  * for approval while an earlier Action's outcome is unsettled.
  *
  * A plan that went stale before it ran is owed one fresh Run, even with no new Message: that Run
- * names the stale one (`rerunOfRunId`), as does each of its later attempts.
+ * names the stale one (`rerunOfRunId`), as does each of its later attempts. A Run that reads a new
+ * customer Message answers that Message, so it is a first Run again, not the re-run.
  */
 export async function processTicket(input: { ticketId: string; deps: ProcessTicketDeps }): Promise<ProcessTicketOutcome> {
   const { ticketId, deps } = input;
@@ -121,7 +122,7 @@ export async function processTicket(input: { ticketId: string; deps: ProcessTick
     return { kind: "unknown_ticket" };
   }
   const messageIds = await unprocessedInboundMessageIds({ db, ticketId });
-  const rerunOfRunId = await pendingStaleRerun({ db, ticketId });
+  const rerunOfRunId = messageIds.length === 0 ? await pendingStaleRerun({ db, ticketId }) : null;
   if (messageIds.length === 0 && rerunOfRunId === null) return { kind: "no_work" };
   if (await hasActionGoingOut({ db, ticketId })) {
     // The next Run must read the thread after that change or reply, so it waits for it.

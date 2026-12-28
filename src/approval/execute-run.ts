@@ -1,6 +1,6 @@
 import { and, asc, eq, gt, isNull, max, or } from "drizzle-orm";
 import type { Db } from "../db/db";
-import { actions, inbox as inboxes, messages } from "../db/schema";
+import { actions, auditEntries, inbox as inboxes, messages } from "../db/schema";
 import type { InboxAdapter } from "../inbox/adapter";
 import { ingestMessage } from "../inbox/ingest";
 import { replyArguments, sentReplyMessage } from "../inbox/send";
@@ -44,6 +44,8 @@ export type ExecuteRunOutcome =
   | { kind: "cancel_not_run" }
   /** The order changed since the Run's Snapshot (or the refund window closed): nothing ran. */
   | { kind: "stale" }
+  /** The order couldn't be re-read for the freshness check: nothing ran, the Actions failed. */
+  | { kind: "order_unreadable" }
   | { kind: "ran" };
 
 const EXECUTOR = { by: "executor" } as const;
@@ -99,8 +101,8 @@ async function runPlan(run: StoredRun, deps: ExecuteRunDeps, traceId: string | n
   const planned = await load();
   if (planned.some((a) => a.state === "executing")) return { kind: "in_progress" };
   if (!planned.some((a) => a.state === "approved")) return { kind: "nothing_approved" };
-  if (needsFreshnessCheck(run, planned)) {
-    const stopped = await checkFreshness(run, run.snapshot, planned, deps, move, traceId);
+  if (run.snapshot !== null && (await needsFreshnessCheck(db, run, planned))) {
+    const stopped = await checkFreshness({ ...run, snapshot: run.snapshot }, planned, deps, traceId);
     if (stopped) return stopped;
   }
 
@@ -150,12 +152,20 @@ async function runPlan(run: StoredRun, deps: ExecuteRunDeps, traceId: string | n
 }
 
 /**
- * Only an Approval Run's facts can have aged while it waited (an Auto Run's are seconds old), and
- * only one with a Snapshot has facts to check. Once any Action has been claimed, the Run's own change
+ * Only a plan that waited for an Operator can have aged facts: an Approval Run, or an Auto Run held
+ * for approval behind an earlier failure (an Auto Run that went straight out has facts seconds old).
+ * (Only one with a Snapshot has facts to check: the caller sees to that.) Once any Action has been claimed, the Run's own change
  * may already be in the order, so a retried job, or a Retry send, never checks again.
  */
-function needsFreshnessCheck(run: StoredRun, planned: readonly Action[]): run is StoredRun & { snapshot: Snapshot } {
-  return run.route === "approval" && run.snapshot !== null && planned.every((a) => a.claimedAt === null);
+async function needsFreshnessCheck(db: Db, run: StoredRun, planned: readonly Action[]): Promise<boolean> {
+  if (planned.some((a) => a.claimedAt !== null)) return false;
+  if (run.route === "approval") return true;
+  const [waited] = await db
+    .select({ id: auditEntries.id })
+    .from(auditEntries)
+    .where(and(eq(auditEntries.runId, run.id), eq(auditEntries.kind, "action_state"), eq(auditEntries.toState, "awaiting_approval")))
+    .limit(1);
+  return waited !== undefined;
 }
 
 /**
@@ -168,13 +178,12 @@ function needsFreshnessCheck(run: StoredRun, planned: readonly Action[]): run is
  * plan may run; the Ticket's status is left alone if it has moved on.
  */
 async function checkFreshness(
-  run: StoredRun,
-  snapshot: Snapshot,
+  run: StoredRun & { snapshot: Snapshot },
   planned: readonly Action[],
   deps: ExecuteRunDeps,
-  move: Move,
   traceId: string | null,
 ): Promise<ExecuteRunOutcome | null> {
+  const { snapshot } = run;
   const approved = planned.filter((a) => a.state === "approved");
   const ticketMove = { ticketId: run.ticketId, from: "executing", actor: EXECUTOR, now: deps.now(), traceId } as const;
   const current = await deps.store.buildSnapshot(snapshot.orderId).catch((error: unknown) => {
@@ -191,7 +200,7 @@ async function checkFreshness(
       }
       await transitionTicketStatus({ db: tx, ...ticketMove, to: "needs_operator", reasonCode: "action_failed" });
     });
-    return { kind: "ran" };
+    return { kind: "order_unreadable" };
   }
 
   const checked = freshness({
@@ -207,8 +216,9 @@ async function checkFreshness(
 
   const isRerun = run.rerunOfRunId !== null;
   const ticketMoved = await deps.db.transaction(async (tx) => {
+    let withdrawn = 0;
     for (const action of approved) {
-      await moveAction({
+      const { moved } = await moveAction({
         db: tx,
         actionId: action.id,
         from: "approved",
@@ -218,7 +228,10 @@ async function checkFreshness(
         changes: { changedFields: checked.changedFields, withdrawnBecause: checked.withdrawnBecause },
         audit: { traceId },
       });
+      if (moved) withdrawn += 1;
     }
+    // Another job got there first: the Ticket is its to move.
+    if (withdrawn === 0) return false;
     const moved = isRerun
       ? await transitionTicketStatus({ db: tx, ...ticketMove, to: "needs_operator", reasonCode: "order_changed" })
       : await transitionTicketStatus({ db: tx, ...ticketMove, to: "processing" });

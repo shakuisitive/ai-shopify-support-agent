@@ -327,7 +327,7 @@ describe("executeRun's freshness check", () => {
     const { deps, writes, sent, snapshotOf } = await world({ store: { unreachable: { buildSnapshot: true } } });
     const { ticketId, runId } = await approvedRun(addressPlan(await snapshotOf(mugOrder.id)));
 
-    expect(await executeRun({ runId, deps })).toEqual({ kind: "ran" });
+    expect(await executeRun({ runId, deps })).toEqual({ kind: "order_unreadable" });
 
     for (const action of await actionsOf(db(), runId)) {
       expect(action).toMatchObject({ state: "failed", failureReasonCode: "store_unavailable", claimedAt: null });
@@ -369,5 +369,41 @@ describe("the stale re-run's pickup", () => {
     expect(await getRun({ db: db(), runId: first })).toMatchObject({ rerunOfRunId: runId, attempt: 1 });
     expect(await getRun({ db: db(), runId: second })).toMatchObject({ rerunOfRunId: runId, attempt: 2 });
     expect(await ticketOf(ticketId)).toMatchObject({ status: "awaiting_approval" });
+  });
+});
+
+describe("executeRun's freshness check on a held Auto plan", () => {
+  it("checks an Auto plan that waited for approval behind an earlier failure, since its facts are no longer seconds old", async () => {
+    let orderMoved = false;
+    const moved = (s: Snapshot): Snapshot => (orderMoved ? { ...s, returnStatus: "RETURN_REQUESTED" } : s);
+    const { deps, snapshotOf } = await world({ store: { unreachable: { updateShippingAddress: true } }, reads: moved });
+    const { ticketId, runId } = await approvedRun(addressPlan(await snapshotOf(mugOrder.id)));
+    await executeRun({ runId, deps });
+    expect(await ticketOf(ticketId)).toMatchObject({ status: "needs_operator", statusReasonCode: "action_failed" });
+
+    // Grace writes again; the Auto plan is held for approval while the failed change is unsettled.
+    await customerWrites(db(), `fresh-${threads}`, at(100));
+    const snapshot = await snapshotOf(mugOrder.id);
+    const heldId = await runWith(db(), ticketId, () => cannedResult({ intents: ["policy_question"], snapshot }), at(110));
+    expect(await ticketOf(ticketId)).toMatchObject({ status: "awaiting_approval" });
+    await approve(heldId);
+    orderMoved = true;
+
+    expect(await executeRun({ runId: heldId, deps })).toEqual({ kind: "stale" });
+    expect(await actionsOf(db(), heldId)).toMatchObject([{ state: "stale", changedFields: ["returnStatus"] }]);
+  });
+});
+
+describe("the stale re-run's limits", () => {
+  it("doesn't count a Run that reads a new customer Message as the re-run, so its own stale plan gets a fresh Run too", async () => {
+    const { store, deps, snapshotOf } = await world();
+    const { ticketId, runId } = await approvedRun(addressPlan(await snapshotOf(mugOrder.id)));
+    await moveOrderElsewhere(store, ticketId);
+    await executeRun({ runId, deps });
+    await customerWrites(db(), `fresh-${threads}`, at(35));
+
+    const next = await runWith(db(), ticketId, addressPlan(await store.buildSnapshot(mugOrder.id)), at(40));
+
+    expect(await getRun({ db: db(), runId: next })).toMatchObject({ rerunOfRunId: null });
   });
 });
