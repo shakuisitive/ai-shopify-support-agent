@@ -11,8 +11,9 @@ import type { Tracing } from "../ledger/tracing";
 import { errorName } from "../shared/error-name";
 import type { PolicyConfig } from "../store/policy/config";
 import type { Snapshot, Store } from "../store/snapshot";
-import type { RefundOrderPayload, StoreWrites, UpdateShippingAddressPayload } from "../store/writes";
-import { moveAction, type Action, type ActionChanges } from "./actions";
+import type { CancelOrderPayload, RefundOrderPayload, StoreWrites, UpdateShippingAddressPayload } from "../store/writes";
+import { moveAction, recordCancelJob, type Action, type ActionChanges } from "./actions";
+import { nextCancelLook } from "./cancel-looks";
 import { freshness } from "./freshness";
 import type { ApprovalJobs } from "./jobs";
 import { payloadVariables } from "./plan-steps";
@@ -20,10 +21,10 @@ import { outcomeOfWriteError, type WriteOutcome } from "./write-errors";
 
 export interface ExecuteRunDeps {
   db: Db;
-  store: Pick<Store, "buildSnapshot"> & Pick<StoreWrites, "createRefund" | "updateShippingAddress">;
+  store: Pick<Store, "buildSnapshot"> & Pick<StoreWrites, "createRefund" | "startCancel" | "updateShippingAddress">;
   inbox: Pick<InboxAdapter, "send" | "getSentInternalDate">;
-  /** Sends the fresh Run after a stale plan. */
-  jobs: Pick<ApprovalJobs, "processTicket">;
+  /** Sends the fresh Run after a stale plan, and the first look at a started cancel. */
+  jobs: Pick<ApprovalJobs, "processTicket" | "pollCancel">;
   now: () => Date;
   /** `STORE_TIMEZONE`: the calendar the refund window is counted on. */
   timeZone: string;
@@ -40,8 +41,8 @@ export type ExecuteRunOutcome =
   | { kind: "nothing_approved" }
   /** One of the Run's Actions is `executing` (another job has it, or one was cut off): left to that job or the sweep. */
   | { kind: "in_progress" }
-  /** A cancel waits: this executor doesn't run cancels. */
-  | { kind: "cancel_not_run" }
+  /** Shopify took the cancel as a job: the cancel poll looks at it and sends `executeRun` again for the reply. */
+  | { kind: "cancel_started" }
   /** The order changed since the Run's Snapshot (or the refund window closed): nothing ran. */
   | { kind: "stale" }
   /** The order couldn't be re-read for the freshness check: nothing ran, the Actions failed. */
@@ -66,6 +67,9 @@ type Move = (
  * one, else the draft, and is stored as an outbound Message with Gmail's time. A newer customer
  * Message than the Run's withdraws the reply before its claim. When every Action has succeeded, the
  * Ticket moves `executing` → `answered`, unless it has moved on.
+ *
+ * A cancel is a Shopify job: once started, its job id is kept, the Action stays `executing` and the
+ * job stops; the cancel poll (`pollCancel`) settles it and sends `executeRun` again for the reply.
  *
  * Before anything of an Approval Run with a Snapshot runs, the order is re-read and checked against
  * it (see `checkFreshness`): a plan approved on facts that have since changed never runs.
@@ -109,29 +113,38 @@ async function runPlan(run: StoredRun, deps: ExecuteRunDeps, traceId: string | n
   const changes = planned.filter((a) => a.kind !== "send_reply");
   for (const change of changes) {
     if (change.state !== "approved") continue;
-    if (change.kind === "cancel_order") {
-      deps.log(`executeRun: Run ${run.id} has a cancel, which this executor doesn't run`);
-      return { kind: "cancel_not_run" };
-    }
     if (!(await move(change, "approved", "executing")).moved) return { kind: "in_progress" };
-    const result = await runChange(change, deps.store).then(
-      (outsideRef) => ({ ok: true as const, outsideRef }),
+    // Read before the outside call: a payload that can't be read was provably never sent.
+    const call = changeCall(change, deps.store);
+    if (!call) {
+      await endInFailure(change, { state: "failed", failureText: "The stored change couldn't be read, so it was not sent" }, move);
+      break;
+    }
+    const result = await call().then(
+      (done) => ({ ok: true as const, done }),
       (error: unknown) => ({ ok: false as const, outcome: outcomeOfWriteError({ from: "thrown", error }) }),
     );
     if (!result.ok) {
       await endInFailure(change, result.outcome, move);
       break;
     }
-    await move(change, "executing", "succeeded", result.outsideRef ? { outsideRef: result.outsideRef } : undefined);
+    if ("cancelJobId" in result.done) {
+      await awaitCancel(change, result.done.cancelJobId, deps);
+      return { kind: "cancel_started" };
+    }
+    const { outsideRef } = result.done;
+    await move(change, "executing", "succeeded", outsideRef ? { outsideRef } : undefined);
   }
 
   // The reply only follows a change that succeeded. After a failed or unknown change it is superseded,
   // so no reply goes out on a change that didn't happen or may not have.
   const changeStates = (await load()).filter((a) => a.kind !== "send_reply").map((a) => a.state);
+  if (changeStates.some(endedUnsettled)) {
+    await handOverAfterUnsettledChange({ db, run, now: deps.now(), traceId });
+    return { kind: "ran" };
+  }
   const reply = planned.find((a) => a.kind === "send_reply" && a.state === "approved");
-  if (reply && changeStates.some(endedUnsettled)) {
-    await move(reply, "approved", "superseded");
-  } else if (reply && changeStates.every((state) => state === "succeeded")) {
+  if (reply && changeStates.every((state) => state === "succeeded")) {
     if (await customerWroteSince(db, run)) {
       await move(reply, "approved", "superseded", { withdrawnBecause: "new_message" });
     } else {
@@ -140,15 +153,42 @@ async function runPlan(run: StoredRun, deps: ExecuteRunDeps, traceId: string | n
     }
   }
 
-  // Either move is stale when the Ticket moved on (a new Message): its status is then left as it is.
-  const finished = await load();
-  const ticketMove = { db, ticketId: run.ticketId, from: "executing", actor: EXECUTOR, now: deps.now(), traceId } as const;
+  await finishTicket({ db, run, now: deps.now(), traceId });
+  return { kind: "ran" };
+}
+
+type FinishInput = { db: Db; run: Pick<StoredRun, "id" | "ticketId">; now: Date; traceId: string | null };
+
+/**
+ * After a Run's change ended `failed` or `unknown` (in the executor, or in the cancel poll): the
+ * waiting reply is superseded, so nothing reaches the customer about a change that didn't happen or
+ * may not have, and the Ticket goes to the Operator.
+ */
+export async function handOverAfterUnsettledChange(input: FinishInput): Promise<void> {
+  const { db, run, now, traceId } = input;
+  const waiting = await db
+    .select()
+    .from(actions)
+    .where(and(eq(actions.runId, run.id), eq(actions.kind, "send_reply"), eq(actions.state, "approved")));
+  for (const reply of waiting) {
+    await moveAction({ db, actionId: reply.id, from: "approved", to: "superseded", actor: EXECUTOR, now, audit: { traceId } });
+  }
+  await finishTicket(input);
+}
+
+/**
+ * All of the Run's Actions succeeded → the Ticket is answered; any failed or unknown → it goes to the
+ * Operator. Either move is stale when the Ticket moved on (a new Message): its status is then left as it is.
+ */
+async function finishTicket(input: FinishInput): Promise<void> {
+  const { db, run, now, traceId } = input;
+  const finished = await db.select({ state: actions.state }).from(actions).where(eq(actions.runId, run.id));
+  const ticketMove = { db, ticketId: run.ticketId, from: "executing", actor: EXECUTOR, now, traceId } as const;
   if (finished.every((a) => a.state === "succeeded")) {
     await transitionTicketStatus({ ...ticketMove, to: "answered" });
   } else if (finished.some((a) => endedUnsettled(a.state))) {
     await transitionTicketStatus({ ...ticketMove, to: "needs_operator", reasonCode: "action_failed" });
   }
-  return { kind: "ran" };
 }
 
 /**
@@ -255,17 +295,44 @@ async function endInFailure(action: Action, outcome: WriteOutcome, move: Move): 
   await move(action, "executing", state, { failureText, ...(failureReasonCode ? { failureReasonCode } : {}) });
 }
 
-/** Sends the change's stored payload as stored; returns the outside reference (the refund id) if any. */
-async function runChange(change: Action, store: ExecuteRunDeps["store"]): Promise<string | undefined> {
+/** What a change's outside call gave back: the outside reference (the refund id) if any, or a started cancel's job id. */
+type ChangeDone = { outsideRef?: string } | { cancelJobId: string };
+
+/**
+ * The outside call that sends the change's stored payload as stored, or null when the payload can't
+ * be read (or isn't a change): then nothing is sent.
+ */
+function changeCall(change: Action, store: ExecuteRunDeps["store"]): (() => Promise<ChangeDone>) | null {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(change.payload);
+  } catch {
+    return null;
+  }
+  if (typeof payload !== "object" || payload === null || (payload as { kind?: unknown }).kind !== change.kind) return null;
   switch (change.kind) {
     case "refund_order":
-      return (await store.createRefund(JSON.parse(change.payload) as RefundOrderPayload)).refundId;
+      return async () => ({ outsideRef: (await store.createRefund(payload as RefundOrderPayload)).refundId });
     case "update_shipping_address":
-      await store.updateShippingAddress(JSON.parse(change.payload) as UpdateShippingAddressPayload);
-      return undefined;
+      return async () => (await store.updateShippingAddress(payload as UpdateShippingAddressPayload), {});
+    case "cancel_order":
+      return async () => ({ cancelJobId: await store.startCancel(payload as CancelOrderPayload) });
     default:
-      throw new Error(`executeRun can't run a ${change.kind} change`);
+      return null;
   }
+}
+
+/**
+ * Shopify runs a cancel as a job: the Action keeps its job id and stays `executing`, and the cancel
+ * poll's first look is sent. A lost send is only logged: the sweep turns a cancel left `executing`
+ * too long `unknown`, and reconcile reads the order.
+ */
+async function awaitCancel(cancel: Action, jobId: string, deps: ExecuteRunDeps): Promise<void> {
+  await recordCancelJob({ db: deps.db, actionId: cancel.id, jobId });
+  const look = nextCancelLook({ attempt: 1, now: deps.now() });
+  await deps.jobs.pollCancel({ actionId: cancel.id, ...look }).catch((error: unknown) => {
+    deps.log(`executeRun: couldn't send the cancel poll for Action ${cancel.id} (${errorName(error)}), the sweep will surface it`);
+  });
 }
 
 /**

@@ -8,6 +8,8 @@ export interface ApprovalJobs {
   executeRun(input: { runId: string }): Promise<void>;
   /** Runs the agent on a Ticket's new customer Messages, at once or not before `startAfter`. */
   processTicket(input: { ticketId: string; startAfter?: Date }): Promise<void>;
+  /** Looks at a running cancel's Shopify job, not before `startAfter`; `attempt` counts the looks from 1. */
+  pollCancel(input: { actionId: string; attempt: number; startAfter: Date }): Promise<void>;
 }
 
 /**
@@ -19,4 +21,5 @@ export interface ApprovalJobs {
 export const leftToTheSweep: ApprovalJobs = {
   executeRun: async () => {},
   processTicket: async () => {},
+  pollCancel: async () => {},
 };

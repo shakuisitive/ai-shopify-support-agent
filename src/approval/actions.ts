@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { Db } from "../db/db";
 import { actions, type ActionFailureReason, type ActionState, type StatusActor, type WithdrawalReason } from "../db/schema";
 import type { StatusChangeActor } from "../inbox/status";
@@ -217,4 +217,18 @@ export async function getAction(input: { db: Db; actionId: string }): Promise<Ac
   if (!looksLikeUuid(input.actionId)) return null;
   const [row] = await input.db.select().from(actions).where(eq(actions.id, input.actionId));
   return row ?? null;
+}
+
+/**
+ * Keeps Shopify's job id on a cancel while it runs: the Action stays `executing` until the cancel
+ * poll sees the job done. Not a state move, so no audit entry; it applies only to a claimed cancel
+ * with no job id yet, and returns whether it did.
+ */
+export async function recordCancelJob(input: { db: Db; actionId: string; jobId: string }): Promise<boolean> {
+  const rows = await input.db
+    .update(actions)
+    .set({ outsideRef: input.jobId })
+    .where(and(eq(actions.id, input.actionId), eq(actions.kind, "cancel_order"), eq(actions.state, "executing"), isNull(actions.outsideRef)))
+    .returning({ id: actions.id });
+  return rows.length > 0;
 }

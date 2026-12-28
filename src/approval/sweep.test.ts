@@ -76,6 +76,7 @@ describe("sweep", () => {
     const sentFor: string[] = [];
     const jobs: ApprovalJobs = {
       executeRun: async () => undefined,
+      pollCancel: async () => undefined,
       processTicket: async ({ ticketId }) => {
         if (ticketId === first) throw new Error("queue down for grace@demo-store.test");
         sentFor.push(ticketId);
