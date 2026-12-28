@@ -143,6 +143,11 @@ export const appSettings = {
   ...gmailSettings,
   /** How often the worker polls the Inbox, in seconds. */
   INBOX_POLL_SECONDS: z.coerce.number().int().min(5).default(60),
+  /**
+   * How long an approved reply waits for a disconnected Inbox before it fails, in whole hours. Shared:
+   * the worker gives up on it, and the Ticket page says when it will.
+   */
+  REPLY_DEFERRAL_HOURS: z.coerce.number().int().positive().default(24),
   ...modelSettings,
   /** Needed to build trace links. */
   LMNR_PROJECT_ID: nonEmpty.optional(),

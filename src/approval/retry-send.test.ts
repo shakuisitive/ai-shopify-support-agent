@@ -60,6 +60,7 @@ async function world() {
     policyConfig,
     tracing: { withTrace: async (_span, work) => ({ value: await work(null), trace: null }) },
     bodyMaxChars: 8000,
+    replyDeferralHours: 24,
     log: () => {},
   };
   return { deps, refunds };

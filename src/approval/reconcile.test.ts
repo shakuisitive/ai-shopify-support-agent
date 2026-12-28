@@ -110,6 +110,7 @@ async function world(storeOptions: Pick<FakeStoreOptions, "unreachable" | "uncle
     policyConfig,
     tracing,
     bodyMaxChars: 8000,
+    replyDeferralHours: 24,
     log: (line) => logged.push(line),
   };
   const reconcile: ReconcileDeps = {

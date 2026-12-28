@@ -2,11 +2,12 @@ import { randomUUIDv7 } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { priceTable } from "../config/prices";
-import { messages, tickets } from "../db/schema";
+import { inbox, messages, tickets } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
 import type { EmailedOrder } from "../evals/orders";
 import { markMessagesProcessed, unprocessedInboundMessageIds } from "../inbox/hand-off";
 import { ingestMessage } from "../inbox/ingest";
+import { markInboxDisconnected } from "../inbox/inbox-connection";
 import { connectLocalInbox, localInboxAdapter } from "../inbox/local-adapter";
 import { transitionTicketStatus } from "../inbox/status";
 import { parsedMessage } from "../inbox/testing/parsed-message";
@@ -104,6 +105,7 @@ async function world(storeOptions: Pick<FakeStoreOptions, "unreachable"> = {}) {
     now: () => clock,
     tracing,
     bodyMaxChars: 8000,
+    replyDeferralHours: 24,
     executionTimeoutSeconds: TIMEOUT,
     log: (line) => logged.push(line),
   };
@@ -117,6 +119,7 @@ async function world(storeOptions: Pick<FakeStoreOptions, "unreachable"> = {}) {
     policyConfig,
     tracing,
     bodyMaxChars: 8000,
+    replyDeferralHours: 24,
     log: (line) => logged.push(line),
   };
   const pass = (seconds: number) => {
@@ -360,6 +363,73 @@ describe("sweep: approved Runs", () => {
     expect(executeRunsSent(w.sent)).toEqual([runId]);
     expect((await outboundOf(ticketId)).map((m) => m.text)).toEqual([CANCEL_REPLY]);
     expect(await ticketOf(ticketId)).toMatchObject({ status: "answered" });
+  });
+});
+
+describe("sweep: a reply deferred while the Inbox is disconnected", () => {
+  const HOUR = 3600;
+  const LIMIT = 24 * HOUR;
+
+  /** An approved refund whose job ran at 31 s with the Inbox disconnected: the refund went, the reply waits. */
+  async function deferred() {
+    const run = await approvedRun(refundResult);
+    const thread = `sweep-run-${threads}`;
+    const w = await world();
+    await markInboxDisconnected(db(), at(30));
+    await w.pass(31);
+    expect(await executeRun({ runId: run.runId, deps: w.execute })).toEqual({ kind: "deferred" });
+    w.sent.length = 0;
+    return { ...run, thread, w };
+  }
+
+  const reconnect = () => db().update(inbox).set({ state: "connected", disconnectedAt: null });
+
+  it("doesn't send the Run again while the Inbox stays disconnected, and never counts the waiting reply as stuck", async () => {
+    const { ticketId, runId, reply, w } = await deferred();
+
+    for (const seconds of [36, 41, STUCK, HOUR, LIMIT - 1]) await w.pass(seconds);
+
+    expect(executeRunsSent(w.sent)).toEqual([]);
+    expect((await actionsOf(db(), runId))[1]).toMatchObject({ id: reply.id, state: "approved", deferredSince: at(31) });
+    expect(await ticketOf(ticketId)).toMatchObject({ status: "executing" });
+    const trail = await auditTrailForTicket({ db: db(), ticketId });
+    expect(trail.filter((e) => e.actionId === reply.id && e.actor === "sweep")).toEqual([]);
+  });
+
+  it("sends the Run on the first pass after the Inbox reconnects, and the reply goes", async () => {
+    const { ticketId, runId, w } = await deferred();
+    await w.pass(HOUR);
+    await reconnect();
+
+    await w.pass(HOUR + 5);
+    expect(executeRunsSent(w.sent)).toEqual([runId]);
+    await executeRun({ runId, deps: w.execute });
+
+    expect((await outboundOf(ticketId)).map((m) => m.text)).toEqual([REFUND_REPLY]);
+    expect(await ticketOf(ticketId)).toMatchObject({ status: "answered" });
+  });
+
+  it("sends the Run once the reply has waited the set hours, so it fails and the Ticket goes to the Operator", async () => {
+    const { ticketId, runId, reply, w } = await deferred();
+
+    await w.pass(31 + LIMIT);
+    expect(executeRunsSent(w.sent)).toEqual([runId]);
+    await executeRun({ runId, deps: w.execute });
+
+    expect((await actionsOf(db(), runId))[1]).toMatchObject({ id: reply.id, state: "failed", failureReasonCode: "inbox_disconnected" });
+    expect(await ticketOf(ticketId)).toMatchObject({ status: "needs_operator", statusReasonCode: "action_failed" });
+  });
+
+  it("sends the Run when the customer wrote again, so the waiting reply is withdrawn unsent", async () => {
+    const { ticketId, runId, reply, thread, w } = await deferred();
+    await cannedCustomerWrites(db(), thread, at(HOUR));
+
+    await w.pass(HOUR + 5);
+    expect(executeRunsSent(w.sent)).toEqual([runId]);
+    await executeRun({ runId, deps: w.execute });
+
+    expect((await actionsOf(db(), runId))[1]).toMatchObject({ id: reply.id, state: "superseded", withdrawnBecause: "new_message" });
+    expect(await outboundOf(ticketId)).toEqual([]);
   });
 });
 

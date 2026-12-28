@@ -203,10 +203,18 @@ describe("loadEnv Inbox and dev tools settings", () => {
     ["INBOX_POLL_SECONDS", "secret-looking-often"],
     ["INBOX_POLL_SECONDS", "4"],
     ["INBOX_POLL_SECONDS", "12.5"],
+    ["REPLY_DEFERRAL_HOURS", "secret-looking-long"],
+    ["REPLY_DEFERRAL_HOURS", "0"],
+    ["REPLY_DEFERRAL_HOURS", "1.5"],
   ])("names %s, never its value, when it is %j", (name, value) => {
     const err = errorFor({ ...valid, [name]: value });
     expect(err.variables).toEqual([name]);
     expect(err.message).not.toContain(value);
+  });
+
+  it("lets a reply wait 24 hours for a disconnected Inbox by default, or the set number", () => {
+    expect(loadEnv(valid).REPLY_DEFERRAL_HOURS).toBe(24);
+    expect(loadEnv({ ...valid, REPLY_DEFERRAL_HOURS: "48" }).REPLY_DEFERRAL_HOURS).toBe(48);
   });
 
   it("allows dev tools outside production", () => {

@@ -1,7 +1,9 @@
 import { and, asc, eq, isNull, lt, lte, min, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { actions } from "../db/schema";
+import type { InboxAdapter } from "../inbox/adapter";
 import { ticketsWithUnprocessedMessages } from "../inbox/hand-off";
+import { isInboxConnected } from "../inbox/inbox-connection";
 import { errorName } from "../shared/error-name";
 import { moveAction } from "./actions";
 import { finishTicket, handOverAfterUnsettledChange } from "./execute-run";
@@ -10,7 +12,11 @@ import { reconcileAction, reconcileAtOnce, type ReconcileDeps, type ReconcileRes
 import { ticketsAwaitingStaleRerun } from "./stale-rerun";
 
 export interface SweepDeps extends ReconcileDeps {
+  /** `kind` says which recorded Inbox a deferred reply waits for. */
+  inbox: ReconcileDeps["inbox"] & Pick<InboxAdapter, "kind">;
   jobs: ApprovalJobs;
+  /** `REPLY_DEFERRAL_HOURS`: when a reply deferred for a disconnected Inbox is sent again to fail. */
+  replyDeferralHours: number;
   /** `EXECUTION_TIMEOUT_SECONDS`: how long after its claim an Action may stay `executing`. */
   executionTimeoutSeconds: number;
 }
@@ -42,6 +48,9 @@ const CHECKED_AT = "checkedAt" satisfies keyof ReconcileResult;
  * 3. `executeRun` is sent for every Run with an `approved` Action and none `executing`, on every
  *    pass: the web app sends no jobs, so this is how an approval reaches the executor; a lost send
  *    is picked up the same way. The claim keeps a duplicate job from making a second outside call.
+ *    A Run whose reply was deferred for a disconnected Inbox is left out (its reply stays `approved`,
+ *    never `executing`, so it is never counted stuck) until the Inbox is connected again, the
+ *    customer wrote again, or `replyDeferralHours` have passed since its first deferral.
  * 4. `processTicket` is sent for every Ticket with a customer Message no Run has handled, oldest
  *    waiting first, then for every Ticket owed its fresh Run after a stale plan. The job queue keeps
  *    one job per Ticket, so a Ticket already queued is left as it is.
@@ -105,7 +114,7 @@ async function recheckCouldntCheck(deps: SweepDeps): Promise<void> {
 async function sendApprovedRuns(deps: SweepDeps): Promise<void> {
   const running = alias(actions, "running");
   const runs = await deps.db
-    .select({ runId: actions.runId })
+    .select({ runId: actions.runId, ticketId: actions.ticketId, deferredSince: min(actions.deferredSince) })
     .from(actions)
     .where(
       and(
@@ -118,9 +127,21 @@ async function sendApprovedRuns(deps: SweepDeps): Promise<void> {
         ),
       ),
     )
-    .groupBy(actions.runId)
+    .groupBy(actions.runId, actions.ticketId)
     .orderBy(asc(min(actions.stateChangedAt)));
-  await eachOf(deps, "send executeRun for", "approved Runs", runs, ({ runId }) => deps.jobs.executeRun({ runId }));
+  const due = await withoutWaitingReplies(deps, runs);
+  await eachOf(deps, "send executeRun for", "approved Runs", due, ({ runId }) => deps.jobs.executeRun({ runId }));
+}
+
+/** The Runs without a deferred reply, and those whose deferred reply can go, be withdrawn or give up now. */
+async function withoutWaitingReplies<T extends { ticketId: string; deferredSince: Date | null }>(deps: SweepDeps, runs: readonly T[]): Promise<T[]> {
+  if (runs.every((run) => run.deferredSince === null)) return [...runs];
+  if (await isInboxConnected(deps.db, deps.inbox.kind)) return [...runs];
+  const giveUpBefore = deps.now().getTime() - deps.replyDeferralHours * 3_600_000;
+  const customerWrote = new Set(await ticketsWithUnprocessedMessages({ db: deps.db }));
+  return runs.filter(
+    (run) => run.deferredSince === null || run.deferredSince.getTime() <= giveUpBefore || customerWrote.has(run.ticketId),
+  );
 }
 
 async function sendWaitingTickets(deps: SweepDeps): Promise<void> {

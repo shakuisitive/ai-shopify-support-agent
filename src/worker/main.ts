@@ -141,6 +141,7 @@ async function startBoss(): Promise<void> {
             policyConfig,
             tracing,
             bodyMaxChars: env.INBOX_BODY_MAX_CHARS,
+            replyDeferralHours: env.REPLY_DEFERRAL_HOURS,
             log,
           },
         });
@@ -172,6 +173,7 @@ async function startBoss(): Promise<void> {
           now: () => new Date(),
           tracing,
           bodyMaxChars: env.INBOX_BODY_MAX_CHARS,
+          replyDeferralHours: env.REPLY_DEFERRAL_HOURS,
           executionTimeoutSeconds: env.EXECUTION_TIMEOUT_SECONDS,
           log,
         }),

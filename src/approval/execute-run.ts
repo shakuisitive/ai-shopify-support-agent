@@ -2,6 +2,7 @@ import { and, asc, eq, gt, isNull, max, or } from "drizzle-orm";
 import type { Db } from "../db/db";
 import { actions, auditEntries, messages } from "../db/schema";
 import type { InboxAdapter } from "../inbox/adapter";
+import { isInboxConnected } from "../inbox/inbox-connection";
 import { replyArguments } from "../inbox/send";
 import { transitionTicketStatus } from "../inbox/status";
 import { looksLikeUuid } from "../inbox/ticket-id";
@@ -24,7 +25,8 @@ export interface ExecuteRunDeps {
   db: Db;
   /** The writes, and reconcile's reads for a write that may have happened. */
   store: Pick<Store, "buildSnapshot"> & Pick<StoreWrites, "createRefund" | "startCancel" | "updateShippingAddress"> & ReconcileDeps["store"];
-  inbox: Pick<InboxAdapter, "send"> & ReconcileDeps["inbox"];
+  /** `kind` says which recorded Inbox must be connected for the reply to go. */
+  inbox: Pick<InboxAdapter, "send" | "kind"> & ReconcileDeps["inbox"];
   /** Sends the fresh Run after a stale plan, and the first look at a started cancel. */
   jobs: Pick<ApprovalJobs, "processTicket" | "pollCancel">;
   now: () => Date;
@@ -34,6 +36,8 @@ export interface ExecuteRunDeps {
   tracing: Pick<Tracing, "withTrace">;
   /** `INBOX_BODY_MAX_CHARS`, for storing the sent reply as a Message. */
   bodyMaxChars: number;
+  /** `REPLY_DEFERRAL_HOURS`: how long an approved reply waits for a disconnected Inbox before it fails. */
+  replyDeferralHours: number;
   log: (line: string) => void;
 }
 
@@ -49,6 +53,8 @@ export type ExecuteRunOutcome =
   | { kind: "stale" }
   /** The order couldn't be re-read for the freshness check: nothing ran, the Actions failed. */
   | { kind: "order_unreadable" }
+  /** The reply waits, still `approved`, for the Inbox to reconnect; the sweep sends the Run again then, or at the limit. */
+  | { kind: "deferred" }
   | { kind: "ran" };
 
 const EXECUTOR = { by: "executor" } as const;
@@ -72,6 +78,13 @@ type Move = (
  *
  * A cancel is a Shopify job: once started, its job id is kept, the Action stays `executing` and the
  * job stops; the cancel poll (`pollCancel`) settles it and sends `executeRun` again for the reply.
+ *
+ * While the Inbox is disconnected the reply is deferred before its claim: it stays `approved`, the
+ * first deferral's time is kept in `deferred_since`, the Ticket stays `executing`, and nothing is
+ * written to the trail. The sweep sends the Run again once the Inbox is reconnected (or the customer
+ * wrote again, which withdraws the reply); after `replyDeferralHours` the reply fails with
+ * `inbox_disconnected` and the Ticket goes to the Operator, who can retry it. A Run with only its
+ * reply left doesn't re-read the order while the reply waits; it does before the reply is sent.
  *
  * Before anything of an Approval Run with a Snapshot runs, the order is re-read and checked against
  * it (see `checkFreshness`): a plan approved on facts that have since changed never runs.
@@ -107,6 +120,15 @@ async function runPlan(run: StoredRun, deps: ExecuteRunDeps, traceId: string | n
   const planned = await load();
   if (planned.some((a) => a.state === "executing")) return { kind: "in_progress" };
   if (!planned.some((a) => a.state === "approved")) return { kind: "nothing_approved" };
+  const waitingReply = planned.find((a) => a.kind === "send_reply" && a.state === "approved");
+  const onlyReplyLeft =
+    waitingReply !== undefined &&
+    planned.every((a) => a === waitingReply || (a.kind === "send_reply" ? a.state !== "approved" : a.state === "succeeded"));
+  if (onlyReplyLeft && !(await inboxCanSend(deps))) {
+    if ((await holdBackReply(run, waitingReply, deps, move)) === "deferred") return { kind: "deferred" };
+    await finishTicket({ db, run, now: deps.now(), traceId });
+    return { kind: "ran" };
+  }
   if (run.snapshot !== null && (await needsFreshnessCheck(db, run, planned))) {
     const stopped = await checkFreshness({ ...run, snapshot: run.snapshot }, planned, deps, traceId);
     if (stopped) return stopped;
@@ -149,9 +171,9 @@ async function runPlan(run: StoredRun, deps: ExecuteRunDeps, traceId: string | n
   }
   const reply = planned.find((a) => a.kind === "send_reply" && a.state === "approved");
   if (reply && changeStates.every((state) => state === "succeeded")) {
-    if (await customerWroteSince(db, run)) {
-      await move(reply, "approved", "superseded", { withdrawnBecause: "new_message" });
-    } else {
+    const held = await holdBackReply(run, reply, deps, move);
+    if (held === "deferred") return { kind: "deferred" };
+    if (held === null) {
       if (!(await move(reply, "approved", "executing")).moved) return { kind: "in_progress" };
       await sendReply(run, reply, deps, move, traceId);
     }
@@ -367,6 +389,42 @@ async function awaitCancel(cancel: Action, jobId: string, deps: ExecuteRunDeps):
   await deps.jobs.pollCancel({ actionId: cancel.id, ...look }).catch((error: unknown) => {
     deps.log(`executeRun: couldn't send the cancel poll for Action ${cancel.id} (${errorName(error)}), the sweep will surface it`);
   });
+}
+
+const inboxCanSend = (deps: ExecuteRunDeps) => isInboxConnected(deps.db, deps.inbox.kind);
+
+/**
+ * Before the reply's claim: withdrawn when the customer wrote since the Run read the Ticket; else,
+ * while the Inbox can't send, deferred (its first deferral's time kept, no trail entry) until
+ * `replyDeferralHours` have passed since that first deferral, then failed with `inbox_disconnected`.
+ * Null when the reply may be sent.
+ */
+async function holdBackReply(
+  run: StoredRun,
+  reply: Action,
+  deps: ExecuteRunDeps,
+  move: Move,
+): Promise<"superseded" | "deferred" | "gave_up" | null> {
+  if (await customerWroteSince(deps.db, run)) {
+    await move(reply, "approved", "superseded", { withdrawnBecause: "new_message" });
+    return "superseded";
+  }
+  if (await inboxCanSend(deps)) return null;
+  const now = deps.now();
+  const hours = deps.replyDeferralHours;
+  const since = reply.deferredSince ?? now;
+  if (now.getTime() - since.getTime() >= hours * 3_600_000) {
+    const failureText = `The Inbox stayed disconnected for ${hours} ${hours === 1 ? "hour" : "hours"}, so the reply was never sent`;
+    await move(reply, "approved", "failed", { failureReasonCode: "inbox_disconnected", failureText });
+    return "gave_up";
+  }
+  if (reply.deferredSince === null) {
+    await deps.db
+      .update(actions)
+      .set({ deferredSince: now })
+      .where(and(eq(actions.id, reply.id), eq(actions.state, "approved"), isNull(actions.deferredSince)));
+  }
+  return "deferred";
 }
 
 /**

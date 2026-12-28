@@ -185,6 +185,7 @@ describe("a customer email answered end to end", () => {
         policyConfig,
         tracing: untraced,
         bodyMaxChars: 8000,
+        replyDeferralHours: 24,
         log: () => undefined,
       },
     });

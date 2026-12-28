@@ -15,6 +15,7 @@ export function sweepDepsFor(input: { db: Db; jobs: ApprovalJobs; now: Date }): 
     now: () => input.now,
     tracing: untraced,
     bodyMaxChars: 8000,
+    replyDeferralHours: 24,
     executionTimeoutSeconds: 300,
     log: () => {},
   };

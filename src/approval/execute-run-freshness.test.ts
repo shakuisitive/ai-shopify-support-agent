@@ -154,6 +154,7 @@ async function world(options: { executeAt?: Date; store?: Pick<FakeStoreOptions,
     policyConfig,
     tracing: untraced,
     bodyMaxChars: 8000,
+    replyDeferralHours: 24,
     log: () => {},
   };
   /** The order as the Run reads it, before anything changes. */
