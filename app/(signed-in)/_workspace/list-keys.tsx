@@ -5,7 +5,7 @@ import type { ListKeys as Neighbours } from "../../../src/approval/keyboard-keys
 import { useKeyCommand } from "./use-key-command";
 
 const HINTS: readonly [keys: string[], words: string][] = [
-  [["J", "K"], "next / previous"],
+  [["J", "K"], "move"],
   [["A"], "approve"],
   [["E"], "edit"],
   [["R"], "reject"],
@@ -21,7 +21,7 @@ export function ListKeys({ previous, next }: Neighbours) {
     if (typeof command === "object") router.push(command.go);
   });
   return (
-    <p className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-200 px-4 py-2 text-[11px] text-slate-400">
+    <p className="flex shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-slate-200 px-4 py-2 text-[11px] text-slate-400">
       {HINTS.map(([keys, words]) => (
         <span key={words} className="flex items-center gap-1">
           {keys.map((key) => (
