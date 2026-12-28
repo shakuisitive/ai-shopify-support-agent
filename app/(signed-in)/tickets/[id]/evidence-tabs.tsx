@@ -1,5 +1,6 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { formatCostMicros, statusWords } from "../../../../src/approval/card-text";
+import { statusWords } from "../../../../src/approval/card-text";
+import type { CostBreakdown, TraceCell } from "../../../../src/approval/cost-breakdown";
 import { orderFacts } from "../../../../src/approval/order-facts";
 import type { RunCard } from "../../../../src/approval/run-card";
 import { loadEnv } from "../../../../src/config/env";
@@ -7,10 +8,22 @@ import { formatStoreTime } from "../../format-time";
 
 /**
  * The facts the agent used, beside the conversation: the Snapshot's order facts, its tracking, the
- * Policy sections the reply cited and the checks the Run passed. Every tab is empty until the
+ * Policy sections the reply cited, and the checks the Run passed with the Ticket's cost per Run. Every tab is empty until the
  * Ticket has a Run. `pending` is true while a decision on the Run's plan is waiting.
  */
-export function EvidenceTabs({ card, pending }: { card: RunCard | null; pending: boolean }) {
+export function EvidenceTabs({
+  card,
+  pending,
+  costs,
+  sessionUrl,
+}: {
+  card: RunCard | null;
+  pending: boolean;
+  /** Every Run of the Ticket with its cost and trace, for the Checks tab. */
+  costs: CostBreakdown;
+  /** The Ticket's Laminar session, or null without a Laminar project to link to. */
+  sessionUrl: string | null;
+}) {
   const cited = card?.policySections.length ?? 0;
   const tabs = [
     { value: "order", label: "Order" },
@@ -45,7 +58,7 @@ export function EvidenceTabs({ card, pending }: { card: RunCard | null; pending:
             <PolicyTab card={card} />
           </TabsContent>
           <TabsContent value="checks">
-            <ChecksTab card={card} />
+            <ChecksTab card={card} costs={costs} sessionUrl={sessionUrl} />
           </TabsContent>
         </>
       )}
@@ -157,7 +170,7 @@ function PolicyTab({ card }: { card: RunCard }) {
 
 const asJson = (value: unknown) => JSON.stringify(value, null, 2) ?? "nothing";
 
-function ChecksTab({ card }: { card: RunCard }) {
+function ChecksTab({ card, costs, sessionUrl }: { card: RunCard; costs: CostBreakdown; sessionUrl: string | null }) {
   return (
     <div className="space-y-4 text-sm">
       {card.checks.length === 0 ? (
@@ -198,16 +211,59 @@ function ChecksTab({ card }: { card: RunCard }) {
           </ol>
         )}
       </div>
-      <p className="border-t border-slate-100 pt-3 text-xs text-slate-500">
-        This Run cost {formatCostMicros(card.costMicros)} ·{" "}
-        {card.traceUrl ? (
-          <a href={card.traceUrl} target="_blank" rel="noreferrer" className="text-indigo-700 underline-offset-2 hover:underline">
-            Open trace
+      <CostSection costs={costs} sessionUrl={sessionUrl} />
+    </div>
+  );
+}
+
+const link = "text-indigo-700 underline-offset-2 hover:underline";
+
+/** The Ticket's total cost, the link to its Laminar session, and each Run's cost and trace, oldest first. */
+function CostSection({ costs, sessionUrl }: { costs: CostBreakdown; sessionUrl: string | null }) {
+  return (
+    <div className="border-t border-slate-100 pt-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <h3 className={sectionTitle}>Ticket cost · {costs.total}</h3>
+        {sessionUrl ? (
+          <a href={sessionUrl} target="_blank" rel="noreferrer" className={`shrink-0 text-xs ${link}`}>
+            All traces
           </a>
-        ) : (
-          "No trace recorded"
-        )}
-      </p>
+        ) : null}
+      </div>
+      <ol className="space-y-2.5 text-xs text-slate-600">
+        {costs.runs.map((run) => (
+          <li key={run.id}>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-medium text-slate-800">{run.heading}</span>
+              <span className="tabular-nums">{run.cost}</span>
+            </div>
+            <div className="text-slate-500">{run.when}</div>
+            {run.roles.length > 0 ? <div className="tabular-nums">{run.roles.join(" · ")}</div> : null}
+            <div className="tabular-nums">{run.tokens} tokens</div>
+            <TraceLink trace={run.trace} />
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+function TraceLink({ trace }: { trace: TraceCell }) {
+  if (trace.kind === "none") return <div className="text-slate-400">{trace.text}</div>;
+  if (trace.kind === "link") {
+    return (
+      <a href={trace.url} target="_blank" rel="noreferrer" className={link}>
+        {trace.text}
+      </a>
+    );
+  }
+  // Probably deleted by now: greyed, still a link in case Laminar kept it, with why.
+  return (
+    <div>
+      <a href={trace.url} target="_blank" rel="noreferrer" title={trace.note} className="text-slate-400 underline-offset-2 hover:underline">
+        {trace.text}
+      </a>
+      <span className="text-slate-400"> · {trace.note}</span>
     </div>
   );
 }

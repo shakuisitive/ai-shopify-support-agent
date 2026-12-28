@@ -1,7 +1,9 @@
 import { cn } from "cn";
 import { notFound } from "next/navigation";
 import { REJECT_NOTE_MAX_CHARS } from "../../../../src/approval/decision-form";
-import { resultBanner } from "../../../../src/approval/decision-words";
+import { costBreakdown } from "../../../../src/approval/cost-breakdown";
+import { deferredReplySince, resultBanner } from "../../../../src/approval/decision-words";
+import { resolutionStrip, type ResolutionStrip } from "../../../../src/approval/resolution-words";
 import { inboxAddressOf, needsYouView, outcomeItem } from "../../../../src/approval/needs-you";
 import { retryQueuedBanner } from "../../../../src/approval/retry-words";
 import { ticketRunView } from "../../../../src/approval/ticket-run-view";
@@ -9,7 +11,9 @@ import { REJECT_REASON_TEXT } from "../../../../src/approval/words";
 import { loadEnv } from "../../../../src/config/env";
 import { appDb } from "../../../../src/db/app-db";
 import { getTicketThread, queueOfStatus, shownReasonCodes, type TicketThread } from "../../../../src/inbox/queries";
+import { isInboxConnected } from "../../../../src/inbox/inbox-connection";
 import { REJECT_REASONS } from "../../../../src/ledger/audit-entries";
+import { sessionLink } from "../../../../src/ledger/trace-links";
 import { requireOperator } from "../../../../src/operators/require-operator";
 import { formatStoreTime } from "../../format-time";
 import { currentInboxStatus } from "../../_workspace/current-inbox-status";
@@ -42,16 +46,26 @@ export default async function TicketPage({
   const thread = await getTicketThread({ db: appDb(), ticketId: (await params).id });
   if (!thread) notFound();
   const { ticket } = thread;
-  const runView = await ticketRunView({ db: appDb(), ticketId: ticket.id, policy: webStorePolicy() });
+  const now = new Date();
+  const env = loadEnv();
+  const runView = await ticketRunView({
+    db: appDb(),
+    ticketId: ticket.id,
+    policy: webStorePolicy(),
+    now,
+    traceRetentionDays: env.TRACE_RETENTION_DAYS,
+  });
   const { card } = runView;
   // A plan waits for the Operator only while the Ticket does too.
   const pendingSince = card?.decision.kind === "pending" && ticket.status === "awaiting_approval" ? card.decision.since : null;
   const pending = pendingSince ? card : null;
-  const now = new Date();
   // Right after a decision the card stays, faded, under its result banner, until the Ticket moves on.
   // A retried reply waiting to go out has its own banner in place of the plan's approval.
-  const retried = retryQueuedBanner({ ticket, actions: runView.actions, retries: runView.retries }, { now, formatTime: formatStoreTime });
-  const { SHOPIFY_STORE_DOMAIN: storeDomain, REPLY_DEFERRAL_HOURS: replyDeferralHours } = loadEnv();
+  const { SHOPIFY_STORE_DOMAIN: storeDomain, REPLY_DEFERRAL_HOURS: replyDeferralHours } = env;
+  const retried = retryQueuedBanner(
+    { ticket, actions: runView.actions, retries: runView.retries },
+    { now, formatTime: formatStoreTime, replyDeferralHours },
+  );
   const decided =
     card && !pending && !retried ? resultBanner(card, ticket, { viewerId: operator.id, now, formatTime: formatStoreTime, replyDeferralHours }) : null;
   const itemWords = { settlements: runView.settlements, storeDomain, formatTime: formatStoreTime };
@@ -62,8 +76,9 @@ export default async function TicketPage({
     run: card ? { route: card.run.route, reasonCodes: card.run.reasonCodes, reply: card.run.reply } : null,
     actions: runView.actions,
     ...itemWords,
-    inboxAddress: inboxAddressOf(inbox, loadEnv().LOCAL_INBOX_ADDRESS),
-    inboxConnected: inbox.kind !== "disconnected",
+    inboxAddress: inboxAddressOf(inbox, env.LOCAL_INBOX_ADDRESS),
+    // The executor's own test, so a local Inbox switched off counts as disconnected here too.
+    inboxConnected: await isInboxConnected(appDb(), env.INBOX_ADAPTER),
     now,
   });
   // A plan that ran (or was withdrawn) stays readable, faded, under the Needs-you detail.
@@ -71,6 +86,9 @@ export default async function TicketPage({
   const shown = pending ?? (decided || retried ? card : ranPlan);
   const route = card?.run.route ?? ticket.route;
   const reasonCodes = shownReasonCodes({ ...ticket, runCodes: card?.run.reasonCodes ?? ticket.reasonCodes });
+  const resolution = resolutionStrip(runView.resolution, runView.resolvedBy);
+  const costs = costBreakdown(runView.costs, { formatTime: formatStoreTime, retentionDays: env.TRACE_RETENTION_DAYS });
+  const sessionUrl = sessionLink({ projectId: env.LMNR_PROJECT_ID, sessionId: ticket.id });
   // Opened without a queue (a pasted link), the list shows the queue the Ticket is in.
   const listParams = await searchParams;
   const queue = queueFromParam(listParams.queue, queueOfStatus(ticket.status));
@@ -87,7 +105,7 @@ export default async function TicketPage({
           <span data-slot="route" className="contents">
             {route ? <RoutePill route={route} /> : null}
           </span>
-          <StatusText status={ticket.status} />
+          <StatusText status={ticket.status} replyWaiting={deferredReplySince(runView.actions) !== null} />
           <span
             className="ml-auto min-w-0 truncate text-sm text-slate-500"
             title={`${ticket.customerName ?? ticket.customerEmail} · ${ticket.customerEmail}`}
@@ -121,10 +139,10 @@ export default async function TicketPage({
               ) : null}
               <div className={cn("grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem] 2xl:grid-cols-[minmax(0,1fr)_24rem]", shown && "mt-8")}>
                 <section aria-label="Conversation" className="min-w-0">
-                  <Conversation thread={thread} />
+                  <Conversation thread={thread} resolution={resolution} />
                 </section>
                 <section aria-label="What the agent used" className="min-w-0 xl:sticky xl:top-0">
-                  <EvidenceTabs card={shown ?? card} pending={pending !== null} />
+                  <EvidenceTabs card={shown ?? card} pending={pending !== null} costs={costs} sessionUrl={sessionUrl} />
                 </section>
               </div>
             </div>
@@ -146,10 +164,10 @@ export default async function TicketPage({
         ) : (
           <div className="min-h-0 flex-1 overflow-y-auto max-xl:scroll-pane xl:grid xl:grid-cols-[minmax(0,1fr)_20rem] xl:overflow-hidden 2xl:grid-cols-[minmax(0,1fr)_24rem]">
             <section aria-label="Conversation" className="min-w-0 px-8 pt-6 pb-8 xl:scroll-pane xl:overflow-y-auto">
-              <Conversation thread={thread} />
+              <Conversation thread={thread} resolution={resolution} />
             </section>
             <section aria-label="What the agent used" className="min-w-0 px-8 pb-8 xl:scroll-pane xl:overflow-y-auto xl:pt-6 xl:pr-8 xl:pl-0">
-              <EvidenceTabs card={card} pending={false} />
+              <EvidenceTabs card={card} pending={false} costs={costs} sessionUrl={sessionUrl} />
             </section>
           </div>
         )}
@@ -158,19 +176,25 @@ export default async function TicketPage({
   );
 }
 
-/** The Ticket's Messages oldest first, under a closed or answered note when the Ticket is done. */
-function Conversation({ thread: { ticket, messages } }: { thread: TicketThread }) {
+/** The Ticket's Messages oldest first, under a closed note or the answered strip with the Resolution when the Ticket is done. */
+function Conversation({ thread: { ticket, messages }, resolution }: { thread: TicketThread; resolution: ResolutionStrip | null }) {
   const cutNote = `Cut at ${loadEnv().INBOX_BODY_MAX_CHARS.toLocaleString("en-US")} characters`;
   return (
     <>
       {ticket.status === "closed" ? (
         <div className="mb-6 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
           Closed by {ticket.statusChangedByOperatorName ?? "the system"}, {formatStoreTime(ticket.statusChangedAt)}
+          {resolution ? (
+            <div className="mt-1">
+              <b>{resolution.label}.</b> {resolution.how}
+            </div>
+          ) : null}
         </div>
       ) : null}
       {ticket.status === "answered" ? (
         <div className="mb-6 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-          <b>Answered.</b> The store&apos;s reply is the last message below.
+          <b>{resolution?.label ?? "Answered"}.</b> {resolution ? `${resolution.how} ` : null}The store&apos;s reply is the last
+          message below.
         </div>
       ) : null}
       <h2 className="mb-3 text-xs font-semibold tracking-wide text-slate-500 uppercase">Conversation · {messages.length}</h2>
