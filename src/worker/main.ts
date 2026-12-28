@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { createOpenAI } from "@ai-sdk/openai";
 import { PgBoss } from "pg-boss";
 import { processTicket } from "../approval/process-ticket.js";
+import { executeRun } from "../approval/execute-run.js";
 import { sweep } from "../approval/sweep.js";
 import { ticketAgent } from "../approval/ticket-agent.js";
 import { spendCapMicros } from "../config/env.js";
@@ -18,6 +19,7 @@ import { errorName } from "../shared/error-name.js";
 import { getStorePolicy } from "../store/policy/index.js";
 import { createShopifyClient } from "../store/shopify/client.js";
 import { createShopifyStore } from "../store/shopify/store.js";
+import { createShopifyWrites } from "../store/shopify/writes.js";
 import { createApprovalQueues, pgBossApprovalJobs, startApprovalWorkers } from "./approval-queues.js";
 import { startInboxPolling } from "./inbox-poll.js";
 import { laminarTracingPort } from "./laminar-tracing.js";
@@ -52,18 +54,19 @@ const adapter =
     : localInboxAdapter({ db, address: env.LOCAL_INBOX_ADDRESS });
 // The env loader requires every Gmail setting for the Gmail adapter, so this can't happen.
 if (!adapter) throw new Error("the Gmail adapter needs its settings");
-// Named again so `poll` below sees the non-null type.
+// Named again so `poll` and the executor below see the non-null type.
 const inboxReader = adapter;
+const inboxSender = adapter;
 
+const shopify = createShopifyClient({
+  storeDomain: env.SHOPIFY_STORE_DOMAIN,
+  clientId: env.SHOPIFY_CLIENT_ID,
+  clientSecret: env.SHOPIFY_CLIENT_SECRET,
+  apiVersion: env.SHOPIFY_API_VERSION,
+});
+const storeWrites = createShopifyWrites(shopify);
 const agent = ticketAgent({
-  store: createShopifyStore(
-    createShopifyClient({
-      storeDomain: env.SHOPIFY_STORE_DOMAIN,
-      clientId: env.SHOPIFY_CLIENT_ID,
-      clientSecret: env.SHOPIFY_CLIENT_SECRET,
-      apiVersion: env.SHOPIFY_API_VERSION,
-    }),
-  ),
+  store: createShopifyStore(shopify),
   model: createOpenAI({ apiKey: env.OPENAI_API_KEY })(env.MODEL_ID),
   timeZone: env.STORE_TIMEZONE,
   now: () => new Date(),
@@ -111,6 +114,20 @@ async function startBoss(): Promise<void> {
             tracing,
             spendCapMicros: spendCapMicros(env),
             retryDelaysSeconds: env.STORE_RETRY_DELAYS_SECONDS,
+            log,
+          },
+        });
+      },
+      executeRun: async (runId) => {
+        await executeRun({
+          runId,
+          deps: {
+            db,
+            store: storeWrites,
+            inbox: inboxSender,
+            now: () => new Date(),
+            tracing,
+            bodyMaxChars: env.INBOX_BODY_MAX_CHARS,
             log,
           },
         });

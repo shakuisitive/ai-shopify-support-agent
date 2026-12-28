@@ -24,6 +24,17 @@ let pglite: PGlite;
 let boss: PgBoss;
 let stopWorkers: (() => void) | undefined;
 
+const RUN_OK = "01900000-0000-7000-8000-0000000000f1";
+const RUN_FLAKY = "01900000-0000-7000-8000-0000000000f2";
+/** executeRun as the worker runs it: records each start, and fails RUN_FLAKY's first attempt. */
+const executions: string[] = [];
+const executeRunHandler = async (runId: string) => {
+  executions.push(runId);
+  if (runId === RUN_FLAKY && executions.filter((r) => r === RUN_FLAKY).length === 1) {
+    throw new Error("the store reset the connection for grace@demo-store.test");
+  }
+};
+
 beforeAll(async () => {
   pglite = new PGlite();
   boss = new PgBoss({ db: fromPglite(pglite), backend: "pglite", supervise: false, schedule: false });
@@ -76,6 +87,7 @@ describe("the processTicket job queue", () => {
     ({ stop: stopWorkers } = await startApprovalWorkers({
       boss,
       processTicket: runs.handler,
+      executeRun: executeRunHandler,
       sweep: async () => {
         sweeps.push(Date.now());
       },
@@ -120,6 +132,23 @@ describe("the processTicket job queue", () => {
   });
 });
 
+describe("the executeRun job queue", () => {
+  it("runs executeRun for each job's Run, and retries a failed job: the claim keeps a retry from repeating a call", async () => {
+    await boss.send(EXECUTE_RUN_QUEUE, { runId: RUN_OK });
+    await boss.send(EXECUTE_RUN_QUEUE, { runId: RUN_FLAKY });
+
+    await vi.waitFor(() => expect(executions.filter((r) => r === RUN_FLAKY)).toHaveLength(2), { timeout: 30_000, interval: 200 });
+    expect(executions.filter((r) => r === RUN_OK)).toHaveLength(1);
+    const [flaky] = (await boss.findJobs(EXECUTE_RUN_QUEUE)).filter((j) => (j.data as { runId: string }).runId === RUN_FLAKY);
+    await vi.waitFor(async () => expect((await boss.findJobs(EXECUTE_RUN_QUEUE, { id: flaky!.id }))[0]?.state).toBe("completed"), WAIT);
+    expect(JSON.stringify((await boss.findJobs(EXECUTE_RUN_QUEUE, { id: flaky!.id }))[0]?.output)).not.toContain("demo-store.test");
+  }, 60_000);
+
+  it("is created to retry", async () => {
+    expect(await boss.getQueue(EXECUTE_RUN_QUEUE)).toMatchObject({ retryLimit: 3, retryBackoff: true });
+  });
+});
+
 describe("the job port the worker hands processTicket", () => {
   it("sends processTicket for a later start, and executeRun with only the Run id", async () => {
     const jobs = pgBossApprovalJobs(boss);
@@ -132,7 +161,7 @@ describe("the job port the worker hands processTicket", () => {
     const queued = await boss.findJobs(PROCESS_TICKET_QUEUE, { key: TICKET_D });
     expect(queued).toHaveLength(1);
     expect(Math.abs(queued[0]!.startAfter.getTime() - startAfter.getTime())).toBeLessThan(1_000);
-    const executions = await boss.findJobs(EXECUTE_RUN_QUEUE);
-    expect(executions.map((j) => j.data)).toEqual([{ runId: "01900000-0000-7000-8000-0000000000e1" }]);
+    const sent = (await boss.findJobs(EXECUTE_RUN_QUEUE)).filter((j) => (j.data as { runId: string }).runId.endsWith("e1"));
+    expect(sent.map((j) => j.data)).toEqual([{ runId: "01900000-0000-7000-8000-0000000000e1" }]);
   });
 });

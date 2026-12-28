@@ -20,7 +20,9 @@ const PROCESS_TICKET_CONCURRENCY = 2;
  * on a Ticket. It is never retried: the job looks again for the work on its next send, and the sweep
  * sends it again while Messages wait.
  *
- * `executeRun` jobs wait in their queue until the worker runs the executor.
+ * `executeRun` is retried with backoff: each Action's claim keeps a retry from repeating an outside
+ * call, and a retry picks up what the failed attempt hadn't claimed. `createQueue` leaves an
+ * existing queue's options alone, so they are applied again with `updateQueue`.
  */
 export async function createApprovalQueues(boss: PgBoss): Promise<void> {
   await boss.createQueue(PROCESS_TICKET_QUEUE, {
@@ -30,8 +32,12 @@ export async function createApprovalQueues(boss: PgBoss): Promise<void> {
     // A Run is a few model calls and Store reads, each with its own timeout; this is far past them.
     expireInSeconds: 15 * 60,
   });
-  await boss.createQueue(EXECUTE_RUN_QUEUE, { policy: "standard" });
+  await boss.createQueue(EXECUTE_RUN_QUEUE, { policy: "standard", ...EXECUTE_RUN_RETRIES });
+  await boss.updateQueue(EXECUTE_RUN_QUEUE, EXECUTE_RUN_RETRIES);
 }
+
+/** Up to three retries, 5 s, 10 s and 20 s after a failure; a job running past 10 minutes counts as failed. */
+const EXECUTE_RUN_RETRIES = { retryLimit: 3, retryDelay: 5, retryBackoff: true, expireInSeconds: 10 * 60 } as const;
 
 /** Queues `processTicket` for the Ticket. Null when a job for it is already queued. */
 export function sendProcessTicket(boss: PgBoss, input: { ticketId: string; startAfter?: Date }): Promise<string | null> {
@@ -55,13 +61,17 @@ export function pgBossApprovalJobs(boss: PgBoss): ApprovalJobs {
 }
 
 function ticketIdOf(data: unknown): string | null {
+  return stringField(data, "ticketId");
+}
+
+function stringField(data: unknown, name: string): string | null {
   if (typeof data !== "object" || data === null) return null;
-  const { ticketId } = data as { ticketId?: unknown };
-  return typeof ticketId === "string" ? ticketId : null;
+  const value = (data as Record<string, unknown>)[name];
+  return typeof value === "string" ? value : null;
 }
 
 /**
- * Works the `processTicket` job queue and starts the sweep's chain, one pass every `sweepSeconds` (see
+ * Works the `processTicket` and `executeRun` job queues and starts the sweep's chain, one pass every `sweepSeconds` (see
  * `startRepeatingJob`). Call `createApprovalQueues` first. Returns a function that stops the sweep's
  * requeue check.
  */
@@ -69,6 +79,8 @@ export async function startApprovalWorkers(input: {
   boss: PgBoss;
   /** Runs `processTicket` for one Ticket. A throw fails the job, which isn't retried. */
   processTicket: (ticketId: string) => Promise<void>;
+  /** Runs `executeRun` for one Run. A throw fails the job, which is retried. */
+  executeRun: (runId: string) => Promise<void>;
   /** One sweep pass. */
   sweep: () => Promise<void>;
   /** `SWEEP_SECONDS`. */
@@ -87,6 +99,15 @@ export async function startApprovalWorkers(input: {
       return;
     }
     await withoutDetails(`processTicket for Ticket ${ticketId}`, log, () => input.processTicket(ticketId));
+  });
+
+  await boss.work(EXECUTE_RUN_QUEUE, { pollingIntervalSeconds }, async ([job]) => {
+    const runId = stringField(job?.data, "runId");
+    if (runId === null) {
+      log("executeRun: a job with no Run id, completed without running");
+      return;
+    }
+    await withoutDetails(`executeRun for Run ${runId}`, log, () => input.executeRun(runId));
   });
 
   return startRepeatingJob({
