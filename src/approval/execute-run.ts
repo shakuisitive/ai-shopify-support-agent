@@ -11,6 +11,7 @@ import type { Tracing } from "../ledger/tracing";
 import type { RefundOrderPayload, StoreWrites, UpdateShippingAddressPayload } from "../store/writes";
 import { moveAction, type Action, type ActionChanges } from "./actions";
 import { payloadVariables } from "./plan-steps";
+import { outcomeOfWriteError, type WriteOutcome } from "./write-errors";
 
 export interface ExecuteRunDeps {
   db: Db;
@@ -36,7 +37,7 @@ export type ExecuteRunOutcome =
 const EXECUTOR = { by: "executor" } as const;
 
 /** One of the executor's Action moves, its audit entry carrying the job's trace id. */
-type Move = (action: Action, from: "approved" | "executing", to: "executing" | "succeeded" | "superseded", changes?: ActionChanges) => Promise<{ moved: boolean }>;
+type Move = (action: Action, from: "approved" | "executing", to: "executing" | "succeeded" | "superseded" | "failed" | "unknown", changes?: ActionChanges) => Promise<{ moved: boolean }>;
 
 /**
  * Runs a Run's `approved` Actions: the change first, then the reply only once the change has
@@ -47,8 +48,14 @@ type Move = (action: Action, from: "approved" | "executing", to: "executing" | "
  * Message than the Run's withdraws the reply before its claim. When every Action has succeeded, the
  * Ticket moves `executing` → `answered`, unless it has moved on.
  *
+ * A write that goes wrong after its claim ends its Action `failed` (provably not done) or `unknown`
+ * (maybe done), with what Shopify or Gmail said kept for the Operator and never logged; see
+ * `outcomeOfWriteError`. A failed or unknown change withdraws its reply, so nothing reaches the
+ * customer, and any failed or unknown Action hands the Ticket to the Operator (`needs_operator` with
+ * `action_failed`), again unless it has moved on.
+ *
  * The job runs in a trace in the Ticket's session, and every audit entry it writes carries the
- * trace id. A failed outside call throws, leaving its Action `executing`: a retried job then finds it
+ * trace id. A job cut off mid-call leaves its Action `executing`: a retried job then finds it
  * there and exits, and the sweep surfaces it. The change's payload is parsed from the stored text
  * and handed on untouched, so it serialises back to exactly the stored bytes.
  */
@@ -81,14 +88,24 @@ async function runPlan(run: StoredRun, deps: ExecuteRunDeps, traceId: string | n
       return { kind: "cancel_not_run" };
     }
     if (!(await move(change, "approved", "executing")).moved) return { kind: "in_progress" };
-    const outsideRef = await runChange(change, deps.store);
-    await move(change, "executing", "succeeded", outsideRef ? { outsideRef } : undefined);
+    const result = await runChange(change, deps.store).then(
+      (outsideRef) => ({ ok: true as const, outsideRef }),
+      (error: unknown) => ({ ok: false as const, outcome: outcomeOfWriteError({ from: "thrown", error }) }),
+    );
+    if (!result.ok) {
+      await endInFailure(change, result.outcome, move);
+      break;
+    }
+    await move(change, "executing", "succeeded", result.outsideRef ? { outsideRef: result.outsideRef } : undefined);
   }
 
-  // The reply only follows a change that succeeded.
-  const changesDone = (await load()).filter((a) => a.kind !== "send_reply").every((a) => a.state === "succeeded");
+  // The reply only follows a change that succeeded. After a failed or unknown change it is withdrawn,
+  // so no reply goes out on a change that didn't happen or may not have.
+  const changeStates = (await load()).filter((a) => a.kind !== "send_reply").map((a) => a.state);
   const reply = planned.find((a) => a.kind === "send_reply" && a.state === "approved");
-  if (reply && changesDone) {
+  if (reply && changeStates.some((state) => state === "failed" || state === "unknown")) {
+    await move(reply, "approved", "superseded");
+  } else if (reply && changeStates.every((state) => state === "succeeded")) {
     if (await customerWroteSince(db, run)) {
       await move(reply, "approved", "superseded", { withdrawnBecause: "new_message" });
     } else {
@@ -97,11 +114,21 @@ async function runPlan(run: StoredRun, deps: ExecuteRunDeps, traceId: string | n
     }
   }
 
-  if ((await load()).every((a) => a.state === "succeeded")) {
-    // Stale when the Ticket moved on (a new Message): its status is then left as it is.
-    await transitionTicketStatus({ db, ticketId: run.ticketId, from: "executing", to: "answered", actor: EXECUTOR, now: deps.now(), traceId });
+  // Either move is stale when the Ticket moved on (a new Message): its status is then left as it is.
+  const finished = await load();
+  const ticketMove = { db, ticketId: run.ticketId, from: "executing", actor: EXECUTOR, now: deps.now(), traceId } as const;
+  if (finished.every((a) => a.state === "succeeded")) {
+    await transitionTicketStatus({ ...ticketMove, to: "answered" });
+  } else if (finished.some((a) => a.state === "failed" || a.state === "unknown")) {
+    await transitionTicketStatus({ ...ticketMove, to: "needs_operator", reasonCode: "action_failed" });
   }
   return { kind: "ran" };
+}
+
+/** Ends a claimed Action whose write went wrong, keeping the outside side's words for the Operator (never logged). */
+async function endInFailure(action: Action, outcome: WriteOutcome, move: Move): Promise<void> {
+  const { state, failureReasonCode, failureText } = outcome;
+  await move(action, "executing", state, { failureText, ...(failureReasonCode ? { failureReasonCode } : {}) });
 }
 
 /** Sends the change's stored payload as stored; returns the outside reference (the refund id) if any. */
@@ -152,9 +179,14 @@ async function sendReply(
   const { db } = deps;
   const text = reply.editedText ?? payloadVariables<{ text: string }>(reply.payload).text;
   const args = await replyArguments({ db, ticketId: run.ticketId, body: text, actionId: reply.id });
-  if (!args) throw new Error("executeRun: the Ticket has no customer Message to reply to");
-  const sent = await deps.inbox.send(args);
-  if (!sent.ok) throw new Error(`executeRun: the reply was not sent (${sent.kind})`);
+  // Nothing was sent: there is no customer Message to answer.
+  if (!args) return endInFailure(reply, { state: "failed", failureText: "The Ticket has no customer Message to reply to" }, move);
+  // A send that throws may have gone out, like an unclear one.
+  const sent = await deps.inbox.send(args).catch((error: unknown) => ({ ok: false as const, thrown: error }));
+  if (!sent.ok) {
+    const outcome = "thrown" in sent ? outcomeOfWriteError({ from: "thrown", error: sent.thrown }) : outcomeOfWriteError({ from: "send", kind: sent.kind });
+    return endInFailure(reply, outcome, move);
+  }
   await move(reply, "executing", "succeeded", { outsideRef: sent.messageId });
 
   const internalDate = await deps.inbox.getSentInternalDate(sent.messageId).catch(() => null);

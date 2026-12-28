@@ -8,7 +8,8 @@ import { syncInbox } from "../inbox/sync";
 import { auditTrailForTicket } from "../ledger/audit-entries";
 import type { Tracing } from "../ledger/tracing";
 import { buildSendReply, buildUpdateShippingAddress } from "../store/actions";
-import { createFakeStore } from "../store/fake";
+import { StoreError } from "../store/errors";
+import { createFakeStore, type FakeStoreOptions } from "../store/fake";
 import { moveAction } from "./actions";
 import { executeRun, type ExecuteRunDeps } from "./execute-run";
 import { decideRun, type Decision } from "./decide-run";
@@ -66,10 +67,11 @@ async function ticketWithRun(build: Parameters<typeof runWith>[2]) {
 }
 
 /** The executor's outside world: the fake store (writes recorded), the connected local Inbox and a tracer. */
-async function world() {
+async function world(storeOptions: Pick<FakeStoreOptions, "unreachable" | "unclear"> = {}) {
   const adapter = localInboxAdapter({ db: db(), address: INBOX, now: () => at(60) });
   await connectLocalInbox({ db: db(), adapter, now: at(0) });
-  const store = createFakeStore({ now: T0, extraOrders: [mugOrder] });
+  const store = createFakeStore({ now: T0, extraOrders: [mugOrder], ...storeOptions });
+  const logged: string[] = [];
   const writes: { op: string; payload: unknown }[] = [];
   const spans: { name: string; sessionId: string }[] = [];
   const tracing: Pick<Tracing, "withTrace"> = {
@@ -89,9 +91,9 @@ async function world() {
     now: () => at(60),
     tracing,
     bodyMaxChars: 8000,
-    log: () => undefined,
+    log: (line) => logged.push(line),
   };
-  return { deps, adapter, writes, spans };
+  return { deps, adapter, writes, spans, logged };
 }
 
 /** An Operator's decision on the Run, as the decision bar makes it. */
@@ -292,3 +294,158 @@ async function moveActionAs(actionId: string) {
   const moved = await moveAction({ db: db(), actionId, from: "approved", to: "executing", actor: { by: "executor" }, now: at(45) });
   if (!moved.moved) throw new Error("couldn't claim");
 }
+
+describe("executeRun when a write goes wrong", () => {
+  /** Grace's approved refund, run once with the store's `createRefund` throwing `error`. */
+  async function refundThatThrows(error: unknown) {
+    const { ticketId, runId } = await ticketWithRun(refundResult);
+    await decide(runId);
+    const { deps, logged } = await world();
+    const failing = { ...deps, store: { ...deps.store, createRefund: () => Promise.reject(error) } };
+    expect(await executeRun({ runId, deps: failing })).toEqual({ kind: "ran" });
+    return { ticketId, runId, logged };
+  }
+
+  const storeErrors: [string, unknown, { state: string; failureReasonCode: string | null; failureText: string }][] = [
+    [
+      "a user error",
+      new StoreError({ kind: "user_error", errors: [{ message: "Refund exceeds the refundable amount" }] }),
+      { state: "failed", failureReasonCode: null, failureText: "Refund exceeds the refundable amount" },
+    ],
+    ["refused access", new StoreError({ kind: "auth", message: "Access denied for refundCreate" }), { state: "failed", failureReasonCode: null, failureText: "Access denied for refundCreate" }],
+    ["an unknown order", new StoreError({ kind: "not_found", what: "order" }), { state: "failed", failureReasonCode: null, failureText: "Shopify has no such order" }],
+    [
+      "a throttle",
+      new StoreError({ kind: "throttled" }),
+      { state: "failed", failureReasonCode: "store_unavailable", failureText: "Shopify throttled the request" },
+    ],
+    ["any other throw", new TypeError("fetch failed mid-request"), { state: "unknown", failureReasonCode: null, failureText: "fetch failed mid-request" }],
+  ];
+
+  it.each(storeErrors)("ends the refund in its mapped state after %s, withdraws the reply and hands the Ticket to the Operator", async (_name, error, expected) => {
+    const { ticketId, runId, logged } = await refundThatThrows(error);
+
+    const [refund, reply] = await actionsOf(db(), runId);
+    expect(refund).toMatchObject(expected);
+    expect(reply).toMatchObject({ state: "superseded" });
+    expect(await outboundOf(ticketId)).toEqual([]);
+    expect(await ticketOf(ticketId)).toMatchObject({ status: "needs_operator", statusReasonCode: "action_failed" });
+    expect(logged.some((line) => line.includes(expected.failureText))).toBe(false);
+  });
+
+  it("fails a change whose request never left as the store unavailable, through the fake store's switch", async () => {
+    const { ticketId, runId } = await ticketWithRun(addressResult);
+    await decide(runId);
+    const { deps } = await world({ unreachable: { updateShippingAddress: true } });
+
+    await executeRun({ runId, deps });
+
+    expect(await actionsOf(db(), runId)).toMatchObject([
+      { state: "failed", failureReasonCode: "store_unavailable", failureText: "injected fault" },
+      { state: "superseded" },
+    ]);
+    expect(await ticketOf(ticketId)).toMatchObject({ status: "needs_operator", statusReasonCode: "action_failed" });
+  });
+
+  it.each([true, false])("leaves an unclear address change unknown, whether or not it was applied (applied: %s)", async (applied) => {
+    const { ticketId, runId } = await ticketWithRun(addressResult);
+    await decide(runId);
+    const { deps, logged } = await world({ unclear: { updateShippingAddress: { applied } } });
+
+    await executeRun({ runId, deps });
+
+    expect(await actionsOf(db(), runId)).toMatchObject([
+      { state: "unknown", failureReasonCode: null, failureText: "injected fault: the answer was lost" },
+      { state: "superseded" },
+    ]);
+    expect(await outboundOf(ticketId)).toEqual([]);
+    expect(await ticketOf(ticketId)).toMatchObject({ status: "needs_operator", statusReasonCode: "action_failed" });
+    expect(logged.some((line) => line.includes("the answer was lost"))).toBe(false);
+  });
+
+  it.each([
+    ["clear", { state: "failed", failureReasonCode: null, failureText: "Gmail refused the reply" }],
+    ["disconnected", { state: "failed", failureReasonCode: "inbox_disconnected", failureText: "The Inbox was disconnected when the reply was sent" }],
+    ["unclear", { state: "unknown", failureReasonCode: null, failureText: "Gmail may or may not have sent the reply" }],
+  ] as const)("ends a reply Gmail answers %s in its mapped state after the refund succeeded, and hands the Ticket to the Operator", async (kind, expected) => {
+    const { ticketId, runId } = await ticketWithRun(refundResult);
+    await decide(runId);
+    const { deps } = await world();
+    const unsent = { ...deps, inbox: { ...deps.inbox, send: async () => ({ ok: false as const, kind }) } };
+
+    await executeRun({ runId, deps: unsent });
+
+    const [refund, reply] = await actionsOf(db(), runId);
+    expect(refund).toMatchObject({ state: "succeeded" });
+    expect(reply).toMatchObject(expected);
+    expect(await outboundOf(ticketId)).toEqual([]);
+    expect(await ticketOf(ticketId)).toMatchObject({ status: "needs_operator", statusReasonCode: "action_failed" });
+  });
+
+  it("leaves a reply unknown when its send throws, since it may have gone out", async () => {
+    const { ticketId, runId } = await ticketWithRun(() => cannedResult());
+    const { deps } = await world();
+    const throwing = { ...deps, inbox: { ...deps.inbox, send: () => Promise.reject(new Error("socket closed")) } };
+
+    await executeRun({ runId, deps: throwing });
+
+    expect(await actionsOf(db(), runId)).toMatchObject([{ kind: "send_reply", state: "unknown", failureText: "socket closed" }]);
+    expect(await ticketOf(ticketId)).toMatchObject({ status: "needs_operator", statusReasonCode: "action_failed" });
+  });
+
+  it("sends the reply on the retried job after a throw before the reply's claim, without repeating the change", async () => {
+    const { ticketId, runId } = await ticketWithRun(refundResult);
+    await decide(runId);
+    const { deps, writes } = await world();
+    // The first job: the refund succeeds, then a transient throw comes before the reply is claimed.
+    let thrown = false;
+    const flaky = {
+      ...deps,
+      db: new Proxy(deps.db, {
+        get(target, key, receiver) {
+          if (key === "select" && writes.length === 1 && !thrown) {
+            thrown = true;
+            throw new Error("connection reset");
+          }
+          return Reflect.get(target, key, receiver) as unknown;
+        },
+      }),
+    };
+    await expect(executeRun({ runId, deps: flaky })).rejects.toThrow("connection reset");
+    expect((await actionsOf(db(), runId)).map((a) => a.state)).toEqual(["succeeded", "approved"]);
+
+    await executeRun({ runId, deps });
+
+    expect(writes).toHaveLength(1);
+    expect((await actionsOf(db(), runId)).map((a) => a.state)).toEqual(["succeeded", "succeeded"]);
+    expect((await outboundOf(ticketId)).map((m) => m.text)).toEqual([REFUND_REPLY]);
+    expect(await ticketOf(ticketId)).toMatchObject({ status: "answered" });
+  });
+
+  it("writes an executor audit entry with the trace id for every state change of a failed change", async () => {
+    const { ticketId } = await refundThatThrows(new StoreError({ kind: "auth", message: "Access denied" }));
+
+    const byExecutor = (await auditTrailForTicket({ db: db(), ticketId })).filter((e) => e.actor === "executor");
+    // Same-time entries in any order.
+    expect(byExecutor.map((e) => `${e.kind}:${e.fromState}->${e.toState}`).sort()).toEqual(
+      [
+        "action_state:approved->executing",
+        "action_state:executing->failed",
+        "action_state:approved->superseded",
+        "ticket_status:executing->needs_operator",
+      ].sort(),
+    );
+    expect(byExecutor.every((e) => e.traceId === TRACE.traceId)).toBe(true);
+  });
+
+  it("writes an executor audit entry for every state change of a failed reply", async () => {
+    const { ticketId, runId } = await ticketWithRun(() => cannedResult());
+    const { deps } = await world();
+    await executeRun({ runId, deps: { ...deps, inbox: { ...deps.inbox, send: async () => ({ ok: false as const, kind: "clear" as const }) } } });
+
+    const byExecutor = (await auditTrailForTicket({ db: db(), ticketId })).filter((e) => e.actor === "executor");
+    expect(byExecutor.map((e) => `${e.kind}:${e.fromState}->${e.toState}`).sort()).toEqual(
+      ["action_state:approved->executing", "action_state:executing->failed", "ticket_status:executing->needs_operator"].sort(),
+    );
+  });
+});
