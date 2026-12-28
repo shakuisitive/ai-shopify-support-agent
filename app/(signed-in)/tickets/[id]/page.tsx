@@ -51,8 +51,9 @@ export default async function TicketPage({
   // Right after a decision the card stays, faded, under its result banner, until the Ticket moves on.
   // A retried reply waiting to go out has its own banner in place of the plan's approval.
   const retried = retryQueuedBanner({ ticket, actions: runView.actions, retries: runView.retries }, { now, formatTime: formatStoreTime });
-  const decided = card && !pending && !retried ? resultBanner(card, ticket, { viewerId: operator.id, now, formatTime: formatStoreTime }) : null;
-  const storeDomain = loadEnv().SHOPIFY_STORE_DOMAIN;
+  const { SHOPIFY_STORE_DOMAIN: storeDomain, REPLY_DEFERRAL_HOURS: replyDeferralHours } = loadEnv();
+  const decided =
+    card && !pending && !retried ? resultBanner(card, ticket, { viewerId: operator.id, now, formatTime: formatStoreTime, replyDeferralHours }) : null;
   const itemWords = { settlements: runView.settlements, storeDomain, formatTime: formatStoreTime };
   // Why the Ticket came back to the Operator; a rejected plan shows as its banner instead.
   const inbox = await currentInboxStatus();

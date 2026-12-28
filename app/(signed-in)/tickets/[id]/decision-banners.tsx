@@ -1,7 +1,7 @@
 import type { ApprovedBanner, RejectedBanner } from "../../../../src/approval/decision-words";
 import type { RetryQueuedBanner } from "../../../../src/approval/retry-words";
 
-/** Green, after approve: who and when, queued, the steps in order and that the order is re-checked first. */
+/** Green, after approve: who and when, queued (or why the reply waits for the Inbox), the steps in order and that the order is re-checked first. */
 export function ApprovedBannerView({ banner }: { banner: ApprovedBanner }) {
   return (
     <div role="status" className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
@@ -9,6 +9,7 @@ export function ApprovedBannerView({ banner }: { banner: ApprovedBanner }) {
         <span aria-hidden>✓ </span>
         {banner.title}
       </p>
+      {banner.waiting ? <p className="mt-1.5 font-medium">{banner.waiting}</p> : null}
       <ol className="mt-1.5 list-decimal space-y-0.5 pl-5">
         {banner.steps.map((step, i) => (
           <li key={i}>{step}</li>

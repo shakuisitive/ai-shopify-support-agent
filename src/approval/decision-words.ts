@@ -1,7 +1,7 @@
 import type { RejectReason } from "../ledger/audit-entries";
 import type { DecideRunResult } from "./decide-run";
 import { EDITED_REPLY_MAX_CHARS } from "./reply-edit";
-import type { RunCard } from "./run-card";
+import type { CardAction, RunCard } from "./run-card";
 import type { RunDecision } from "./run-decision";
 import { REJECT_REASON_TEXT } from "./words";
 
@@ -43,23 +43,44 @@ export interface ApprovedBanner {
   recheck: string | null;
   /** The mark on an edited reply, or null when the draft goes out as written. */
   editedBy: string | null;
+  /** Why the reply hasn't gone, since when and when it gives up, while it waits for a disconnected Inbox; else null. */
+  waiting: string | null;
 }
 
 /** The green banner after a Run's plan was approved: who, when, the steps, and that it is queued. */
 export function approvedBanner(
   decision: Pick<Extract<RunDecision, { kind: "approved" }>, "by" | "byOperatorId" | "at">,
-  view: { viewerId: string; now: Date; formatTime: FormatTime; edited: boolean; steps: readonly string[]; hasOrder: boolean },
+  view: {
+    viewerId: string;
+    now: Date;
+    formatTime: FormatTime;
+    edited: boolean;
+    steps: readonly string[];
+    hasOrder: boolean;
+    /** The reply's wait for a disconnected Inbox: since its first deferral, giving up `hours` later. */
+    replyWaiting?: { since: Date; hours: number } | null;
+  },
 ): ApprovedBanner {
   const mine = decision.byOperatorId === view.viewerId;
   const withEdit = view.edited ? (mine ? " with your edited reply" : " with an edited reply") : "";
+  const waiting = view.replyWaiting ?? null;
   return {
-    title: `Approved${withEdit} by ${decision.by}, ${whenText(decision.at, view.now, view.formatTime)}. Queued.`,
+    title: `Approved${withEdit} by ${decision.by}, ${whenText(decision.at, view.now, view.formatTime)}. ${waiting ? "The reply is waiting for the Inbox." : "Queued."}`,
     steps: view.steps,
     recheck: view.hasOrder
       ? "The order is re-checked first. If it changed since the agent looked, nothing runs and the Ticket comes back to you."
       : null,
     editedBy: view.edited ? `Edited by ${mine ? "you" : decision.by}` : null,
+    waiting: waiting ? replyWaitingText(waiting, view.formatTime) : null,
   };
+}
+
+function replyWaitingText(waiting: { since: Date; hours: number }, formatTime: FormatTime): string {
+  const givesUp = new Date(waiting.since.getTime() + waiting.hours * 3_600_000);
+  return (
+    `The Inbox is disconnected, so the reply hasn't been sent. It has waited since ${formatTime(waiting.since)}. ` +
+    `Reconnect the Inbox in Settings and it goes out. If it is still disconnected at ${formatTime(givesUp)}, the reply won't be sent and the Ticket comes back to you.`
+  );
 }
 
 export interface RejectedBanner {
@@ -91,12 +112,17 @@ export type ResultBanner = { kind: "approved"; banner: ApprovedBanner } | { kind
  * usual.
  */
 export function resultBanner(
-  card: Pick<RunCard, "decision" | "snapshot"> & { actions: readonly { editedText: string | null }[]; planSteps: readonly { title: string }[] },
+  card: Pick<RunCard, "decision" | "snapshot"> & {
+    actions: readonly Pick<CardAction, "kind" | "state" | "editedText" | "deferredSince">[];
+    planSteps: readonly { title: string }[];
+  },
   ticket: { status: string; statusReasonCode: string | null },
-  view: { viewerId: string; now: Date; formatTime: FormatTime },
+  /** `replyDeferralHours`: `REPLY_DEFERRAL_HOURS`, for when a waiting reply gives up. */
+  view: { viewerId: string; now: Date; formatTime: FormatTime; replyDeferralHours: number },
 ): ResultBanner | null {
   const { decision } = card;
   if (decision.kind === "approved" && ticket.status === "executing") {
+    const deferred = card.actions.find((a) => a.kind === "send_reply" && a.state === "approved" && a.deferredSince !== null);
     return {
       kind: "approved",
       banner: approvedBanner(decision, {
@@ -104,6 +130,7 @@ export function resultBanner(
         edited: card.actions.some((a) => a.editedText !== null),
         steps: card.planSteps.map((step) => step.title),
         hasOrder: card.snapshot !== null,
+        replyWaiting: deferred?.deferredSince ? { since: deferred.deferredSince, hours: view.replyDeferralHours } : null,
       }),
     };
   }

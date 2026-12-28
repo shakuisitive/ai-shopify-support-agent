@@ -16,6 +16,8 @@ export interface CardAction extends PlanAction {
   state: ActionState;
   stateChangedAt: Date;
   editedText: string | null;
+  /** When the reply first waited for a disconnected Inbox; null when it never did. */
+  deferredSince: Date | null;
 }
 
 export interface CitedSection {
@@ -74,6 +76,7 @@ export async function runCard(input: { db: Db; runId: string; policy: Pick<Store
     stateChangedAt: row.stateChangedAt,
     payload: row.payload,
     editedText: row.editedText,
+    deferredSince: row.deferredSince,
     withdrawnBecause: row.withdrawnBecause,
   }));
   const firstName = firstNameOf(run.snapshot, ticket.customerName);
