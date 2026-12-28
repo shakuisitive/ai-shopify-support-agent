@@ -41,8 +41,11 @@ export interface Traced<T> {
 export interface Tracing {
   /** False when there is no key or Laminar failed to start. */
   readonly enabled: boolean;
-  /** Runs `work` inside a trace whose session is `sessionId` (the Ticket id) and returns its value and trace. */
-  withTrace<T>(span: TraceSpan, work: () => Promise<T>): Promise<Traced<T>>;
+  /**
+   * Runs `work` inside a trace whose session is `sessionId` (the Ticket id) and returns its value
+   * and trace. The work is handed its trace (null untraced), so what it records can carry the id.
+   */
+  withTrace<T>(span: TraceSpan, work: (trace: RunTrace | null) => Promise<T>): Promise<Traced<T>>;
   /**
    * The trace of work that failed inside `withTrace`, found by the error it threw (which comes out
    * unchanged), or null: tracing off, no trace id, or a thrown value that isn't an object.
@@ -58,7 +61,7 @@ const NO_TRACE = /^[0-]*$/;
 /** Tracing that is off: the work runs and comes back with no trace. What `startTracing` gives without a key. */
 export const untraced: Tracing = {
   enabled: false,
-  withTrace: async (_span, work) => ({ value: await work(), trace: null }),
+  withTrace: async (_span, work) => ({ value: await work(null), trace: null }),
   traceOfFailure: () => null,
   stop: async () => undefined,
 };
@@ -101,7 +104,7 @@ export async function startTracing(
   // Held weakly, so an error nobody asks about is still collected.
   const failedTraces = new WeakMap<object, RunTrace>();
 
-  async function withTrace<T>(span: TraceSpan, work: () => Promise<T>): Promise<Traced<T>> {
+  async function withTrace<T>(span: TraceSpan, work: (trace: RunTrace | null) => Promise<T>): Promise<Traced<T>> {
     let traceId: string | null = null;
     // Set once the work has run, so a failure can be told apart: the work's own (rethrown) from
     // Laminar's before it started (run the work untraced) or after it finished (keep its value).
@@ -109,8 +112,9 @@ export async function startTracing(
     try {
       await port.inSpan(span, async () => {
         traceId = readTraceId();
+        const id: string | null = traceId;
         try {
-          settled = { ok: true, value: await work() };
+          settled = { ok: true, value: await work(id === null ? null : traceOf(id)) };
           return settled.value;
         } catch (error) {
           settled = { ok: false, error };
@@ -122,7 +126,7 @@ export async function startTracing(
       if (settled === undefined || settled.ok) log(`tracing: span failed (${errorName(error)})`);
     }
     // Laminar failed before the work started: run it untraced, still exactly once.
-    if (settled === undefined) return { value: await work(), trace: null };
+    if (settled === undefined) return { value: await work(null), trace: null };
     const id: string | null = traceId;
     const trace = id === null ? null : traceOf(id);
     if (!settled.ok) {

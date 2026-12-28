@@ -81,6 +81,8 @@ export async function transitionTicketStatus(input: {
   reasonCode?: StatusReasonCode;
   actor: StatusChangeActor;
   now: Date;
+  /** The trace of the job making the change, kept on its audit entry. */
+  traceId?: string | null;
 }): Promise<TransitionResult> {
   const { from, to } = input;
   if (!isAllowedTransition(from, to)) return { changed: false, why: "not_allowed" };
@@ -114,6 +116,7 @@ export async function transitionTicketStatus(input: {
         fromState: from,
         toState: to,
         reasonCode,
+        traceId: input.traceId ?? null,
       },
     });
     return { changed: true } as const;

@@ -104,6 +104,20 @@ describe("withTrace", () => {
     expect(calls.spans).toEqual([{ name: "run", sessionId: TICKET_ID }]);
   });
 
+  it("hands the work its trace while it runs, so what the work records can carry the trace id", async () => {
+    const tracing = await startTracing(settings, standInPort().port, silent);
+
+    const out = await tracing.withTrace({ sessionId: TICKET_ID, name: "execute-run" }, async (trace) => trace?.traceId ?? null);
+
+    expect(out.value).toBe(TRACE_ID);
+  });
+
+  it("hands untraced work no trace", async () => {
+    const tracing = await startTracing({}, standInPort().port, silent);
+
+    expect((await tracing.withTrace({ sessionId: TICKET_ID, name: "execute-run" }, async (trace) => trace)).value).toBeNull();
+  });
+
   it("builds the link on another Laminar frontend when given one", async () => {
     const tracing = await startTracing(
       { ...settings, frontendUrl: "https://laminar.example.test" },
