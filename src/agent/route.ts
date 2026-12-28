@@ -318,7 +318,7 @@ function matchRefundLines(lineItems: readonly LineItem[], mentioned: Extracted["
 }
 
 /** When a fulfillment was delivered: its `deliveredAt`, else its latest delivered event; null when neither is dated. */
-function deliveryDate(f: SnapshotFulfillment): string | null {
+export function deliveryDate(f: SnapshotFulfillment): string | null {
   if (f.deliveredAt !== null) return f.deliveredAt;
   const times = f.events.filter((e) => e.status === "DELIVERED").map((e) => e.happenedAt);
   return times.length === 0 ? null : times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
