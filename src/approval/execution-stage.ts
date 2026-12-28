@@ -1,5 +1,4 @@
-import type { TicketStatus } from "../db/schema";
-import { deferredReplySince } from "./decision-words";
+import type { ActionState, TicketStatus } from "../db/schema";
 
 /**
  * Where an approved Run is after the Operator's decision, read from its Actions on each page load:
@@ -17,7 +16,7 @@ export type ExecutionStage =
 /** The stages while the Ticket is still `executing`, which the green banners show. */
 export type LiveStage = Extract<ExecutionStage, { kind: "queued" | "running" | "waiting" }>;
 
-type StageAction = { kind: string; state: string; retryOfActionId: string | null; deferredSince: Date | null };
+type StageAction = { kind: string; state: ActionState; retryOfActionId: string | null; deferredSince: Date | null };
 
 /**
  * The Run's stage from the Ticket's status and the Run's Actions in `seq` order. While executing, a
@@ -45,4 +44,41 @@ function liveStage(actions: readonly StageAction[]): LiveStage {
   const since = deferredReplySince(live);
   if (since) return { kind: "waiting", since };
   return live.every((a) => a.state === "approved") ? { kind: "queued" } : { kind: "running" };
+}
+
+/** When the Run's approved reply was first held back for a disconnected Inbox; null while none is waiting. */
+export function deferredReplySince(actions: readonly { kind: string; state: ActionState; deferredSince: Date | null }[]): Date | null {
+  return actions.find((a) => a.kind === "send_reply" && a.state === "approved" && a.deferredSince !== null)?.deferredSince ?? null;
+}
+
+/** Banner text that changes as the Run moves on, with every version it can take, so the banner keeps the tallest one's height. */
+export interface LiveText {
+  text: string;
+  versions: readonly string[];
+}
+
+/**
+ * `words` for the stage now, and for each stage a still-executing Run can be in. The waiting version
+ * the Run isn't in uses `now` as its start, which reads as long as the real one.
+ */
+export function liveText(stage: LiveStage, now: Date, words: (stage: LiveStage) => string): LiveText {
+  const stages: LiveStage[] = [{ kind: "queued" }, { kind: "running" }, stage.kind === "waiting" ? stage : { kind: "waiting", since: now }];
+  return { text: words(stage), versions: stages.map(words) };
+}
+
+/** The title's last sentence for each stage. */
+export function stageTitleWord(stage: LiveStage): string {
+  switch (stage.kind) {
+    case "queued":
+      return "Queued.";
+    case "running":
+      return "Running.";
+    case "waiting":
+      return "The reply is waiting for the Inbox.";
+  }
+}
+
+/** A Ticket stage at or after the executor starts, as the green banners show it; null once it has moved on. */
+export function liveStageOf(stage: ExecutionStage | null): LiveStage | null {
+  return stage && (stage.kind === "queued" || stage.kind === "running" || stage.kind === "waiting") ? stage : null;
 }

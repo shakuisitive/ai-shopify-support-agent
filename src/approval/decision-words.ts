@@ -1,6 +1,6 @@
 import type { RejectReason } from "../ledger/audit-entries";
 import type { DecideRunResult } from "./decide-run";
-import type { ExecutionStage, LiveStage } from "./execution-stage";
+import { liveStageOf, liveText, stageTitleWord, type ExecutionStage, type LiveStage, type LiveText } from "./execution-stage";
 import { EDITED_REPLY_MAX_CHARS } from "./reply-edit";
 import type { CardAction, RunCard } from "./run-card";
 import type { RunDecision } from "./run-decision";
@@ -34,38 +34,6 @@ export function refusalText(refusal: DecisionRefusal, formatTime: FormatTime): s
     case "unreadable_form":
       return `Something went wrong. Reload the page and try again. ${NOTHING_RAN}`;
   }
-}
-
-/** Banner text that changes as the Run moves on, with every version it can take, so the banner keeps the tallest one's height. */
-export interface LiveText {
-  text: string;
-  versions: readonly string[];
-}
-
-/**
- * `words` for the stage now, and for each stage a still-executing Run can be in. The waiting version
- * the Run isn't in uses `now` as its start, which reads as long as the real one.
- */
-export function liveText(stage: LiveStage, now: Date, words: (stage: LiveStage) => string): LiveText {
-  const stages: LiveStage[] = [{ kind: "queued" }, { kind: "running" }, stage.kind === "waiting" ? stage : { kind: "waiting", since: now }];
-  return { text: words(stage), versions: stages.map(words) };
-}
-
-/** The title's last sentence for each stage. */
-export function stageTitleWord(stage: LiveStage): string {
-  switch (stage.kind) {
-    case "queued":
-      return "Queued.";
-    case "running":
-      return "Running.";
-    case "waiting":
-      return "The reply is waiting for the Inbox.";
-  }
-}
-
-/** A Ticket stage at or after the executor starts, as the green banners show it; null once it has moved on. */
-export function liveStageOf(stage: ExecutionStage | null): LiveStage | null {
-  return stage && (stage.kind === "queued" || stage.kind === "running" || stage.kind === "waiting") ? stage : null;
 }
 
 const RECHECK = "The order is re-checked first. If it changed since the agent looked, nothing runs and the Ticket comes back to you.";
@@ -144,11 +112,6 @@ export function rejectedBanner(
     note: decision.note,
     outcome: `${NOTHING_RAN} The Ticket moved to Needs you.`,
   };
-}
-
-/** When the Run's approved reply was first held back for a disconnected Inbox; null while none is waiting. */
-export function deferredReplySince(actions: readonly { kind: string; state: string; deferredSince: Date | null }[]): Date | null {
-  return actions.find((a) => a.kind === "send_reply" && a.state === "approved" && a.deferredSince !== null)?.deferredSince ?? null;
 }
 
 export type ResultBanner = { kind: "approved"; banner: ApprovedBanner } | { kind: "rejected"; banner: RejectedBanner };

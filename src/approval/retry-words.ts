@@ -1,5 +1,5 @@
-import { liveStageOf, liveText, replyWaitingText, stageTitleWord, whenText, type FormatTime, type LiveText } from "./decision-words";
-import type { ExecutionStage } from "./execution-stage";
+import { replyWaitingText, whenText, type FormatTime } from "./decision-words";
+import { liveStageOf, liveText, stageTitleWord, type ExecutionStage, type LiveText } from "./execution-stage";
 import { INBOX_DISCONNECTED_NOTE } from "./needs-you";
 import type { RetrySendResult } from "./retry-send";
 

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { executionStage } from "./execution-stage";
+import type { ActionState } from "../db/schema";
+import { deferredReplySince, executionStage } from "./execution-stage";
 
 const since = new Date("2026-12-29T09:00:00Z");
-const change = (state: string) => ({ kind: "refund_order", state, retryOfActionId: null, deferredSince: null });
-const reply = (state: string, deferredSince: Date | null = null, retryOfActionId: string | null = null) => ({
+const change = (state: ActionState) => ({ kind: "refund_order", state, retryOfActionId: null, deferredSince: null });
+const reply = (state: ActionState, deferredSince: Date | null = null, retryOfActionId: string | null = null) => ({
   kind: "send_reply",
   state,
   retryOfActionId,
@@ -41,7 +42,7 @@ describe("executionStage", () => {
 
   describe("a retried reply", () => {
     const failed = reply("failed");
-    const retry = (state: string, deferredSince: Date | null = null) => reply(state, deferredSince, "failed-reply");
+    const retry = (state: ActionState, deferredSince: Date | null = null) => reply(state, deferredSince, "failed-reply");
 
     it("goes through the same stages, judged by the retry alone", () => {
       expect(executionStage("executing", [change("succeeded"), failed, retry("approved")])).toEqual({ kind: "queued" });
@@ -55,5 +56,18 @@ describe("executionStage", () => {
       const actions = [failed, retry("failed"), { ...retry("approved"), retryOfActionId: "failed-retry" }];
       expect(executionStage("executing", actions)).toEqual({ kind: "queued" });
     });
+  });
+});
+
+describe("deferredReplySince", () => {
+  const since = new Date("2026-12-27T14:00:00Z");
+  it.each([
+    { state: "approved", kind: "send_reply", deferredSince: since, waiting: since },
+    { state: "approved", kind: "send_reply", deferredSince: null, waiting: null },
+    { state: "executing", kind: "send_reply", deferredSince: since, waiting: null },
+    { state: "failed", kind: "send_reply", deferredSince: since, waiting: null },
+    { state: "approved", kind: "refund_order", deferredSince: since, waiting: null },
+  ] as const)("a $state $kind deferred since $deferredSince waits since $waiting", ({ waiting, ...action }) => {
+    expect(deferredReplySince([action])).toEqual(waiting);
   });
 });

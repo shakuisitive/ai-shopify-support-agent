@@ -1,5 +1,6 @@
 import { cn } from "cn";
-import type { ApprovedBanner, LiveText, RejectedBanner } from "../../../../src/approval/decision-words";
+import type { ApprovedBanner, RejectedBanner } from "../../../../src/approval/decision-words";
+import type { LiveText } from "../../../../src/approval/execution-stage";
 import type { RetryQueuedBanner } from "../../../../src/approval/retry-words";
 
 /**
