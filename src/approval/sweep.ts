@@ -2,6 +2,7 @@ import type { Db } from "../db/db";
 import { ticketsWithUnprocessedMessages } from "../inbox/hand-off";
 import { errorName } from "../shared/error-name";
 import type { ApprovalJobs } from "./jobs";
+import { ticketsAwaitingStaleRerun } from "./stale-rerun";
 
 export interface SweepDeps {
   db: Db;
@@ -14,11 +15,11 @@ export interface SweepDeps {
  * One pass of the periodic checks that keep work from being stranded by a lost job or a crash.
  *
  * Sends `processTicket` for every Ticket with a customer Message no Run has handled, oldest waiting
- * first. The job queue keeps one job per Ticket, so a Ticket already queued is left as it is; a Ticket
+ * first, then for every Ticket whose plan went stale and is owed its fresh Run. The job queue keeps one job per Ticket, so a Ticket already queued is left as it is; a Ticket
  * whose job was lost is picked up here. A failed send is counted and left for the next pass.
  */
 export async function sweep(deps: SweepDeps): Promise<void> {
-  const waiting = await ticketsWithUnprocessedMessages({ db: deps.db });
+  const waiting = [...new Set([...(await ticketsWithUnprocessedMessages({ db: deps.db })), ...(await ticketsAwaitingStaleRerun({ db: deps.db }))])];
   let failed = 0;
   let lastError: unknown;
   for (const ticketId of waiting) {

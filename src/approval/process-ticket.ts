@@ -14,6 +14,7 @@ import { createActions, moveAction, type NewAction } from "./actions";
 import { actionsForRun } from "./actions-for-run";
 import { isRetryableFailure, MAX_ATTEMPTS, nextAttempt, type RetryDelaysSeconds } from "./attempts";
 import type { ApprovalJobs } from "./jobs";
+import { pendingStaleRerun } from "./stale-rerun";
 import { hasActionGoingOut, hasUnsettledAction } from "./ticket-actions";
 
 /** What each Run tells the agent. */
@@ -106,6 +107,9 @@ function guardMissingDraft(result: AgentResult): AgentResult {
  * out; a plan for a Ticket that left `processing` mid-Run is dropped; a plan made before the
  * customer wrote again is withdrawn as it is stored and the job sent again; and an Auto plan waits
  * for approval while an earlier Action's outcome is unsettled.
+ *
+ * A plan that went stale before it ran is owed one fresh Run, even with no new Message: that Run
+ * names the stale one (`rerunOfRunId`), as does each of its later attempts.
  */
 export async function processTicket(input: { ticketId: string; deps: ProcessTicketDeps }): Promise<ProcessTicketOutcome> {
   const { ticketId, deps } = input;
@@ -117,7 +121,8 @@ export async function processTicket(input: { ticketId: string; deps: ProcessTick
     return { kind: "unknown_ticket" };
   }
   const messageIds = await unprocessedInboundMessageIds({ db, ticketId });
-  if (messageIds.length === 0) return { kind: "no_work" };
+  const rerunOfRunId = await pendingStaleRerun({ db, ticketId });
+  if (messageIds.length === 0 && rerunOfRunId === null) return { kind: "no_work" };
   if (await hasActionGoingOut({ db, ticketId })) {
     // The next Run must read the thread after that change or reply, so it waits for it.
     const startAfter = new Date(deps.now().getTime() + WAIT_FOR_ACTIONS_SECONDS * 1000);
@@ -150,7 +155,18 @@ export async function processTicket(input: { ticketId: string; deps: ProcessTick
   const followUps = await db.transaction(async (tx): Promise<FollowUps> => {
     // Locked as ingestion locks it, so no Message or status change lands while the plan is stored.
     const [current] = await tx.select({ status: tickets.status }).from(tickets).where(eq(tickets.id, ticketId)).for("update");
-    await recordRun({ db: tx, runId, ticketId, result, startedAt, finishedAt, attempt, trace: ran.trace, prices: deps.prices });
+    await recordRun({
+      db: tx,
+      runId,
+      ticketId,
+      result,
+      startedAt,
+      finishedAt,
+      attempt,
+      trace: ran.trace,
+      prices: deps.prices,
+      ...(rerunOfRunId !== null ? { rerunOfRunId } : {}),
+    });
 
     // Another attempt is due later: the Messages stay unprocessed for it, and nothing else changes.
     if (retryAt !== null && current?.status === "processing") return { ...NO_FOLLOW_UPS, retryAt };

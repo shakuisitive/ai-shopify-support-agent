@@ -16,7 +16,7 @@ import { localInboxAdapter } from "../inbox/local-adapter.js";
 import { syncInbox } from "../inbox/sync.js";
 import { startTracing } from "../ledger/tracing.js";
 import { errorName } from "../shared/error-name.js";
-import { getStorePolicy } from "../store/policy/index.js";
+import { getStorePolicy, policyConfig } from "../store/policy/index.js";
 import { createShopifyClient } from "../store/shopify/client.js";
 import { createShopifyStore } from "../store/shopify/store.js";
 import { createShopifyWrites } from "../store/shopify/writes.js";
@@ -63,9 +63,10 @@ const shopify = createShopifyClient({
   clientSecret: env.SHOPIFY_CLIENT_SECRET,
   apiVersion: env.SHOPIFY_API_VERSION,
 });
+const storeReads = createShopifyStore(shopify);
 const storeWrites = createShopifyWrites(shopify);
 const agent = ticketAgent({
-  store: createShopifyStore(shopify),
+  store: storeReads,
   model: createOpenAI({ apiKey: env.OPENAI_API_KEY })(env.MODEL_ID),
   timeZone: env.STORE_TIMEZONE,
   now: () => new Date(),
@@ -122,9 +123,13 @@ async function startBoss(): Promise<void> {
           runId,
           deps: {
             db,
-            store: storeWrites,
+            // The freshness check re-reads the order with the same client the writes use.
+            store: { buildSnapshot: (orderId) => storeReads.buildSnapshot(orderId), ...storeWrites },
             inbox: connectedInbox,
+            jobs,
             now: () => new Date(),
+            timeZone: env.STORE_TIMEZONE,
+            policyConfig,
             tracing,
             bodyMaxChars: env.INBOX_BODY_MAX_CHARS,
             log,

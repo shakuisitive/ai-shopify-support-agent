@@ -8,16 +8,26 @@ import { transitionTicketStatus } from "../inbox/status";
 import { looksLikeUuid } from "../inbox/ticket-id";
 import { getRun, type StoredRun } from "../ledger/runs";
 import type { Tracing } from "../ledger/tracing";
+import { errorName } from "../shared/error-name";
+import type { PolicyConfig } from "../store/policy/config";
+import type { Snapshot, Store } from "../store/snapshot";
 import type { RefundOrderPayload, StoreWrites, UpdateShippingAddressPayload } from "../store/writes";
 import { moveAction, type Action, type ActionChanges } from "./actions";
+import { freshness } from "./freshness";
+import type { ApprovalJobs } from "./jobs";
 import { payloadVariables } from "./plan-steps";
 import { outcomeOfWriteError, type WriteOutcome } from "./write-errors";
 
 export interface ExecuteRunDeps {
   db: Db;
-  store: Pick<StoreWrites, "createRefund" | "updateShippingAddress">;
+  store: Pick<Store, "buildSnapshot"> & Pick<StoreWrites, "createRefund" | "updateShippingAddress">;
   inbox: Pick<InboxAdapter, "send" | "getSentInternalDate">;
+  /** Sends the fresh Run after a stale plan. */
+  jobs: Pick<ApprovalJobs, "processTicket">;
   now: () => Date;
+  /** `STORE_TIMEZONE`: the calendar the refund window is counted on. */
+  timeZone: string;
+  policyConfig: Pick<PolicyConfig, "refundWindowDays">;
   tracing: Pick<Tracing, "withTrace">;
   /** `INBOX_BODY_MAX_CHARS`, for storing the sent reply as a Message. */
   bodyMaxChars: number;
@@ -32,12 +42,19 @@ export type ExecuteRunOutcome =
   | { kind: "in_progress" }
   /** A cancel waits: this executor doesn't run cancels. */
   | { kind: "cancel_not_run" }
+  /** The order changed since the Run's Snapshot (or the refund window closed): nothing ran. */
+  | { kind: "stale" }
   | { kind: "ran" };
 
 const EXECUTOR = { by: "executor" } as const;
 
 /** One of the executor's Action moves, its audit entry carrying the job's trace id. */
-type Move = (action: Action, from: "approved" | "executing", to: "executing" | "succeeded" | "superseded" | "failed" | "unknown", changes?: ActionChanges) => Promise<{ moved: boolean }>;
+type Move = (
+  action: Action,
+  from: "approved" | "executing",
+  to: "executing" | "succeeded" | "superseded" | "stale" | "failed" | "unknown",
+  changes?: ActionChanges,
+) => Promise<{ moved: boolean }>;
 
 /**
  * Runs a Run's `approved` Actions: the change first, then the reply only once the change has
@@ -47,6 +64,9 @@ type Move = (action: Action, from: "approved" | "executing", to: "executing" | "
  * one, else the draft, and is stored as an outbound Message with Gmail's time. A newer customer
  * Message than the Run's withdraws the reply before its claim. When every Action has succeeded, the
  * Ticket moves `executing` → `answered`, unless it has moved on.
+ *
+ * Before anything of an Approval Run with a Snapshot runs, the order is re-read and checked against
+ * it (see `checkFreshness`): a plan approved on facts that have since changed never runs.
  *
  * A write that goes wrong after its claim ends its Action `failed` (provably not done) or `unknown`
  * (maybe done), with what Shopify or Gmail said kept for the Operator and never logged; see
@@ -79,6 +99,10 @@ async function runPlan(run: StoredRun, deps: ExecuteRunDeps, traceId: string | n
   const planned = await load();
   if (planned.some((a) => a.state === "executing")) return { kind: "in_progress" };
   if (!planned.some((a) => a.state === "approved")) return { kind: "nothing_approved" };
+  if (needsFreshnessCheck(run, planned)) {
+    const stopped = await checkFreshness(run, run.snapshot, planned, deps, move, traceId);
+    if (stopped) return stopped;
+  }
 
   const changes = planned.filter((a) => a.kind !== "send_reply");
   for (const change of changes) {
@@ -123,6 +147,90 @@ async function runPlan(run: StoredRun, deps: ExecuteRunDeps, traceId: string | n
     await transitionTicketStatus({ ...ticketMove, to: "needs_operator", reasonCode: "action_failed" });
   }
   return { kind: "ran" };
+}
+
+/**
+ * Only an Approval Run's facts can have aged while it waited (an Auto Run's are seconds old), and
+ * only one with a Snapshot has facts to check. Once any Action has been claimed, the Run's own change
+ * may already be in the order, so a retried job, or a Retry send, never checks again.
+ */
+function needsFreshnessCheck(run: StoredRun, planned: readonly Action[]): run is StoredRun & { snapshot: Snapshot } {
+  return run.route === "approval" && run.snapshot !== null && planned.every((a) => a.claimedAt === null);
+}
+
+/**
+ * Re-reads the order and checks the plan against it with `freshness`. When it no longer fits,
+ * every `approved` Action goes `stale` with what changed, and nothing outside is called. The first
+ * time for a Message the Ticket goes back to `processing` and `processTicket` is sent, so the agent
+ * plans again on the new facts; a re-run that goes stale too hands the Ticket to the Operator
+ * (`order_changed`), so a flapping order can't loop. An order that can't be re-read fails the
+ * Actions as the store unavailable and hands the Ticket over (`action_failed`). Returns null when the
+ * plan may run; the Ticket's status is left alone if it has moved on.
+ */
+async function checkFreshness(
+  run: StoredRun,
+  snapshot: Snapshot,
+  planned: readonly Action[],
+  deps: ExecuteRunDeps,
+  move: Move,
+  traceId: string | null,
+): Promise<ExecuteRunOutcome | null> {
+  const approved = planned.filter((a) => a.state === "approved");
+  const ticketMove = { ticketId: run.ticketId, from: "executing", actor: EXECUTOR, now: deps.now(), traceId } as const;
+  const current = await deps.store.buildSnapshot(snapshot.orderId).catch((error: unknown) => {
+    deps.log(`executeRun: couldn't re-read the order for Run ${run.id} (${errorName(error)})`);
+    return { unreadable: error };
+  });
+
+  if ("unreadable" in current) {
+    // Nothing was written, so whatever Shopify said, the Actions provably didn't run.
+    const { failureText } = outcomeOfWriteError({ from: "thrown", error: current.unreadable });
+    await deps.db.transaction(async (tx) => {
+      for (const action of approved) {
+        await moveAction({ db: tx, actionId: action.id, from: "approved", to: "failed", actor: EXECUTOR, now: deps.now(), changes: { failureReasonCode: "store_unavailable", failureText }, audit: { traceId } });
+      }
+      await transitionTicketStatus({ db: tx, ...ticketMove, to: "needs_operator", reasonCode: "action_failed" });
+    });
+    return { kind: "ran" };
+  }
+
+  const checked = freshness({
+    snapshot,
+    current,
+    actions: planned,
+    answersOrderStatus: run.intents.includes("order_status"),
+    now: deps.now(),
+    timeZone: deps.timeZone,
+    policyConfig: deps.policyConfig,
+  });
+  if (checked.fresh) return null;
+
+  const isRerun = run.rerunOfRunId !== null;
+  const ticketMoved = await deps.db.transaction(async (tx) => {
+    for (const action of approved) {
+      await moveAction({
+        db: tx,
+        actionId: action.id,
+        from: "approved",
+        to: "stale",
+        actor: EXECUTOR,
+        now: deps.now(),
+        changes: { changedFields: checked.changedFields, withdrawnBecause: checked.withdrawnBecause },
+        audit: { traceId },
+      });
+    }
+    const moved = isRerun
+      ? await transitionTicketStatus({ db: tx, ...ticketMove, to: "needs_operator", reasonCode: "order_changed" })
+      : await transitionTicketStatus({ db: tx, ...ticketMove, to: "processing" });
+    return moved.changed;
+  });
+  if (ticketMoved && !isRerun) {
+    // A lost send is only logged: the sweep sends it for a Ticket whose latest plan went stale.
+    await deps.jobs.processTicket({ ticketId: run.ticketId }).catch((error: unknown) => {
+      deps.log(`executeRun: couldn't send processTicket for Ticket ${run.ticketId} (${errorName(error)}), the sweep will`);
+    });
+  }
+  return { kind: "stale" };
 }
 
 /** A write that went wrong: the Action failed, or may or may not have happened. */

@@ -10,6 +10,7 @@ import type { Tracing } from "../ledger/tracing";
 import { buildSendReply, buildUpdateShippingAddress } from "../store/actions";
 import { StoreError } from "../store/errors";
 import { createFakeStore, type FakeStoreOptions } from "../store/fake";
+import { policyConfig } from "../store/policy/config";
 import { moveAction } from "./actions";
 import { executeRun, type ExecuteRunDeps } from "./execute-run";
 import { decideRun, type Decision } from "./decide-run";
@@ -66,7 +67,10 @@ async function ticketWithRun(build: Parameters<typeof runWith>[2]) {
   return { ticketId, runId };
 }
 
-/** The executor's outside world: the fake store (writes recorded), the connected local Inbox and a tracer. */
+/**
+ * The executor's outside world: the fake store (writes recorded), the connected local Inbox and a
+ * tracer. Re-reading the order gives the Snapshot these Runs planned on, so their plans stay fresh.
+ */
 async function world(storeOptions: Pick<FakeStoreOptions, "unreachable" | "unclear"> = {}) {
   const adapter = localInboxAdapter({ db: db(), address: INBOX, now: () => at(60) });
   await connectLocalInbox({ db: db(), adapter, now: at(0) });
@@ -84,11 +88,15 @@ async function world(storeOptions: Pick<FakeStoreOptions, "unreachable" | "uncle
     db: db(),
     store: {
       ...store,
+      buildSnapshot: async () => snapshotOf(),
       createRefund: async (payload) => (writes.push({ op: "createRefund", payload }), store.createRefund(payload)),
       updateShippingAddress: async (payload) => (writes.push({ op: "updateShippingAddress", payload }), store.updateShippingAddress(payload)),
     },
     inbox: adapter,
+    jobs: recordingJobs().jobs,
     now: () => at(60),
+    timeZone: "America/New_York",
+    policyConfig,
     tracing,
     bodyMaxChars: 8000,
     log: (line) => logged.push(line),

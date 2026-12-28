@@ -13,6 +13,7 @@ import { syncInbox } from "../inbox/sync";
 import { getRun } from "../ledger/runs";
 import { untraced } from "../ledger/tracing";
 import { createFakeStore } from "../store/fake";
+import { policyConfig } from "../store/policy/config";
 import { executeRun } from "./execute-run";
 import { processTicket } from "./process-ticket";
 import { sweep } from "./sweep";
@@ -172,7 +173,18 @@ describe("a customer email answered end to end", () => {
 
     await executeRun({
       runId: job.runId,
-      deps: { db: db(), store, inbox: adapter, now: () => NOW, tracing: untraced, bodyMaxChars: 8000, log: () => undefined },
+      deps: {
+        db: db(),
+        store,
+        inbox: adapter,
+        jobs: recordingJobs().jobs,
+        now: () => NOW,
+        timeZone: "America/New_York",
+        policyConfig,
+        tracing: untraced,
+        bodyMaxChars: 8000,
+        log: () => undefined,
+      },
     });
 
     const thread = await db()
