@@ -1,0 +1,2 @@
+ALTER TABLE "actions" DROP CONSTRAINT "actions_withdrawn_because";--> statement-breakpoint
+ALTER TABLE "actions" ADD CONSTRAINT "actions_withdrawn_because" CHECK ("actions"."withdrawn_because" is null or ("actions"."withdrawn_because" in ('new_message', 'operator_reply', 'order_changed', 'refund_window_closed', 'ticket_left_processing', 'change_did_not_succeed') and "actions"."state" in ('superseded', 'stale')));

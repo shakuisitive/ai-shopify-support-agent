@@ -28,6 +28,7 @@ export const WITHDRAWAL_REASON_TEXT: Record<WithdrawalReason, string> = {
   order_changed: "The order changed",
   refund_window_closed: "The refund window closed",
   ticket_left_processing: "The Ticket was handled while the agent was working",
+  change_did_not_succeed: "The change before it didn't go through, or may not have",
 };
 
 /**

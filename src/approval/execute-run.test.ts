@@ -336,7 +336,7 @@ describe("executeRun when a write goes wrong", () => {
 
     const [refund, reply] = await actionsOf(db(), runId);
     expect(refund).toMatchObject(expected);
-    expect(reply).toMatchObject({ state: "superseded" });
+    expect(reply).toMatchObject({ state: "superseded", withdrawnBecause: "change_did_not_succeed" });
     expect(await outboundOf(ticketId)).toEqual([]);
     expect(await ticketOf(ticketId)).toMatchObject({ status: "needs_operator", statusReasonCode: "action_failed" });
     expect(logged.some((line) => line.includes(expected.failureText))).toBe(false);

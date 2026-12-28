@@ -181,7 +181,16 @@ export async function handOverAfterUnsettledChange(input: FinishInput): Promise<
     .from(actions)
     .where(and(eq(actions.runId, run.id), eq(actions.kind, "send_reply"), eq(actions.state, "approved")));
   for (const reply of waiting) {
-    await moveAction({ db, actionId: reply.id, from: "approved", to: "superseded", actor, now, audit: { traceId } });
+    await moveAction({
+      db,
+      actionId: reply.id,
+      from: "approved",
+      to: "superseded",
+      actor,
+      now,
+      changes: { withdrawnBecause: "change_did_not_succeed" },
+      audit: { traceId },
+    });
   }
   await finishTicket(input);
 }

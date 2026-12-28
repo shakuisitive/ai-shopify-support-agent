@@ -236,7 +236,7 @@ describe("pollCancel", () => {
     expect(cancel).toMatchObject({ state: "unknown", outsideRef: "gid://shopify/Job/fake-1" });
     expect(cancel!.failureText).toMatch(/Shopify didn't say the cancel was done within 120 seconds/);
     expect(cancel!.reconcileResult).toEqual({ checkedAt: at(180).toISOString(), outcome: "not_confirmed", read: "The order is not cancelled" });
-    expect(reply!.state).toBe("superseded");
+    expect(reply).toMatchObject({ state: "superseded", withdrawnBecause: "change_did_not_succeed" });
     expect(w.sent.length).toBe(before);
     expect(await ticketOf(ticketId)).toMatchObject({ status: "needs_operator", statusReasonCode: "action_failed" });
     expect(await outboundOf(ticketId)).toEqual([]);

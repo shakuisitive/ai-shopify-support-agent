@@ -407,7 +407,7 @@ describe("sweep: Actions stuck executing", () => {
     const [refund, reply] = await actionsOf(db(), runId);
     expect(refund).toMatchObject({ state: "unknown", reconcileResult: { outcome: "couldnt_check", checkedAt: at(STUCK).toISOString() } });
     expect(refund!.failureText).toMatch(/300 seconds/);
-    expect(reply!.state).toBe("superseded");
+    expect(reply).toMatchObject({ state: "superseded", withdrawnBecause: "change_did_not_succeed" });
     expect(executeRunsSent(w.sent)).toEqual([]);
     expect(await ticketOf(ticketId)).toMatchObject({ status: "needs_operator", statusReasonCode: "action_failed" });
 

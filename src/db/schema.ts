@@ -387,8 +387,9 @@ export type ActionState = (typeof ACTION_STATES)[number];
 
 /**
  * Why a waiting Action was withdrawn without running: a new customer Message, an Operator reply
- * from Gmail, the order changing or the refund window closing before execution, or the Ticket
- * leaving `processing` while its Run was in progress.
+ * from Gmail, the order changing or the refund window closing before execution, the Ticket
+ * leaving `processing` while its Run was in progress, or (for a reply) its Run's change failing or
+ * ending unclear, so nothing reaches the customer about a change that didn't happen or may not have.
  */
 export const WITHDRAWAL_REASONS = [
   "new_message",
@@ -396,6 +397,7 @@ export const WITHDRAWAL_REASONS = [
   "order_changed",
   "refund_window_closed",
   "ticket_left_processing",
+  "change_did_not_succeed",
 ] as const;
 export type WithdrawalReason = (typeof WITHDRAWAL_REASONS)[number];
 
