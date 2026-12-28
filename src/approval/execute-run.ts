@@ -14,6 +14,7 @@ import type { CancelOrderPayload, RefundOrderPayload, StoreWrites, UpdateShippin
 import { moveAction, recordCancelJob, type Action, type ActionChanges } from "./actions";
 import { nextCancelLook } from "./cancel-looks";
 import { freshness } from "./freshness";
+import { latestTries } from "./latest-tries";
 import type { ApprovalJobs } from "./jobs";
 import { reconcileAtOnce, type ReconcileDeps } from "./reconcile";
 import { replyText, storeSentReply } from "./sent-reply";
@@ -205,8 +206,7 @@ export async function finishTicket(input: FinishInput): Promise<void> {
     .select({ id: actions.id, state: actions.state, retryOfActionId: actions.retryOfActionId })
     .from(actions)
     .where(eq(actions.runId, run.id));
-  // A reply the Operator retried is settled by its retry.
-  const finished = runActions.filter((a) => !runActions.some((b) => b.retryOfActionId === a.id));
+  const finished = latestTries(runActions);
   const ticketMove = { db, ticketId: run.ticketId, from: "executing", actor, now, traceId } as const;
   if (finished.every((a) => a.state === "succeeded")) {
     await transitionTicketStatus({ ...ticketMove, to: "answered" });
@@ -222,7 +222,7 @@ export async function finishTicket(input: FinishInput): Promise<void> {
  * may already be in the order, so a retried job, or a Retry send, never checks again.
  */
 async function needsFreshnessCheck(db: Db, run: StoredRun, planned: readonly Action[]): Promise<boolean> {
-  if (planned.some((a) => a.claimedAt !== null || a.retryOfActionId !== null)) return false;
+  if (planned.some((a) => a.claimedAt !== null)) return false;
   if (run.route === "approval") return true;
   const [waited] = await db
     .select({ id: auditEntries.id })

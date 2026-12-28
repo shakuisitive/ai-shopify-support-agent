@@ -3,6 +3,7 @@ import type { ActionFailureReason, ActionState, WithdrawalReason } from "../db/s
 import type { ActionKind } from "../store/actions";
 import { REASON_TEXT } from "../inbox/reason-text";
 import { ESCALATION_GUIDANCE, noSuggestionText } from "./guidance";
+import { latestTries } from "./latest-tries";
 import { readReconcileResult } from "./reconcile";
 import { ACTION_KIND_TEXT, changedFieldText } from "./words";
 
@@ -149,14 +150,13 @@ export function outcomeItem(
   }
 }
 
-const INBOX_DISCONNECTED_NOTE = "The Inbox is disconnected, so nothing can send it. Reconnect it in Settings, then retry.";
+export const INBOX_DISCONNECTED_NOTE = "The Inbox is disconnected, so nothing can send it. Reconnect it in Settings, then retry.";
 
 const answeredWhenSent = "the Ticket is answered when your reply is sent.";
 
 /** The `action_failed` view: what each Action came to, and what to do next. */
 function outcomeView(input: NeedsYouInput): NeedsYouView | null {
-  // A reply the Operator retried is told by its retry, the latest try.
-  const latest = input.actions.filter((a) => !input.actions.some((b) => b.retryOfActionId === a.id));
+  const latest = latestTries(input.actions);
   const change = latest.find((a) => !isReply(a));
   const reply = latest.find(isReply);
   const replyFrom = `Reply from ${input.inboxAddress}`;

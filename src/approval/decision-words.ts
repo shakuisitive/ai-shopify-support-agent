@@ -8,7 +8,7 @@ import { REJECT_REASON_TEXT } from "./words";
 /** Why a decision didn't apply: decideRun's refusals, or a form the decision bar couldn't have sent. */
 export type DecisionRefusal = Extract<DecideRunResult, { ok: false }> | { ok: false; why: "unreadable_form" };
 
-type FormatTime = (date: Date) => string;
+export type FormatTime = (date: Date) => string;
 
 const NOTHING_RAN = "Nothing was sent or changed.";
 

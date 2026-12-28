@@ -1,7 +1,6 @@
-import { whenText } from "./decision-words";
+import { whenText, type FormatTime } from "./decision-words";
+import { INBOX_DISCONNECTED_NOTE } from "./needs-you";
 import type { RetrySendResult } from "./retry-send";
-
-type FormatTime = (date: Date) => string;
 
 const NOTHING_SENT = "Nothing was sent.";
 
@@ -22,7 +21,7 @@ export function retryNotice(result: RetrySendResult | { ok: false; why: "unreada
     case "changed_since_seen":
       return `This Ticket changed since you opened it: a new email came in or someone replied from Gmail. ${NOTHING_SENT}`;
     case "inbox_disconnected":
-      return `The Inbox is disconnected, so nothing can send it. Reconnect it in Settings, then retry. ${NOTHING_SENT}`;
+      return `${INBOX_DISCONNECTED_NOTE} ${NOTHING_SENT}`;
     case "unreadable_form":
       return `Something went wrong. Reload the page and try again. ${NOTHING_SENT}`;
   }
