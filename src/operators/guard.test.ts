@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -14,6 +14,17 @@ const PUBLIC_FILES = ["sign-in/page.tsx", "sign-in/actions.ts", "api/health/rout
 describe("every page, route handler and server action in the app is guarded", () => {
   it("finds no gaps", () => {
     expect(findGuardGaps({ appDir: join(root, "app"), publicFiles: PUBLIC_FILES })).toEqual([]);
+  });
+
+  it.each(["tickets/[id]/decision-actions.ts", "tickets/[id]/settle-actions.ts"])("checks the Ticket view's server actions in %s", (file) => {
+    // The real file with its guard taken out must show up as a gap, so the scan reads it.
+    const source = readFileSync(join(root, "app/(signed-in)", file), "utf8");
+    const unguarded = source.replace(/await requireOperator\(\{ onSignedOut: "unauthorized" \}\)/g, "await Promise.resolve({ operator: { id: \"x\" } })");
+    expect(unguarded).not.toBe(source);
+    const dir = mkdtempSync(join(tmpdir(), "guard-scan-"));
+    mkdirSync(join(dir, file, ".."), { recursive: true });
+    writeFileSync(join(dir, file), unguarded);
+    expect(findGuardGaps({ appDir: dir, publicFiles: [] })).not.toEqual([]);
   });
 
   it("defines no server actions outside the app directory, where the scan can't see them", () => {
