@@ -82,7 +82,7 @@ describe("runCard", () => {
     expect((await card(runId)).decision).toEqual({ kind: "approved", by: "Petra Paused", at: at(30) });
   });
 
-  it("names the Operator who rejected and when", async () => {
+  it("names the Operator who rejected and when, with no reason when the rejection recorded none", async () => {
     const ticketId = await customerWrites(db(), "card-rejected", at(0));
     const runId = await runWith(db(), ticketId, refundResult, at(10));
     const operator = await anOperator(db());
@@ -90,7 +90,7 @@ describe("runCard", () => {
       await moveAction({ db: db(), actionId: action.id, from: "awaiting_approval", to: "rejected", actor: operator, now: at(30) });
     }
 
-    expect((await card(runId)).decision).toEqual({ kind: "rejected", by: "Olive Operator", at: at(30) });
+    expect((await card(runId)).decision).toEqual({ kind: "rejected", by: "Olive Operator", at: at(30), reason: null, note: null });
   });
 
   it("says a plan withdrawn by new activity was withdrawn, and why", async () => {

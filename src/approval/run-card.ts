@@ -2,7 +2,7 @@ import { asc, eq } from "drizzle-orm";
 import type { DraftToolResult } from "../agent/result";
 import type { Db } from "../db/db";
 import { actions, tickets, type ActionState, type WithdrawalReason } from "../db/schema";
-import { auditTrailForTicket } from "../ledger/audit-entries";
+import { auditTrailForTicket, type RejectReason } from "../ledger/audit-entries";
 import { getRun, type StoredRun } from "../ledger/runs";
 import type { StorePolicy } from "../store/policy";
 import type { Snapshot } from "../store/snapshot";
@@ -22,7 +22,9 @@ export interface CardAction extends PlanAction {
 export type CardDecision =
   /** Waiting for the Operator since its Actions were created. */
   | { kind: "pending"; since: Date }
-  | { kind: "approved" | "rejected"; by: string; at: Date }
+  | { kind: "approved"; by: string; at: Date }
+  /** `reason` is null only for a rejection recorded without one. */
+  | { kind: "rejected"; by: string; at: Date; reason: RejectReason | null; note: string | null }
   /** Withdrawn before anyone decided; `because` is null when no reason was stored. */
   | { kind: "withdrawn"; because: WithdrawalReason | null }
   /** An Auto Run: the routing rules approved it. */
@@ -64,7 +66,15 @@ function firstNameOf(snapshot: Snapshot | null, customerName: string | null): st
   return snapshot?.customerFirstName?.trim() || customerName?.trim().split(/\s+/)[0] || "the customer";
 }
 
-async function decisionOf(db: Db, run: StoredRun, runActions: (CardAction & { withdrawnBecause: WithdrawalReason | null })[]): Promise<CardDecision> {
+/** What the decision reader needs of each of the Run's Actions. */
+export type DecisionAction = Pick<CardAction, "state" | "stateChangedAt"> & { withdrawnBecause: WithdrawalReason | null };
+
+/**
+ * Where a Run's plan stands, read from its Actions and the Ticket's audit trail: the deciding
+ * Operator is the one whose entry moved the Run's Actions out of `awaiting_approval`, named even
+ * if since deactivated.
+ */
+export async function decisionOf(db: Db, run: Pick<StoredRun, "id" | "ticketId">, runActions: readonly DecisionAction[]): Promise<CardDecision> {
   if (runActions.length === 0) return { kind: "none" };
   const waiting = runActions.filter((a) => a.state === "awaiting_approval");
   if (waiting.length > 0) {
@@ -80,7 +90,9 @@ async function decisionOf(db: Db, run: StoredRun, runActions: (CardAction & { wi
       (entry.toState === "approved" || entry.toState === "rejected"),
   );
   if (decided?.operator) {
-    return { kind: decided.toState === "approved" ? "approved" : "rejected", by: decided.operator.name, at: decided.at };
+    const by = decided.operator.name;
+    if (decided.toState === "approved") return { kind: "approved", by, at: decided.at };
+    return { kind: "rejected", by, at: decided.at, reason: decided.detail?.rejectReason ?? null, note: decided.note };
   }
   const created = trail.find((entry) => entry.kind === "action_state" && entry.runId === run.id && entry.fromState === null);
   if (created?.toState === "approved") return { kind: "auto" };

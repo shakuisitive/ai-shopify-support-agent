@@ -130,6 +130,10 @@ export interface ActionChanges {
   reconcileResult?: unknown;
   withdrawnBecause?: WithdrawalReason;
   changedFields?: string[];
+  /** The reply an Operator approved in place of the draft; the three are set together, only on a `send_reply`. */
+  editedText?: string;
+  editedByOperatorId?: string;
+  editedAt?: Date;
 }
 
 /** Extra facts for the move's audit entry. */

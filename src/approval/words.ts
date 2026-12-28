@@ -1,4 +1,5 @@
 import type { ActionState, WithdrawalReason } from "../db/schema";
+import type { RejectReason } from "../ledger/audit-entries";
 import type { ActionKind } from "../store/actions";
 
 /**
@@ -38,4 +39,16 @@ export const ACTION_KIND_TEXT: Record<ActionKind, string> = {
   cancel_order: "Cancellation",
   refund_order: "Refund",
   update_shipping_address: "Address change",
+};
+
+/**
+ * The one mapping from the reasons an Operator rejects a plan for to the words Operators see, as
+ * on the reject row's pills. Typed against every reason, so a new reason fails the typecheck until
+ * it has words.
+ */
+export const REJECT_REASON_TEXT: Record<RejectReason, string> = {
+  wrong_amount_or_items: "Wrong amount or items",
+  policy_disallows: "The Store policy doesn't allow this",
+  will_reply_myself: "I'll reply to the customer myself",
+  other: "Other",
 };
