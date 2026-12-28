@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { decisionBar } from "../../../../src/approval/decision-bar";
 import type { RejectReason } from "../../../../src/ledger/audit-entries";
 import type { ActionKind } from "../../../../src/store/actions";
+import { useKeyCommand } from "../../_workspace/use-key-command";
 import { useDecision } from "./decision-context";
 
 /** One reason the reject row offers, with its words. */
@@ -37,6 +38,29 @@ export function DecisionBar({
 }) {
   const { action, pending, mode, setMode, edited, setEdited } = useDecision();
   const bar = decisionBar({ mode, actionKinds, draft, edited });
+  const openEditor = () => {
+    setEdited(draft ?? "");
+    setMode("editing");
+  };
+
+  // A presses the approve button itself, so a key goes through the same form, server action and
+  // guard as a click. `sent` stops a second quick press before the form reports it is pending.
+  const approveButton = useRef<HTMLButtonElement>(null);
+  const sent = useRef(false);
+  useEffect(() => {
+    if (!pending) sent.current = false;
+  }, [pending]);
+  useKeyCommand(
+    { card: { mode, approveDisabled: bar.approve.disabled, hasReply: draft !== null, busy: pending } },
+    (command) => {
+      if (command === "approve") {
+        if (sent.current) return;
+        sent.current = true;
+        approveButton.current?.click();
+      } else if (command === "edit") openEditor();
+      else if (command === "reject") setMode("rejecting");
+    },
+  );
 
   if (mode === "rejecting") {
     return <RejectRow runId={runId} reasons={rejectReasons} noteMaxChars={noteMaxChars} onBack={() => setMode("idle")} />;
@@ -46,7 +70,7 @@ export function DecisionBar({
       <input type="hidden" name="runId" value={runId} />
       <input type="hidden" name="decision" value={bar.approve.decision} />
       {bar.approve.decision === "approve_edited" ? <input type="hidden" name="text" value={edited} /> : null}
-      <Button type="submit" variant="indigo" size="lg" className="w-44" disabled={pending || bar.approve.disabled}>
+      <Button ref={approveButton} type="submit" variant="indigo" size="lg" className="w-44" disabled={pending || bar.approve.disabled}>
         {bar.approve.label}
       </Button>
       {/* Always rendered, so Reject never moves; hidden for a Run without a reply. */}
@@ -58,8 +82,7 @@ export function DecisionBar({
         disabled={pending || bar.toggle === null}
         onClick={() => {
           if (mode === "editing") return setMode("idle");
-          setEdited(draft ?? "");
-          setMode("editing");
+          openEditor();
         }}
       >
         {bar.toggle ?? "Edit reply"}

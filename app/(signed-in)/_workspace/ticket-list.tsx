@@ -3,7 +3,8 @@ import Link from "next/link";
 import type { TicketStatus } from "../../../src/db/schema";
 import type { Queue, TicketListRow } from "../../../src/inbox/queries";
 import { formatStoreShortTime } from "../format-time";
-import { emptyListText, listHref, ROUTE_FILTERS, ROUTE_LABEL, ticketHref, type RouteFilter } from "./queues";
+import { ListKeys } from "./list-keys";
+import { emptyListText, listHref, listNeighbours, ROUTE_FILTERS, ROUTE_LABEL, ticketHref, type RouteFilter } from "./queues";
 import { ReasonChips } from "./reason-chips";
 import { RoutePill } from "./route-pill";
 import { WaitTime } from "./wait-time";
@@ -83,6 +84,7 @@ export function TicketList({
         })}
         {tickets.length === 0 ? <li className="p-8 text-center text-sm text-slate-400">{emptyListText(queue, route)}</li> : null}
       </ul>
+      <ListKeys {...listNeighbours({ ticketIds: tickets.map((t) => t.id), selectedTicketId, queue, route })} />
     </section>
   );
 }
