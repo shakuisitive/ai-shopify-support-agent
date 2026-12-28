@@ -196,12 +196,17 @@ export async function handOverAfterUnsettledChange(input: FinishInput): Promise<
 }
 
 /**
- * All of the Run's Actions succeeded → the Ticket is answered; any failed or unknown → it goes to the
+ * All of the Run's Actions succeeded (a retried reply counts by its retry) → the Ticket is answered; any failed or unknown → it goes to the
  * Operator. Either move is stale when the Ticket moved on (a new Message): its status is then left as it is.
  */
 export async function finishTicket(input: FinishInput): Promise<void> {
   const { db, run, now, traceId, actor = EXECUTOR } = input;
-  const finished = await db.select({ state: actions.state }).from(actions).where(eq(actions.runId, run.id));
+  const runActions = await db
+    .select({ id: actions.id, state: actions.state, retryOfActionId: actions.retryOfActionId })
+    .from(actions)
+    .where(eq(actions.runId, run.id));
+  // A reply the Operator retried is settled by its retry.
+  const finished = runActions.filter((a) => !runActions.some((b) => b.retryOfActionId === a.id));
   const ticketMove = { db, ticketId: run.ticketId, from: "executing", actor, now, traceId } as const;
   if (finished.every((a) => a.state === "succeeded")) {
     await transitionTicketStatus({ ...ticketMove, to: "answered" });
@@ -217,7 +222,7 @@ export async function finishTicket(input: FinishInput): Promise<void> {
  * may already be in the order, so a retried job, or a Retry send, never checks again.
  */
 async function needsFreshnessCheck(db: Db, run: StoredRun, planned: readonly Action[]): Promise<boolean> {
-  if (planned.some((a) => a.claimedAt !== null)) return false;
+  if (planned.some((a) => a.claimedAt !== null || a.retryOfActionId !== null)) return false;
   if (run.route === "approval") return true;
   const [waited] = await db
     .select({ id: auditEntries.id })
