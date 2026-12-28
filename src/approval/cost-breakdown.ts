@@ -3,6 +3,7 @@ import type { ModelCallRole } from "../db/schema";
 import type { TicketRun } from "../ledger/runs";
 import { formatCostMicros } from "./card-text";
 import type { FormatTime } from "./decision-words";
+import type { ActionFate } from "./run-history";
 
 const ROLE_TEXT: Record<ModelCallRole, string> = {
   classify: "Classify",
@@ -28,6 +29,8 @@ export interface CostRow {
   tokens: string;
   cost: string;
   trace: TraceCell;
+  /** What became of the Run's Actions, in `seq` order; empty for a Run that made none. */
+  actions: ActionFate[];
 }
 
 export interface CostBreakdown {
@@ -39,12 +42,17 @@ export interface CostBreakdown {
 const count = (n: number) => n.toLocaleString("en-US");
 
 /**
- * The Checks tab's cost section: the Ticket's total and, per Run, its Route, cost by role, tokens,
- * cost and trace link. Every figure is what the run ledger stored when the Run was recorded.
+ * The Checks tab's cost and history section: the Ticket's total and, per Run, its Route, cost by
+ * role, tokens, cost, trace link and what became of its Actions. Every figure is what the run ledger stored when the Run was recorded.
  */
 export function costBreakdown(
   input: { runs: readonly TicketRun[]; totalCostMicros: number },
-  view: { formatTime: FormatTime; retentionDays: number },
+  view: {
+    formatTime: FormatTime;
+    retentionDays: number;
+    /** What became of each Run's Actions, by Run id, from `ticketRunView`. */
+    history?: ReadonlyMap<string, ActionFate[]>;
+  },
 ): CostBreakdown {
   return {
     total: formatCostMicros(input.totalCostMicros),
@@ -66,6 +74,7 @@ export function costBreakdown(
           `${count(t.outputText + t.outputReasoning)} out`,
         cost: formatCostMicros(run.costMicros),
         trace: traceCell(run, view.retentionDays),
+        actions: view.history?.get(run.id) ?? [],
       };
     }),
   };

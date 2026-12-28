@@ -14,6 +14,7 @@ import { decideRun } from "./decide-run";
 import { transitionTicketStatus } from "../inbox/status";
 import { changeEndedIn } from "./testing/unclear-change";
 import { ticketRunView } from "./ticket-run-view";
+import { listTickets } from "../inbox/queries";
 
 const db = useTestDb();
 const T0 = new Date("2026-12-27T09:00:00.000Z");
@@ -108,6 +109,7 @@ describe("ticketRunView", () => {
       resolution: null,
       resolvedBy: { approvedBy: null, editedBy: null },
       costs: { runs: [], totalCostMicros: 0 },
+      history: new Map(),
     });
   });
 });
@@ -169,5 +171,82 @@ describe("ticketRunView: Resolution and cost", () => {
     const view = await ticketRunView({ db: db(), ticketId, policy, now: at(60) });
 
     expect(view).toMatchObject({ card: null, resolution: null, costs: { runs: [], totalCostMicros: 0 } });
+  });
+});
+
+describe("ticketRunView: the Ticket's history", () => {
+  const texts = (fates: { text: string; why: string | null }[] | undefined) => (fates ?? []).map(({ text, why }) => ({ text, why }));
+
+  it("lists every Run's Actions with what became of them: withdrawn by a new Message, rejected, then done", async () => {
+    const sam = await anOperator(db(), "Sam Rivera");
+    const ticketId = await customerWrites(db(), "history-three-runs", T0);
+    const first = await runWith(db(), ticketId, (id) => refundResult(id), at(1));
+    await customerWrites(db(), "history-three-runs", at(20));
+    const second = await runWith(db(), ticketId, (id) => refundResult(id), at(30));
+    const { jobs } = recordingJobs();
+    const rejected = await decideRun({
+      db: db(),
+      runId: second,
+      operatorId: sam.operatorId,
+      decision: { kind: "reject", reason: "wrong_amount_or_items", note: "Only one mug was broken" },
+      now: at(40),
+      jobs,
+    });
+    expect(rejected).toEqual({ ok: true });
+    await customerWrites(db(), "history-three-runs", at(50));
+    const third = await runWith(db(), ticketId, (id) => refundResult(id), at(60));
+    expect(await decideRun({ db: db(), runId: third, operatorId: sam.operatorId, decision: { kind: "approve" }, now: at(70), jobs })).toEqual({ ok: true });
+    for (const a of await actionsOf(db(), third)) {
+      await moveAction({ db: db(), actionId: a.id, from: "approved", to: "executing", actor: { by: "executor" }, now: at(80) });
+      await moveAction({ db: db(), actionId: a.id, from: "executing", to: "succeeded", actor: { by: "executor" }, now: at(80) });
+    }
+
+    const view = await ticketRunView({ db: db(), ticketId, policy, now: at(90) });
+
+    expect(view.costs.runs.map((r) => r.id)).toEqual([first, second, third]);
+    expect(texts(view.history.get(first))).toEqual([
+      { text: "Refund: withdrawn", why: "The customer wrote again" },
+      { text: "Reply to the customer: withdrawn", why: "The customer wrote again" },
+    ]);
+    expect(texts(view.history.get(second))).toEqual([
+      { text: "Refund: rejected by Sam Rivera", why: "Wrong amount or items: Only one mug was broken" },
+      { text: "Reply to the customer: rejected by Sam Rivera", why: "Wrong amount or items: Only one mug was broken" },
+    ]);
+    expect(texts(view.history.get(third))).toEqual([
+      { text: "Refund: done", why: null },
+      { text: "Reply to the customer: done", why: null },
+    ]);
+  });
+
+  it("keeps a withdrawn Run out of both queues, and shows it only in the history", async () => {
+    const ticketId = await customerWrites(db(), "history-withdrawn-off-queues", T0);
+    const runId = await runWith(db(), ticketId, (id) => refundResult(id), at(1));
+    expect((await listTickets({ db: db(), queue: "awaiting_approval" })).map((t) => t.id)).toContain(ticketId);
+
+    await customerWrites(db(), "history-withdrawn-off-queues", at(20));
+
+    for (const queue of ["awaiting_approval", "needs_operator"] as const) {
+      expect((await listTickets({ db: db(), queue })).map((t) => t.id)).not.toContain(ticketId);
+    }
+    const view = await ticketRunView({ db: db(), ticketId, policy, now: at(30) });
+    expect(view.history.get(runId)?.map((f) => f.tone)).toEqual(["withdrawn", "withdrawn"]);
+  });
+
+  it("names who settled an unclear change and who retried a failed reply", async () => {
+    const { ticketId, runId, changeId, replyId } = await changeEndedIn(db(), "unknown", T0);
+    const sam = await anOperator(db(), "Sam Rivera");
+    await settleUnknown({ db: db(), actionId: changeId, operatorId: sam.operatorId, happened: true, now: at(600) });
+    // The reply was then sent and Gmail refused it.
+    await db().update(actions).set({ state: "failed", withdrawnBecause: null }).where(eq(actions.id, replyId));
+    const retried = await retrySend({ db: db(), failedActionId: replyId, operatorId: sam.operatorId, inboxConnected: true, now: at(700), jobs: recordingJobs().jobs });
+    if (!retried.ok) throw new Error(retried.why);
+
+    const view = await ticketRunView({ db: db(), ticketId, policy, now: at(800) });
+
+    expect(texts(view.history.get(runId))).toEqual([
+      { text: "Address change: done, settled by Sam Rivera", why: null },
+      { text: "Reply to the customer: didn't go through, retried by Sam Rivera", why: null },
+      { text: "Reply to the customer, sent again: approved, queued", why: null },
+    ]);
   });
 });

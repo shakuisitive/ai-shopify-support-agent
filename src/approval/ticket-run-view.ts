@@ -7,6 +7,7 @@ import { latestRouteForTickets, runsForTicket, type TicketRun } from "../ledger/
 import type { StorePolicy } from "../store/policy";
 import type { NeedsYouAction, Settlement } from "./needs-you";
 import { runCard, type RunCard } from "./run-card";
+import { actionFates, type ActionFate, type HistoryAction, type Rejection } from "./run-history";
 import { NEEDS_YOU_ACTION_COLUMNS } from "./ticket-actions";
 
 export interface TicketRunView {
@@ -24,6 +25,11 @@ export interface TicketRunView {
   resolvedBy: { approvedBy: string | null; editedBy: string | null };
   /** Every Run of the Ticket, oldest first, with its cost and trace, and the Ticket's total cost. */
   costs: { runs: TicketRun[]; totalCostMicros: number };
+  /**
+   * What became of each Run's Actions, in words, by Run id; withdrawn Runs included, which show
+   * nowhere else. A Run with no Actions has no entry.
+   */
+  history: Map<string, ActionFate[]>;
 }
 
 /**
@@ -41,11 +47,25 @@ export async function ticketRunView(input: {
   traceRetentionDays?: number;
 }): Promise<TicketRunView> {
   const { db, ticketId } = input;
-  const [latest, trail, resolutions, costs] = await Promise.all([
+  const [latest, trail, resolutions, costs, ticketActions] = await Promise.all([
     latestRouteForTickets({ db, ticketIds: [ticketId] }),
     auditTrailForTicket({ db, ticketId }),
     resolutionsForTickets({ db, ticketIds: [ticketId] }),
     runsForTicket({ db, ticketId, now: input.now, traceRetentionDays: input.traceRetentionDays }),
+    db
+      .select({
+        id: actions.id,
+        runId: actions.runId,
+        kind: actions.kind,
+        state: actions.state,
+        withdrawnBecause: actions.withdrawnBecause,
+        changedFields: actions.changedFields,
+        retryOfActionId: actions.retryOfActionId,
+        reconcileResult: actions.reconcileResult,
+      })
+      .from(actions)
+      .where(eq(actions.ticketId, ticketId))
+      .orderBy(asc(actions.seq)),
   ]);
   const latestRunId = latest.get(ticketId)?.runId;
   const card = latestRunId ? await runCard({ db, runId: latestRunId, policy: input.policy }) : null;
@@ -54,6 +74,7 @@ export async function ticketRunView(input: {
     : [];
   const settlements = new Map<string, Settlement>();
   const retries = new Map<string, { by: string; at: Date }>();
+  const rejections = new Map<string, Rejection>();
   let approved: { by: string; at: Date } | null = null;
   let edited: { by: string; at: Date } | null = null;
   // Entries written in the same millisecond come back in any order, so the latest is picked by time.
@@ -69,6 +90,9 @@ export async function ticketRunView(input: {
       approved = { by, at: entry.at };
     }
     if (entry.kind === "reply_edited" && later(edited, entry.at)) edited = { by, at: entry.at };
+    if (entry.kind === "action_state" && entry.toState === "rejected" && entry.actionId) {
+      rejections.set(entry.actionId, { by, reason: entry.detail?.rejectReason ?? null, note: entry.note });
+    }
   }
   return {
     card,
@@ -78,5 +102,15 @@ export async function ticketRunView(input: {
     resolution: resolutions.get(ticketId) ?? null,
     resolvedBy: { approvedBy: approved?.by ?? null, editedBy: edited?.by ?? null },
     costs,
+    history: historyByRun(ticketActions, { settlements, retries, rejections }),
   };
+}
+
+function historyByRun(
+  rows: readonly (HistoryAction & { runId: string })[],
+  ctx: Parameters<typeof actionFates>[1],
+): Map<string, ActionFate[]> {
+  const byRun = new Map<string, HistoryAction[]>();
+  for (const { runId, ...action } of rows) byRun.set(runId, [...(byRun.get(runId) ?? []), action]);
+  return new Map([...byRun].map(([runId, runActions]) => [runId, actionFates(runActions, ctx)]));
 }

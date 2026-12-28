@@ -92,7 +92,11 @@ export default async function TicketPage({
   const route = card?.run.route ?? ticket.route;
   const reasonCodes = shownReasonCodes({ ...ticket, runCodes: card?.run.reasonCodes ?? ticket.reasonCodes });
   const resolution = resolutionStrip(runView.resolution, runView.resolvedBy);
-  const costs = costBreakdown(runView.costs, { formatTime: formatStoreTime, retentionDays: env.TRACE_RETENTION_DAYS });
+  const costs = costBreakdown(runView.costs, {
+    formatTime: formatStoreTime,
+    retentionDays: env.TRACE_RETENTION_DAYS,
+    history: runView.history,
+  });
   const sessionUrl = sessionLink({ projectId: env.LMNR_PROJECT_ID, sessionId: ticket.id });
   // Opened without a queue (a pasted link), the list shows the queue the Ticket is in.
   const listParams = await searchParams;

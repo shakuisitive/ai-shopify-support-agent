@@ -3,6 +3,7 @@ import { statusWords } from "../../../../src/approval/card-text";
 import type { CostBreakdown, TraceCell } from "../../../../src/approval/cost-breakdown";
 import { orderFacts } from "../../../../src/approval/order-facts";
 import type { RunCard } from "../../../../src/approval/run-card";
+import type { ActionFate, FateTone } from "../../../../src/approval/run-history";
 import { loadEnv } from "../../../../src/config/env";
 import { formatStoreTime } from "../../format-time";
 
@@ -218,7 +219,10 @@ function ChecksTab({ card, costs, sessionUrl }: { card: RunCard; costs: CostBrea
 
 const link = "text-indigo-700 underline-offset-2 hover:underline";
 
-/** The Ticket's total cost, the link to its Laminar session, and each Run's cost and trace, oldest first. */
+/**
+ * The Ticket's total cost, the link to its Laminar session, and its history: each Run oldest first
+ * with its Route, cost, trace and what became of its Actions. Withdrawn Runs show only here.
+ */
 function CostSection({ costs, sessionUrl }: { costs: CostBreakdown; sessionUrl: string | null }) {
   return (
     <div className="border-t border-slate-100 pt-3">
@@ -241,10 +245,37 @@ function CostSection({ costs, sessionUrl }: { costs: CostBreakdown; sessionUrl: 
             {run.roles.length > 0 ? <div className="tabular-nums">{run.roles.join(" · ")}</div> : null}
             <div className="tabular-nums">{run.tokens} tokens</div>
             <TraceLink trace={run.trace} />
+            <ActionFates fates={run.actions} />
           </li>
         ))}
       </ol>
     </div>
+  );
+}
+
+const FATE_DOT: Record<FateTone, string> = {
+  done: "bg-emerald-500",
+  withdrawn: "bg-slate-300",
+  rejected: "bg-slate-500",
+  failed: "bg-rose-500",
+  open: "bg-amber-400",
+};
+
+/** What became of one Run's Actions, one line each, with why on a second line when there is one. */
+function ActionFates({ fates }: { fates: ActionFate[] }) {
+  if (fates.length === 0) return null;
+  return (
+    <ul className="mt-1 space-y-1 border-l border-slate-200 pl-2">
+      {fates.map((fate) => (
+        <li key={fate.actionId}>
+          <div className="flex items-baseline gap-1.5 text-slate-700">
+            <span aria-hidden className={`inline-block size-1.5 shrink-0 translate-y-[-1px] rounded-full ${FATE_DOT[fate.tone]}`} />
+            {fate.text}
+          </div>
+          {fate.why ? <div className="pl-3 text-slate-500">{fate.why}</div> : null}
+        </li>
+      ))}
+    </ul>
   );
 }
 

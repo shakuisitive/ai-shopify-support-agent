@@ -63,6 +63,7 @@ describe("costBreakdown", () => {
         tokens: "1,234 in (200 cached) · 56 out",
         cost: "$0.0123",
         trace: { kind: "none", text: "No trace recorded" },
+        actions: [],
       },
     ]);
   });
@@ -111,5 +112,14 @@ describe("costBreakdown", () => {
       { formatTime, retentionDays: 1 },
     );
     expect(view.runs[0]?.trace).toMatchObject({ note: "Laminar keeps traces for 1 day, so this one has probably been deleted." });
+  });
+
+  it("puts what became of each Run's Actions under that Run, and nothing under a Run without them", () => {
+    const fate = { actionId: "a1", text: "Refund: withdrawn", why: "The customer wrote again", tone: "withdrawn" as const };
+    const view = costBreakdown(
+      { totalCostMicros: 0, runs: [run({ id: "run-1" }), run({ id: "run-2", route: "escalate" })] },
+      { formatTime, retentionDays: 10, history: new Map([["run-1", [fate]]]) },
+    );
+    expect(view.runs.map((r) => r.actions)).toEqual([[fate], []]);
   });
 });
