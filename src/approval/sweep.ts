@@ -6,7 +6,7 @@ import { errorName } from "../shared/error-name";
 import { moveAction } from "./actions";
 import { finishTicket, handOverAfterUnsettledChange } from "./execute-run";
 import type { ApprovalJobs } from "./jobs";
-import { reconcileAction, reconcileAtOnce, type ReconcileDeps } from "./reconcile";
+import { reconcileAction, reconcileAtOnce, type ReconcileDeps, type ReconcileResult } from "./reconcile";
 import { ticketsAwaitingStaleRerun } from "./stale-rerun";
 
 export interface SweepDeps extends ReconcileDeps {
@@ -23,6 +23,10 @@ export interface SweepDeps extends ReconcileDeps {
 export const RECONCILE_REPEAT_SECONDS = 300;
 
 const SWEEP = { by: "sweep" } as const;
+
+/** The stored check repeated, and the field its time is read from, named against `ReconcileResult` so a rename there fails here. */
+const REPEATED_OUTCOME = "couldnt_check" satisfies ReconcileResult["outcome"];
+const CHECKED_AT = "checkedAt" satisfies keyof ReconcileResult;
 
 /**
  * One pass of the periodic checks that keep work from being stranded by a lost job or a crash, in order:
@@ -46,25 +50,25 @@ const SWEEP = { by: "sweep" } as const;
  * names only, never an address, a subject or a Ticket's words.
  */
 export async function sweep(deps: SweepDeps): Promise<void> {
-  await surfaceStuckActions(deps);
-  await checkUnreadAgain(deps);
+  await settleStuckActions(deps);
+  await recheckCouldntCheck(deps);
   await sendApprovedRuns(deps);
   await sendWaitingTickets(deps);
 }
 
-async function surfaceStuckActions(deps: SweepDeps): Promise<void> {
+async function settleStuckActions(deps: SweepDeps): Promise<void> {
   const cutoff = new Date(deps.now().getTime() - deps.executionTimeoutSeconds * 1000);
   const stuck = await deps.db
     .select({ id: actions.id, runId: actions.runId, ticketId: actions.ticketId })
     .from(actions)
     .where(and(eq(actions.state, "executing"), lt(actions.claimedAt, cutoff)))
     .orderBy(asc(actions.claimedAt));
-  await eachOf(deps, "settle a stuck Action", stuck, (action) =>
-    deps.tracing.withTrace({ sessionId: action.ticketId, name: "sweep" }, (trace) => surface(action, deps, trace?.traceId ?? null)),
+  await eachOf(deps, "settle", "stuck Actions", stuck, (action) =>
+    deps.tracing.withTrace({ sessionId: action.ticketId, name: "sweep" }, (trace) => settleStuck(action, deps, trace?.traceId ?? null)),
   );
 }
 
-async function surface(action: { id: string; runId: string; ticketId: string }, deps: SweepDeps, traceId: string | null): Promise<void> {
+async function settleStuck(action: { id: string; runId: string; ticketId: string }, deps: SweepDeps, traceId: string | null): Promise<void> {
   const failureText = `The worker didn't finish this within ${deps.executionTimeoutSeconds} seconds of starting it; it may have happened`;
   const moved = await moveAction({ db: deps.db, actionId: action.id, from: "executing", to: "unknown", actor: SWEEP, now: deps.now(), changes: { failureText }, audit: { traceId } });
   if (!moved.moved) return;
@@ -77,7 +81,7 @@ async function surface(action: { id: string; runId: string; ticketId: string }, 
   await handOverAfterUnsettledChange({ db: deps.db, run, now: deps.now(), traceId, actor: SWEEP });
 }
 
-async function checkUnreadAgain(deps: SweepDeps): Promise<void> {
+async function recheckCouldntCheck(deps: SweepDeps): Promise<void> {
   const before = new Date(deps.now().getTime() - RECONCILE_REPEAT_SECONDS * 1000);
   const due = await deps.db
     .select({ id: actions.id })
@@ -88,14 +92,14 @@ async function checkUnreadAgain(deps: SweepDeps): Promise<void> {
         or(
           and(isNull(actions.reconcileResult), lte(actions.stateChangedAt, before)),
           and(
-            sql`${actions.reconcileResult}->>'outcome' = 'couldnt_check'`,
-            sql`(${actions.reconcileResult}->>'checkedAt')::timestamptz <= ${before.toISOString()}::timestamptz`,
+            sql`${actions.reconcileResult}->>'outcome' = ${REPEATED_OUTCOME}`,
+            sql`(${actions.reconcileResult}->>${CHECKED_AT})::timestamptz <= ${before.toISOString()}::timestamptz`,
           ),
         ),
       ),
     )
     .orderBy(asc(actions.stateChangedAt));
-  await eachOf(deps, "check an unknown Action again", due, (action) => reconcileAction({ actionId: action.id, deps }));
+  await eachOf(deps, "check again", "unknown Actions", due, (action) => reconcileAction({ actionId: action.id, deps }));
 }
 
 async function sendApprovedRuns(deps: SweepDeps): Promise<void> {
@@ -116,18 +120,18 @@ async function sendApprovedRuns(deps: SweepDeps): Promise<void> {
     )
     .groupBy(actions.runId)
     .orderBy(asc(min(actions.stateChangedAt)));
-  await eachOf(deps, "send executeRun", runs, ({ runId }) => deps.jobs.executeRun({ runId }));
+  await eachOf(deps, "send executeRun for", "approved Runs", runs, ({ runId }) => deps.jobs.executeRun({ runId }));
 }
 
 async function sendWaitingTickets(deps: SweepDeps): Promise<void> {
   const withMessages = await ticketsWithUnprocessedMessages({ db: deps.db });
   const owedRerun = await ticketsAwaitingStaleRerun({ db: deps.db });
   const waiting = [...new Set([...withMessages, ...owedRerun])].map((ticketId) => ({ ticketId }));
-  await eachOf(deps, "send processTicket", waiting, ({ ticketId }) => deps.jobs.processTicket({ ticketId }));
+  await eachOf(deps, "send processTicket for", "Tickets", waiting, ({ ticketId }) => deps.jobs.processTicket({ ticketId }));
 }
 
 /** Runs `work` on each item; a throw is counted and logged with the error's name only, and the item waits for the next pass. */
-async function eachOf<T>(deps: SweepDeps, what: string, items: readonly T[], work: (item: T) => Promise<unknown>): Promise<void> {
+async function eachOf<T>(deps: SweepDeps, what: string, noun: string, items: readonly T[], work: (item: T) => Promise<unknown>): Promise<void> {
   let failed = 0;
   let lastError: unknown;
   for (const item of items) {
@@ -139,6 +143,6 @@ async function eachOf<T>(deps: SweepDeps, what: string, items: readonly T[], wor
     }
   }
   if (failed > 0) {
-    deps.log(`sweep: couldn't ${what} for ${failed} of ${items.length} (${errorName(lastError)}), next pass retries`);
+    deps.log(`sweep: couldn't ${what} ${failed} of ${items.length} ${noun} (${errorName(lastError)}), next pass retries`);
   }
 }

@@ -277,7 +277,7 @@ describe("sweep: Tickets waiting for a Run", () => {
 
     expect(sentFor).toEqual([second]);
     expect(w.logged.join("\n")).not.toContain("demo-store.test");
-    expect(w.logged.join("\n")).toMatch(/1 of 2/);
+    expect(w.logged).toContain("sweep: couldn't send processTicket for 1 of 2 Tickets (Error), next pass retries");
   });
 });
 
@@ -416,6 +416,32 @@ describe("sweep: Actions stuck executing", () => {
       ["action_state:executing->unknown", "action_state:approved->superseded", "ticket_status:executing->needs_operator"].sort(),
     );
     expect(bySweep.every((e) => e.traceId === TRACE.traceId)).toBe(true);
+  });
+
+  it("still hands the Ticket over when the pass fails between the move to unknown and the end of its check", async () => {
+    const { ticketId, runId, change } = await approvedRun(refundResult);
+    await claimedAndCutOff(change.id);
+    const w = await world({ unreachable: { createRefund: true } });
+    // Keeping the check's result fails: the Action is unknown, but nothing after the move happened.
+    const failing: SweepDeps = {
+      ...w.deps,
+      db: new Proxy(w.deps.db, {
+        get(target, key, receiver) {
+          if (key === "update") throw new Error("connection reset");
+          return Reflect.get(target, key, receiver) as unknown;
+        },
+      }),
+    };
+    w.setClock(STUCK);
+    await sweep(failing);
+
+    expect((await actionsOf(db(), runId)).map((a) => a.state)).toEqual(["unknown", "approved"]);
+    expect(w.logged).toContain("sweep: couldn't settle 1 of 1 stuck Actions (Error), next pass retries");
+    // The same pass sent executeRun for the waiting reply; that job finds the unknown change and hands over.
+    expect(executeRunsSent(w.sent)).toEqual([runId]);
+    await executeRun({ runId, deps: w.execute });
+    expect((await actionsOf(db(), runId)).map((a) => a.state)).toEqual(["unknown", "superseded"]);
+    expect(await ticketOf(ticketId)).toMatchObject({ status: "needs_operator", statusReasonCode: "action_failed" });
   });
 
   it("turns a cancel cut off before its job id was kept unknown, and confirms it when the order reads cancelled", async () => {
