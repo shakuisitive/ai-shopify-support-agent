@@ -57,6 +57,31 @@ describe("loadWorkerEnv", () => {
     expect(error.message).not.toContain(value);
   });
 
+  it("counts an executing Action as stuck after 300 seconds by default, or the set number", () => {
+    expect(loadWorkerEnv(valid).EXECUTION_TIMEOUT_SECONDS).toBe(300);
+    expect(loadWorkerEnv({ ...valid, EXECUTION_TIMEOUT_SECONDS: "600" }).EXECUTION_TIMEOUT_SECONDS).toBe(600);
+  });
+
+  it.each(["abc", "1.5", "0", "-300"])("names EXECUTION_TIMEOUT_SECONDS, never its value, for %j", (value) => {
+    const error = errorFor({ ...valid, EXECUTION_TIMEOUT_SECONDS: value });
+    expect(error.variables).toEqual(["EXECUTION_TIMEOUT_SECONDS"]);
+    expect(error.message).not.toContain(value);
+  });
+
+  it.each([
+    ["120", "120"],
+    ["100", "120"],
+    ["200", "300"],
+  ])("refuses an execution timeout of %s seconds that isn't above a %s-second cancel poll", (timeout, poll) => {
+    const error = errorFor({ ...valid, EXECUTION_TIMEOUT_SECONDS: timeout, CANCEL_POLL_MAX_SECONDS: poll });
+    expect(error.variables).toEqual(["EXECUTION_TIMEOUT_SECONDS"]);
+  });
+
+  it("accepts an execution timeout one second above the cancel poll", () => {
+    const env = loadWorkerEnv({ ...valid, EXECUTION_TIMEOUT_SECONDS: "121", CANCEL_POLL_MAX_SECONDS: "120" });
+    expect(env.EXECUTION_TIMEOUT_SECONDS).toBe(121);
+  });
+
   it("waits 60 then 300 seconds between store-outage attempts by default", () => {
     expect(loadWorkerEnv(valid).STORE_RETRY_DELAYS_SECONDS).toEqual([60, 300]);
   });
