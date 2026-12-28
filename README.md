@@ -2,7 +2,7 @@
 
 An AI agent that answers order-support email for a Shopify store. It looks up the order, drafts the reply, and sends refunds, cancellations and address changes to a person for approval before anything changes in the store.
 
-**Status: in progress.** The Shopify store layer and the agent core are built and tested. For each email the agent classifies the request, checks the order belongs to the sender, decides in code whether it can answer on its own, needs approval or goes to a person, and drafts a grounded reply. Refunds, cancellations and address changes are always planned for approval, never run directly. A 70-case backtest checks every decision, and CI replays it for free on every push. Store staff (Operators) sign in with email and password, with accounts managed from a command-line tool, failed attempts limited, and a test that fails if any page or action skips the sign-in check. The Inbox and Tickets work: an Operator connects the store's Gmail from the Inbox settings page, a worker polls it, and each customer's email thread becomes a Ticket with all its Messages, in queues, with Close and Reopen. Replies an Operator sends from Gmail show up on the Ticket. Dev tools simulate emails, load a fixed set of demo Tickets and reset Ticket data, all without a real Gmail Inbox. Running the agent on Tickets and the approval screens come next.
+**Status: in progress.** The Shopify store layer and the agent core are built and tested. For each email the agent classifies the request, checks the order belongs to the sender, decides in code whether it can answer on its own, needs approval or goes to a person, and drafts a grounded reply. Refunds, cancellations and address changes are always planned for approval, never run directly. A 70-case backtest checks every decision, and CI replays it for free on every push. Store staff (Operators) sign in with email and password, with accounts managed from a command-line tool, failed attempts limited, and a test that fails if any page or action skips the sign-in check. An Operator connects the store's Gmail from the Inbox settings page, a worker polls it, and each customer's email thread becomes a Ticket with all its Messages, in queues, with Close and Reopen. Replies an Operator sends from Gmail show up on the Ticket. The worker runs the agent on every new customer Message, sends the replies it may send on its own, and carries out a plan once an Operator approves it: the store change first, then the reply. Anything whose outcome is unclear comes back to the Operator. Dev tools simulate emails, load a fixed set of demo Tickets and reset Ticket data, all without a real Gmail Inbox.
 
 ## Evals
 
@@ -24,7 +24,7 @@ cp .env.example .env   # fill in the Shopify and Gmail values, or set INBOX_ADAP
 docker compose up --build
 ```
 
-The web container applies the committed migrations before it starts, and the worker starts only once web is healthy, so it never reads a table before its migration has run. Web is on http://localhost:3000 (`/api/health`), worker health on port 3001 inside the compose network; it fails when the worker can't reach the database or its job queue. The worker polls the Inbox every `INBOX_POLL_SECONDS` (default 60) and runs the agent on each Ticket with new customer mail, so it refuses to start without `OPENAI_API_KEY` in `.env`; a sweep every `SWEEP_SECONDS` (default 30; 5 in `.env.example`) picks up any Ticket whose job was lost. The web app sends no jobs, so approved plans are left to the sweep; it doesn't start them yet, so an approved Ticket stays "Approved, queued".
+The web container applies the committed migrations before it starts, and the worker starts only once web is healthy, so it never reads a table before its migration has run. Web is on http://localhost:3000 (`/api/health`), worker health on port 3001 inside the compose network; it fails when the worker can't reach the database or its job queue. The worker polls the Inbox every `INBOX_POLL_SECONDS` (default 60) and runs the agent on each Ticket with new customer mail, so it refuses to start without `OPENAI_API_KEY` in `.env`. See [How a Ticket is handled](#how-a-ticket-is-handled) for what it does and [Running the worker](#running-the-worker) for its settings.
 
 Create your first Operator. There is no default account; the CLI asks for the password twice, without echo:
 
@@ -41,6 +41,57 @@ grep '^DEV_OPERATOR_PASSWORD=' .env | cut -d= -f2- | docker compose exec -T web 
 `npm run operator -- list`, `reset-password`, `deactivate` and `reactivate` work the same way. Outside Docker, drop the `docker compose exec web` part.
 
 Checks: `npm run typecheck`, `npm run lint`, `npm test`, `npm run eval:replay`. Migrations outside Docker: `npm run db:migrate`.
+
+## How a Ticket is handled
+
+1. **A customer Message becomes a Run.** Each new customer Message joins its Ticket, and the worker runs the agent over the whole thread. That pass is a Run: it records the Intents, the Route, the order facts it routed on (the Snapshot), the draft reply, any planned Actions and what each model call cost. If the store can't be reached or the agent call fails, the Run is tried again after the waits in `STORE_RETRY_DELAYS_SECONDS`, three attempts in all, and then the Ticket goes to the Operator.
+2. **Auto replies go out.** A question the agent can answer on its own, such as where an order is or what the returns policy says, is on the Auto Route: the worker sends the reply and the Ticket is answered. While an earlier change on the Ticket has failed or has an unclear outcome, even an Auto reply waits for the Operator.
+3. **Approval plans wait for the Operator.** A refund, a cancellation or an address change is on the Approval Route. The Ticket waits in the Awaiting approval queue with a card showing the plan, the reply and the checks behind it. The Operator approves, edits the reply and approves, or rejects with a reason. The plan is approved or rejected as a whole. Escalated Tickets go to Needs you with no plan.
+4. **Approve, then the sweep.** Approving only records the decision. Every `SWEEP_SECONDS` the worker's sweep finds approved plans and starts them, so the work begins within one sweep. Before anything changes, the order is read again and compared with the Snapshot. If it changed, or the refund window closed, the plan goes stale and the agent runs once more on the fresh facts; if that plan goes stale too, the Ticket goes to the Operator. Otherwise the store change runs first, then the reply is sent, and the Ticket is answered. A cancellation is polled until Shopify finishes it, for up to `CANCEL_POLL_MAX_SECONDS`.
+5. **Unclear outcomes come back.** Every Action runs at most once. If a call ends without a clear answer, or an Action stays running past `EXECUTION_TIMEOUT_SECONDS` (say the worker stopped mid-call), its outcome is unclear. The app first checks Shopify or Gmail itself. If that can't settle it, the reply is held back and the Ticket goes to Needs you, where the Operator checks the store and answers **It happened** or **It didn't happen**. Nothing is ever retried blind.
+6. **Retry send.** A reply that failed to send can be sent again with **Retry send**. It goes out as a new Action with a new id, after the order is read again if the Run used one.
+7. **A disconnected Inbox.** An approved reply waits while the Inbox is disconnected and goes out once it is connected again. If the customer writes again first, the waiting reply is withdrawn and the agent runs on the new Message. After `REPLY_DEFERRAL_HOURS` the reply counts as failed and the Ticket goes to the Operator.
+8. **The history.** The Checks tab on each Ticket lists every Run with its cost and trace link, and the Ticket's history: each Action's state changes, the Operator's decisions, edits and retries, and each check, with who acted and when.
+9. **Keyboard.** With a plan waiting, A approves, E edits the reply and R opens the reject row. J and K open the next and previous Ticket in the list. The keys do nothing while you type in a text field.
+
+From approve to answered:
+
+```mermaid
+flowchart LR
+  A[Operator approves] --> B[Sweep starts it<br/>within SWEEP_SECONDS]
+  B --> C{Order still matches<br/>the Snapshot?}
+  C -- no --> D[Plan goes stale,<br/>agent runs again]
+  C -- yes --> E[Store change]
+  E -- done --> F[Reply sent] --> G[Answered]
+  E -- unclear --> H[Checked in the store, else<br/>It happened / It didn't happen]
+```
+
+## Running the worker
+
+The worker polls the Inbox, runs the agent, carries out approved plans and runs the sweep. With Docker Compose it starts with the rest of the stack (`docker compose up --build`) and reads the same `.env`.
+
+To run it on your own machine instead, start Postgres and apply the migrations, then build the worker and start it with your `.env`:
+
+```sh
+docker compose up -d postgres
+npm run db:migrate
+npm run build:worker
+node --env-file=.env dist/worker/main.js
+```
+
+Run `npm run dev:web` alongside it for the web app. The worker's health check listens on port 3001. With `OPENAI_API_KEY` set, every Run on new customer mail makes paid model calls.
+
+Its settings, all optional and all listed in `.env.example`:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `SWEEP_SECONDS` | 30 | How often the sweep runs; at least 5. Approved plans start on the next sweep, so use 5 in development. |
+| `STORE_RETRY_DELAYS_SECONDS` | `60,300` | The waits before the second and third attempt of a Run that couldn't reach the store or whose agent call failed. |
+| `CANCEL_POLL_MAX_SECONDS` | 120 | How long a started cancellation is polled before its outcome counts as unclear; at least 10. |
+| `EXECUTION_TIMEOUT_SECONDS` | 300 | How long an Action may stay running before the sweep calls its outcome unclear. Must be above `CANCEL_POLL_MAX_SECONDS`, or the worker refuses to start. |
+| `REPLY_DEFERRAL_HOURS` | 24 | How long an approved reply waits for a disconnected Inbox before it fails and the Ticket goes to the Operator. The web app reads it too, to show when the reply gives up. |
+
+The sweep re-checks an unclear outcome it couldn't read (Shopify or Gmail down) at most once every 5 minutes. That interval is fixed, not a setting.
 
 ## Gmail setup
 
