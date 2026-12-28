@@ -24,7 +24,7 @@ cp .env.example .env   # fill in the Shopify and Gmail values, or set INBOX_ADAP
 docker compose up --build
 ```
 
-The web container applies the committed migrations before it starts, and the worker starts only once web is healthy, so it never reads a table before its migration has run. Web is on http://localhost:3000 (`/api/health`), worker health on port 3001 inside the compose network; it fails when the worker can't reach the database or its job queue. The worker polls the Inbox every `INBOX_POLL_SECONDS` (default 60) and runs the agent on each Ticket with new customer mail, so it refuses to start without `OPENAI_API_KEY` in `.env`; a sweep every `SWEEP_SECONDS` (default 30; 5 in `.env.example`) picks up any Ticket whose job was lost. The web app sends no jobs: when an Operator approves a plan, the sweep is what starts it.
+The web container applies the committed migrations before it starts, and the worker starts only once web is healthy, so it never reads a table before its migration has run. Web is on http://localhost:3000 (`/api/health`), worker health on port 3001 inside the compose network; it fails when the worker can't reach the database or its job queue. The worker polls the Inbox every `INBOX_POLL_SECONDS` (default 60) and runs the agent on each Ticket with new customer mail, so it refuses to start without `OPENAI_API_KEY` in `.env`; a sweep every `SWEEP_SECONDS` (default 30; 5 in `.env.example`) picks up any Ticket whose job was lost. The web app sends no jobs, so approved plans are left to the sweep; it doesn't start them yet, so an approved Ticket stays "Approved, queued".
 
 Create your first Operator. There is no default account; the CLI asks for the password twice, without echo:
 

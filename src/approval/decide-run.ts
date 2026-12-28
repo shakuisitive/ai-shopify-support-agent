@@ -11,8 +11,6 @@ import { payloadVariables } from "./plan-steps";
 import { editedReplyText } from "./reply-edit";
 import { decisionOf } from "./run-decision";
 
-export { EDITED_REPLY_MAX_CHARS } from "./reply-edit";
-
 /** One decision for a whole Run. */
 export type Decision =
   | { kind: "approve" }

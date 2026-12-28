@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { approvedBanner, refusalText, rejectedBanner } from "./decision-words";
+import { approvedBanner, refusalText, rejectedBanner, resultBanner } from "./decision-words";
+import type { RunCard } from "./run-card";
 
 const NOW = new Date("2026-12-28T15:00:00.000Z");
 const ago = (seconds: number) => new Date(NOW.getTime() - seconds * 1000);
@@ -86,5 +87,47 @@ describe("rejectedBanner", () => {
       title: "Rejected by Olive Operator, <14:50>",
       note: null,
     });
+  });
+});
+
+describe("resultBanner", () => {
+  const view = { viewerId: OLIVE, now: NOW, formatTime };
+  const steps = [{ title: "Refund Ceramic Mug ×2, $36.00" }, { title: "Send the reply below to Bob" }];
+  const approved = { kind: "approved", by: "Olive Operator", byOperatorId: OLIVE, at: ago(5) } as const;
+  const rejected = { kind: "rejected", by: "Olive Operator", byOperatorId: OLIVE, at: ago(5), reason: "other", note: null } as const;
+  const card = (decision: typeof approved | typeof rejected, editedText: string | null = null) => ({
+    decision,
+    actions: [{ editedText: null }, { editedText }],
+    planSteps: steps,
+    // Only whether the Run read an order matters here.
+    snapshot: {} as NonNullable<RunCard["snapshot"]>,
+  });
+
+  it("shows the approved banner, with the plan's steps and the edit, while the approved Ticket is executing", () => {
+    expect(resultBanner(card(approved, "Hi Bob, sorted."), { status: "executing", statusReasonCode: null }, view)).toEqual({
+      kind: "approved",
+      banner: {
+        title: "Approved with your edited reply by Olive Operator, just now. Queued.",
+        steps: ["Refund Ceramic Mug ×2, $36.00", "Send the reply below to Bob"],
+        recheck: "The order is re-checked first. If it changed since the agent looked, nothing runs and the Ticket comes back to you.",
+        editedBy: "Edited by you",
+      },
+    });
+  });
+
+  it("shows the rejected banner while the Ticket needs the Operator because of that rejection", () => {
+    expect(resultBanner(card(rejected), { status: "needs_operator", statusReasonCode: "rejected" }, view)).toEqual({
+      kind: "rejected",
+      banner: { title: "Rejected by Olive Operator, just now: Other", note: null, outcome: "Nothing was sent or changed. The Ticket moved to Needs you." },
+    });
+  });
+
+  it.each([
+    ["an approved plan once the Ticket moved on", card(approved), { status: "answered", statusReasonCode: null }],
+    ["a rejected plan once the Ticket needs the Operator for another reason", card(rejected), { status: "needs_operator", statusReasonCode: "action_failed" }],
+    ["a rejected plan on a reopened Ticket", card(rejected), { status: "processing", statusReasonCode: null }],
+    ["a plan still waiting", { ...card(approved), decision: { kind: "pending", since: ago(60) } }, { status: "awaiting_approval", statusReasonCode: null }],
+  ] as const)("shows no banner for %s", (_case, aCard, ticket) => {
+    expect(resultBanner(aCard, ticket, view)).toBeNull();
   });
 });

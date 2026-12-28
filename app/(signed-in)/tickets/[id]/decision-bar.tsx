@@ -5,8 +5,12 @@ import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { decisionBar } from "../../../../src/approval/decision-bar";
+import type { RejectReason } from "../../../../src/ledger/audit-entries";
 import type { ActionKind } from "../../../../src/store/actions";
 import { useDecision } from "./decision-context";
+
+/** One reason the reject row offers, with its words. */
+export type RejectPill = { value: RejectReason; label: string };
 
 /**
  * The pinned decision bar for a waiting plan. Approve keeps one place and width in every mode, and
@@ -26,7 +30,7 @@ export function DecisionBar({
   actionKinds: readonly ActionKind[];
   /** The reply as drafted, or null for a Run without a reply. */
   draft: string | null;
-  rejectReasons: readonly { value: string; label: string }[];
+  rejectReasons: readonly RejectPill[];
   noteMaxChars: number;
   /** Shown on the bar's right: how long the customer has waited. */
   aside: ReactNode;
@@ -77,12 +81,12 @@ function RejectRow({
   onBack,
 }: {
   runId: string;
-  reasons: readonly { value: string; label: string }[];
+  reasons: readonly RejectPill[];
   noteMaxChars: number;
   onBack: () => void;
 }) {
   const { action, pending } = useDecision();
-  const [reason, setReason] = useState<string | null>(null);
+  const [reason, setReason] = useState<RejectReason | null>(null);
   return (
     <form action={action} className={cn(BAR, "flex-col items-stretch gap-2")} aria-label="Reject the plan">
       <input type="hidden" name="runId" value={runId} />

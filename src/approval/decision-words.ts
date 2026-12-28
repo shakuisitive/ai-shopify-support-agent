@@ -1,6 +1,7 @@
 import type { RejectReason } from "../ledger/audit-entries";
 import type { DecideRunResult } from "./decide-run";
 import { EDITED_REPLY_MAX_CHARS } from "./reply-edit";
+import type { RunCard } from "./run-card";
 import type { RunDecision } from "./run-decision";
 import { REJECT_REASON_TEXT } from "./words";
 
@@ -61,15 +62,53 @@ export function approvedBanner(
   };
 }
 
+export interface RejectedBanner {
+  title: string;
+  /** The Operator's note, shown in quotes, or null without one. */
+  note: string | null;
+  outcome: string;
+}
+
 /** The grey banner after a Run's plan was rejected: who, when, the reason and note, and that nothing ran. */
 export function rejectedBanner(
   decision: { by: string; at: Date; reason: RejectReason | null; note: string | null },
   view: { now: Date; formatTime: FormatTime },
-): { title: string; note: string | null; outcome: string } {
+): RejectedBanner {
   const reason = decision.reason ? `: ${REJECT_REASON_TEXT[decision.reason]}` : "";
   return {
     title: `Rejected by ${decision.by}, ${whenText(decision.at, view.now, view.formatTime)}${reason}`,
     note: decision.note,
     outcome: `${NOTHING_RAN} The Ticket moved to Needs you.`,
   };
+}
+
+export type ResultBanner = { kind: "approved"; banner: ApprovedBanner } | { kind: "rejected"; banner: RejectedBanner };
+
+/**
+ * The result banner over the Ticket's latest Run while the Ticket is where that decision put it:
+ * approved and executing, or rejected and needing the Operator because of the rejection. Null
+ * otherwise, so once the Ticket moves on (answered, reopened, another reason) the page shows it as
+ * usual.
+ */
+export function resultBanner(
+  card: Pick<RunCard, "decision" | "snapshot"> & { actions: readonly { editedText: string | null }[]; planSteps: readonly { title: string }[] },
+  ticket: { status: string; statusReasonCode: string | null },
+  view: { viewerId: string; now: Date; formatTime: FormatTime },
+): ResultBanner | null {
+  const { decision } = card;
+  if (decision.kind === "approved" && ticket.status === "executing") {
+    return {
+      kind: "approved",
+      banner: approvedBanner(decision, {
+        ...view,
+        edited: card.actions.some((a) => a.editedText !== null),
+        steps: card.planSteps.map((step) => step.title),
+        hasOrder: card.snapshot !== null,
+      }),
+    };
+  }
+  if (decision.kind === "rejected" && ticket.status === "needs_operator" && ticket.statusReasonCode === "rejected") {
+    return { kind: "rejected", banner: rejectedBanner(decision, view) };
+  }
+  return null;
 }

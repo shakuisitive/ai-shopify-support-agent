@@ -1,4 +1,4 @@
-import type { ApprovedBanner } from "../../../../src/approval/decision-words";
+import type { ApprovedBanner, RejectedBanner } from "../../../../src/approval/decision-words";
 
 /** Green, after approve: who and when, queued, the steps in order and that the order is re-checked first. */
 export function ApprovedBannerView({ banner }: { banner: ApprovedBanner }) {
@@ -19,7 +19,7 @@ export function ApprovedBannerView({ banner }: { banner: ApprovedBanner }) {
 }
 
 /** Grey, after reject: who and when with the reason, the note in quotes, and that nothing was sent or changed. */
-export function RejectedBannerView({ banner }: { banner: { title: string; note: string | null; outcome: string } }) {
+export function RejectedBannerView({ banner }: { banner: RejectedBanner }) {
   return (
     <div role="status" className="mb-5 rounded-xl border border-slate-300 bg-slate-100 p-4 text-sm text-slate-800">
       <p className="font-semibold">

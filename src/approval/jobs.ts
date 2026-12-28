@@ -11,10 +11,10 @@ export interface ApprovalJobs {
 }
 
 /**
- * The web app's jobs: none are sent from it. A pg-boss send needs a started instance (its queue
- * cache and pool open only in `start()`), which would mean a second job-queue client in every web
- * process. So the worker's sweep finds approved Runs and sends `executeRun` itself, every
- * `SWEEP_SECONDS` (5 in dev).
+ * The web app's jobs: none are sent from it. A pg-boss send needs a started instance (the default
+ * pool opens only in `start()`, and a send-only instance is a started one with no workers), which
+ * would mean a second job-queue client in every web process. So approved Runs are left to the
+ * worker's sweep, the one place `executeRun` is sent from for them, every `SWEEP_SECONDS` (5 in dev).
  */
 export const leftToTheSweep: ApprovalJobs = {
   executeRun: async () => {},
