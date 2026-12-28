@@ -18,6 +18,7 @@ import { executeRun } from "./execute-run";
 import { processTicket } from "./process-ticket";
 import { sweep } from "./sweep";
 import { recordingJobs } from "./testing/recording-jobs";
+import { sweepDepsFor } from "./testing/sweep-deps";
 import { ticketAgent } from "./ticket-agent";
 import { supersedeWaitingActions } from "./supersede";
 
@@ -97,7 +98,7 @@ describe("a customer email through the worker's Run", () => {
 
     // The sweep finds the new Message's Ticket, as the worker's first pass would.
     const swept = recordingJobs();
-    await sweep({ db: db(), jobs: swept.jobs, log: () => undefined });
+    await sweep(sweepDepsFor({ db: db(), jobs: swept.jobs, now: NOW }));
     const [found] = swept.sent;
     if (found?.name !== "processTicket") throw new Error("expected the sweep to send processTicket");
     const { ticketId } = found;

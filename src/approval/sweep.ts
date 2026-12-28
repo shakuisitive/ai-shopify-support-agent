@@ -1,39 +1,144 @@
-import type { Db } from "../db/db";
+import { and, asc, eq, isNull, lt, lte, min, notExists, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { actions } from "../db/schema";
 import { ticketsWithUnprocessedMessages } from "../inbox/hand-off";
 import { errorName } from "../shared/error-name";
+import { moveAction } from "./actions";
+import { finishTicket, handOverAfterUnsettledChange } from "./execute-run";
 import type { ApprovalJobs } from "./jobs";
+import { reconcileAction, reconcileAtOnce, type ReconcileDeps } from "./reconcile";
 import { ticketsAwaitingStaleRerun } from "./stale-rerun";
 
-export interface SweepDeps {
-  db: Db;
+export interface SweepDeps extends ReconcileDeps {
   jobs: ApprovalJobs;
-  /** Receives counts only: never an address, a subject or a Ticket's words. */
-  log: (line: string) => void;
+  /** `EXECUTION_TIMEOUT_SECONDS`: how long after its claim an Action may stay `executing`. */
+  executionTimeoutSeconds: number;
 }
 
 /**
- * One pass of the periodic checks that keep work from being stranded by a lost job or a crash.
+ * How long the sweep waits after a check that couldn't read before checking that Action again. The
+ * sweep runs every few seconds; without this, a Shopify or Gmail outage would be hit on every pass,
+ * and a refund inside its key window resent on every pass.
+ */
+export const RECONCILE_REPEAT_SECONDS = 300;
+
+const SWEEP = { by: "sweep" } as const;
+
+/**
+ * One pass of the periodic checks that keep work from being stranded by a lost job or a crash, in order:
  *
- * Sends `processTicket` for every Ticket with a customer Message no Run has handled, oldest waiting
- * first, then for every Ticket whose plan went stale and is owed its fresh Run. The job queue keeps
- * one job per Ticket, so a Ticket already queued is left as it is; a Ticket whose job was lost is
- * picked up here. A failed send is counted and left for the next pass.
+ * 1. An Action `executing` longer than `executionTimeoutSeconds` after its claim (a job cut off
+ *    mid-call, a cancel whose job id or poll was lost) turns `unknown` and is reconciled at once.
+ *    Confirmed: the Run goes on, so its waiting reply is sent by check 3 in this same pass (or, with
+ *    nothing left, the Ticket is answered). Not confirmed: the waiting reply is withdrawn and the
+ *    Ticket goes to the Operator with `action_failed`.
+ * 2. An `unknown` Action whose last check couldn't read (or that was never checked) is reconciled
+ *    again once `RECONCILE_REPEAT_SECONDS` have passed since that check (or since it turned unknown).
+ *    A check that read and found nothing is never repeated. The Ticket is left where it is.
+ * 3. `executeRun` is sent for every Run with an `approved` Action and none `executing`, on every
+ *    pass: the web app sends no jobs, so this is how an approval reaches the executor; a lost send
+ *    is picked up the same way. The claim keeps a duplicate job from making a second outside call.
+ * 4. `processTicket` is sent for every Ticket with a customer Message no Run has handled, oldest
+ *    waiting first, then for every Ticket owed its fresh Run after a stale plan. The job queue keeps
+ *    one job per Ticket, so a Ticket already queued is left as it is.
+ *
+ * A failure on one item is counted and left for the next pass; the log line has counts and error
+ * names only, never an address, a subject or a Ticket's words.
  */
 export async function sweep(deps: SweepDeps): Promise<void> {
+  await surfaceStuckActions(deps);
+  await checkUnreadAgain(deps);
+  await sendApprovedRuns(deps);
+  await sendWaitingTickets(deps);
+}
+
+async function surfaceStuckActions(deps: SweepDeps): Promise<void> {
+  const cutoff = new Date(deps.now().getTime() - deps.executionTimeoutSeconds * 1000);
+  const stuck = await deps.db
+    .select({ id: actions.id, runId: actions.runId, ticketId: actions.ticketId })
+    .from(actions)
+    .where(and(eq(actions.state, "executing"), lt(actions.claimedAt, cutoff)))
+    .orderBy(asc(actions.claimedAt));
+  await eachOf(deps, "settle a stuck Action", stuck, (action) =>
+    deps.tracing.withTrace({ sessionId: action.ticketId, name: "sweep" }, (trace) => surface(action, deps, trace?.traceId ?? null)),
+  );
+}
+
+async function surface(action: { id: string; runId: string; ticketId: string }, deps: SweepDeps, traceId: string | null): Promise<void> {
+  const failureText = `The worker didn't finish this within ${deps.executionTimeoutSeconds} seconds of starting it; it may have happened`;
+  const moved = await moveAction({ db: deps.db, actionId: action.id, from: "executing", to: "unknown", actor: SWEEP, now: deps.now(), changes: { failureText }, audit: { traceId } });
+  if (!moved.moved) return;
+  const run = { id: action.runId, ticketId: action.ticketId };
+  if ((await reconcileAtOnce({ actionId: action.id, deps, traceId })).kind === "confirmed") {
+    // A reply still waiting is sent by this pass's executeRun check; with none, the Run is done.
+    await finishTicket({ db: deps.db, run, now: deps.now(), traceId, actor: SWEEP });
+    return;
+  }
+  await handOverAfterUnsettledChange({ db: deps.db, run, now: deps.now(), traceId, actor: SWEEP });
+}
+
+async function checkUnreadAgain(deps: SweepDeps): Promise<void> {
+  const before = new Date(deps.now().getTime() - RECONCILE_REPEAT_SECONDS * 1000);
+  const due = await deps.db
+    .select({ id: actions.id })
+    .from(actions)
+    .where(
+      and(
+        eq(actions.state, "unknown"),
+        or(
+          and(isNull(actions.reconcileResult), lte(actions.stateChangedAt, before)),
+          and(
+            sql`${actions.reconcileResult}->>'outcome' = 'couldnt_check'`,
+            sql`(${actions.reconcileResult}->>'checkedAt')::timestamptz <= ${before.toISOString()}::timestamptz`,
+          ),
+        ),
+      ),
+    )
+    .orderBy(asc(actions.stateChangedAt));
+  await eachOf(deps, "check an unknown Action again", due, (action) => reconcileAction({ actionId: action.id, deps }));
+}
+
+async function sendApprovedRuns(deps: SweepDeps): Promise<void> {
+  const running = alias(actions, "running");
+  const runs = await deps.db
+    .select({ runId: actions.runId })
+    .from(actions)
+    .where(
+      and(
+        eq(actions.state, "approved"),
+        notExists(
+          deps.db
+            .select({ id: running.id })
+            .from(running)
+            .where(and(eq(running.runId, actions.runId), eq(running.state, "executing"))),
+        ),
+      ),
+    )
+    .groupBy(actions.runId)
+    .orderBy(asc(min(actions.stateChangedAt)));
+  await eachOf(deps, "send executeRun", runs, ({ runId }) => deps.jobs.executeRun({ runId }));
+}
+
+async function sendWaitingTickets(deps: SweepDeps): Promise<void> {
   const withMessages = await ticketsWithUnprocessedMessages({ db: deps.db });
   const owedRerun = await ticketsAwaitingStaleRerun({ db: deps.db });
-  const waiting = [...new Set([...withMessages, ...owedRerun])];
+  const waiting = [...new Set([...withMessages, ...owedRerun])].map((ticketId) => ({ ticketId }));
+  await eachOf(deps, "send processTicket", waiting, ({ ticketId }) => deps.jobs.processTicket({ ticketId }));
+}
+
+/** Runs `work` on each item; a throw is counted and logged with the error's name only, and the item waits for the next pass. */
+async function eachOf<T>(deps: SweepDeps, what: string, items: readonly T[], work: (item: T) => Promise<unknown>): Promise<void> {
   let failed = 0;
   let lastError: unknown;
-  for (const ticketId of waiting) {
+  for (const item of items) {
     try {
-      await deps.jobs.processTicket({ ticketId });
+      await work(item);
     } catch (error) {
       failed += 1;
       lastError = error;
     }
   }
   if (failed > 0) {
-    deps.log(`sweep: couldn't send processTicket for ${failed} of ${waiting.length} Tickets (${errorName(lastError)}), next pass retries`);
+    deps.log(`sweep: couldn't ${what} for ${failed} of ${items.length} (${errorName(lastError)}), next pass retries`);
   }
 }

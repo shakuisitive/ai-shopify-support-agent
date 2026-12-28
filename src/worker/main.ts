@@ -162,7 +162,19 @@ async function startBoss(): Promise<void> {
           },
         });
       },
-      sweep: () => sweep({ db, jobs, log }),
+      sweep: () =>
+        sweep({
+          db,
+          // Reconcile reads the order with the same client the writes use.
+          store: storeWrites,
+          inbox: connectedInbox,
+          jobs,
+          now: () => new Date(),
+          tracing,
+          bodyMaxChars: env.INBOX_BODY_MAX_CHARS,
+          executionTimeoutSeconds: env.EXECUTION_TIMEOUT_SECONDS,
+          log,
+        }),
       sweepSeconds: env.SWEEP_SECONDS,
       log,
     });

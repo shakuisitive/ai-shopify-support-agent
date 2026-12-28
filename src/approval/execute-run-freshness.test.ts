@@ -18,6 +18,7 @@ import { executeRun, type ExecuteRunDeps } from "./execute-run";
 import { sweep } from "./sweep";
 import { actionsOf, anOperator, cannedResult, customerWrites, runWith } from "./testing/canned-runs";
 import { recordingJobs } from "./testing/recording-jobs";
+import { sweepDepsFor } from "./testing/sweep-deps";
 
 const db = useTestDb();
 const T0 = new Date("2026-12-27T15:00:00.000Z");
@@ -348,12 +349,12 @@ describe("the stale re-run's pickup", () => {
     await executeRun({ runId, deps });
     const swept = recordingJobs();
 
-    await sweep({ db: db(), jobs: swept.jobs, log: () => {} });
+    await sweep(sweepDepsFor({ db: db(), jobs: swept.jobs, now: at(30) }));
     expect(swept.sent).toContainEqual({ name: "processTicket", ticketId, startAfter: null });
 
     await runWith(db(), ticketId, addressPlan(await store.buildSnapshot(mugOrder.id)), at(40));
     const after = recordingJobs();
-    await sweep({ db: db(), jobs: after.jobs, log: () => {} });
+    await sweep(sweepDepsFor({ db: db(), jobs: after.jobs, now: at(50) }));
     expect(after.sent.filter((job) => job.name === "processTicket" && job.ticketId === ticketId)).toEqual([]);
   });
 

@@ -22,6 +22,7 @@ const ALLOWED: [ActionState, ActionState, StatusActor][] = [
   ["approved", "stale", "executor"],
   ["approved", "superseded", "routing_rules"],
   ["approved", "superseded", "executor"],
+  ["approved", "superseded", "sweep"],
   ["approved", "failed", "executor"],
   ["executing", "succeeded", "executor"],
   ["executing", "failed", "executor"],

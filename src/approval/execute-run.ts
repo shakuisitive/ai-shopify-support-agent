@@ -160,7 +160,14 @@ async function runPlan(run: StoredRun, deps: ExecuteRunDeps, traceId: string | n
   return { kind: "ran" };
 }
 
-type FinishInput = { db: Db; run: Pick<StoredRun, "id" | "ticketId">; now: Date; traceId: string | null };
+type FinishInput = {
+  db: Db;
+  run: Pick<StoredRun, "id" | "ticketId">;
+  now: Date;
+  traceId: string | null;
+  /** Who makes the moves: the executor (and the cancel poll), or the sweep after an Action it found stuck. */
+  actor?: { by: "executor" | "sweep" };
+};
 
 /**
  * After a Run's change ended `failed` or `unknown` (in the executor, or in the cancel poll): the
@@ -168,13 +175,13 @@ type FinishInput = { db: Db; run: Pick<StoredRun, "id" | "ticketId">; now: Date;
  * may not have, and the Ticket goes to the Operator.
  */
 export async function handOverAfterUnsettledChange(input: FinishInput): Promise<void> {
-  const { db, run, now, traceId } = input;
+  const { db, run, now, traceId, actor = EXECUTOR } = input;
   const waiting = await db
     .select()
     .from(actions)
     .where(and(eq(actions.runId, run.id), eq(actions.kind, "send_reply"), eq(actions.state, "approved")));
   for (const reply of waiting) {
-    await moveAction({ db, actionId: reply.id, from: "approved", to: "superseded", actor: EXECUTOR, now, audit: { traceId } });
+    await moveAction({ db, actionId: reply.id, from: "approved", to: "superseded", actor, now, audit: { traceId } });
   }
   await finishTicket(input);
 }
@@ -183,10 +190,10 @@ export async function handOverAfterUnsettledChange(input: FinishInput): Promise<
  * All of the Run's Actions succeeded → the Ticket is answered; any failed or unknown → it goes to the
  * Operator. Either move is stale when the Ticket moved on (a new Message): its status is then left as it is.
  */
-async function finishTicket(input: FinishInput): Promise<void> {
-  const { db, run, now, traceId } = input;
+export async function finishTicket(input: FinishInput): Promise<void> {
+  const { db, run, now, traceId, actor = EXECUTOR } = input;
   const finished = await db.select({ state: actions.state }).from(actions).where(eq(actions.runId, run.id));
-  const ticketMove = { db, ticketId: run.ticketId, from: "executing", actor: EXECUTOR, now, traceId } as const;
+  const ticketMove = { db, ticketId: run.ticketId, from: "executing", actor, now, traceId } as const;
   if (finished.every((a) => a.state === "succeeded")) {
     await transitionTicketStatus({ ...ticketMove, to: "answered" });
   } else if (finished.some((a) => endedUnsettled(a.state))) {

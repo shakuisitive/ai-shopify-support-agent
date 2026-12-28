@@ -29,8 +29,9 @@ const MOVES: Record<ActionState, Partial<Record<ActionState, readonly StatusActo
     // The claim.
     executing: ["executor"],
     stale: ["executor"],
-    // The routing rules at creation; the executor when a deferred reply finds a newer Message or its change didn't succeed.
-    superseded: ["routing_rules", "executor"],
+    // The routing rules at creation; the executor when a deferred reply finds a newer Message or its
+    // change didn't succeed; the sweep when the change it found stuck isn't confirmed.
+    superseded: ["routing_rules", "executor", "sweep"],
     // The store unreachable before the claim, or a reply deferred past its limit.
     failed: ["executor"],
   },
