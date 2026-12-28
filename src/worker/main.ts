@@ -4,6 +4,7 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { PgBoss } from "pg-boss";
 import { processTicket } from "../approval/process-ticket.js";
 import { executeRun } from "../approval/execute-run.js";
+import { pollCancel } from "../approval/poll-cancel.js";
 import { sweep } from "../approval/sweep.js";
 import { ticketAgent } from "../approval/ticket-agent.js";
 import { spendCapMicros } from "../config/env.js";
@@ -132,6 +133,21 @@ async function startBoss(): Promise<void> {
             policyConfig,
             tracing,
             bodyMaxChars: env.INBOX_BODY_MAX_CHARS,
+            log,
+          },
+        });
+      },
+      pollCancel: async (actionId, attempt) => {
+        await pollCancel({
+          actionId,
+          attempt,
+          deps: {
+            db,
+            store: storeWrites,
+            jobs,
+            now: () => new Date(),
+            tracing,
+            cancelPollMaxSeconds: env.CANCEL_POLL_MAX_SECONDS,
             log,
           },
         });

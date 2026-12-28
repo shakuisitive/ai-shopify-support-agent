@@ -5,6 +5,7 @@ import {
   createApprovalQueues,
   EXECUTE_RUN_QUEUE,
   pgBossApprovalJobs,
+  POLL_CANCEL_QUEUE,
   PROCESS_TICKET_QUEUE,
   sendProcessTicket,
   startApprovalWorkers,
@@ -33,6 +34,12 @@ const executeRunHandler = async (runId: string) => {
   if (runId === RUN_FLAKY && executions.filter((r) => r === RUN_FLAKY).length === 1) {
     throw new Error("the store reset the connection for grace@demo-store.test");
   }
+};
+
+/** The cancel poll as the worker runs it: records each look. */
+const looks: [string, number][] = [];
+const pollCancelHandler = async (actionId: string, attempt: number) => {
+  looks.push([actionId, attempt]);
 };
 
 beforeAll(async () => {
@@ -88,6 +95,7 @@ describe("the processTicket job queue", () => {
       boss,
       processTicket: runs.handler,
       executeRun: executeRunHandler,
+      pollCancel: pollCancelHandler,
       sweep: async () => {
         sweeps.push(Date.now());
       },
@@ -146,6 +154,36 @@ describe("the executeRun job queue", () => {
 
   it("is created to retry", async () => {
     expect(await boss.getQueue(EXECUTE_RUN_QUEUE)).toMatchObject({ retryLimit: 3, retryBackoff: true });
+  });
+});
+
+describe("the cancel poll job queue", () => {
+  const CANCEL = "01900000-0000-7000-8000-0000000000c1";
+
+  it("sends a look not before its time and runs it with the Action id and attempt", async () => {
+    const jobs = pgBossApprovalJobs(boss);
+    const later = new Date(Date.now() + 60 * 60_000);
+
+    await jobs.pollCancel({ actionId: CANCEL, attempt: 3, startAfter: later });
+    const [queued] = await boss.findJobs(POLL_CANCEL_QUEUE);
+    expect(queued!.data).toEqual({ actionId: CANCEL, attempt: 3 });
+    expect(Math.abs(queued!.startAfter.getTime() - later.getTime())).toBeLessThan(1_000);
+
+    await jobs.pollCancel({ actionId: CANCEL, attempt: 1, startAfter: new Date() });
+    await vi.waitFor(() => expect(looks).toEqual([[CANCEL, 1]]), WAIT);
+  });
+
+  it("completes a job with no Action id or no usable attempt, without running it", async () => {
+    const bad = [{ attempt: 1 }, { actionId: CANCEL }, { actionId: CANCEL, attempt: 0 }, { actionId: CANCEL, attempt: "2" }];
+    const ids = await Promise.all(bad.map((data) => boss.send(POLL_CANCEL_QUEUE, data)));
+    for (const id of ids) {
+      await vi.waitFor(async () => expect((await boss.findJobs(POLL_CANCEL_QUEUE, { id: id! }))[0]?.state).toBe("completed"), WAIT);
+    }
+    expect(looks.filter(([, attempt]) => attempt !== 1)).toEqual([]);
+  });
+
+  it("is created to retry", async () => {
+    expect(await boss.getQueue(POLL_CANCEL_QUEUE)).toMatchObject({ retryLimit: 3, retryBackoff: true });
   });
 });
 

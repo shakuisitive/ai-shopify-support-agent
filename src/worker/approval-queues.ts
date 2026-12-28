@@ -5,6 +5,7 @@ import { withoutDetails } from "./without-details";
 
 export const PROCESS_TICKET_QUEUE = "process-ticket";
 export const EXECUTE_RUN_QUEUE = "execute-run";
+export const POLL_CANCEL_QUEUE = "poll-cancel";
 export const SWEEP_QUEUE = "approval-sweep";
 /** The one key every sweep pass carries, so the queue's policy counts them as one chain. */
 export const SWEEP_SINGLETON_KEY = "sweep";
@@ -24,6 +25,9 @@ const PROCESS_TICKET_CONCURRENCY = 2;
  * is simply run again, and each claim keeps a retry from repeating an outside call; an Action a
  * failed attempt left `executing` stays for the sweep. `createQueue` leaves an
  * existing queue's options alone, so they are applied again with `updateQueue`.
+ *
+ * The cancel poll is retried the same way: a look only reads Shopify's job, and the Action's own
+ * state move keeps a retried look from settling it twice.
  */
 export async function createApprovalQueues(boss: PgBoss): Promise<void> {
   await boss.createQueue(PROCESS_TICKET_QUEUE, {
@@ -35,6 +39,8 @@ export async function createApprovalQueues(boss: PgBoss): Promise<void> {
   });
   await boss.createQueue(EXECUTE_RUN_QUEUE, { policy: "standard", ...EXECUTE_RUN_RETRIES });
   await boss.updateQueue(EXECUTE_RUN_QUEUE, EXECUTE_RUN_RETRIES);
+  await boss.createQueue(POLL_CANCEL_QUEUE, { policy: "standard", ...EXECUTE_RUN_RETRIES });
+  await boss.updateQueue(POLL_CANCEL_QUEUE, EXECUTE_RUN_RETRIES);
 }
 
 /** Up to three retries, 5 s, 10 s and 20 s after a failure; a job running past 10 minutes counts as failed. */
@@ -58,6 +64,9 @@ export function pgBossApprovalJobs(boss: PgBoss): ApprovalJobs {
     processTicket: async (input) => {
       await sendProcessTicket(boss, input);
     },
+    pollCancel: async ({ actionId, attempt, startAfter }) => {
+      await boss.send(POLL_CANCEL_QUEUE, { actionId, attempt }, { startAfter });
+    },
   };
 }
 
@@ -67,8 +76,14 @@ function stringField(data: unknown, name: string): string | null {
   return typeof value === "string" ? value : null;
 }
 
+function attemptField(data: unknown): number | null {
+  if (typeof data !== "object" || data === null) return null;
+  const value = (data as Record<string, unknown>).attempt;
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 ? value : null;
+}
+
 /**
- * Works the `processTicket` and `executeRun` job queues and starts the sweep's chain, one pass every `sweepSeconds` (see
+ * Works the `processTicket`, `executeRun` and cancel poll job queues and starts the sweep's chain, one pass every `sweepSeconds` (see
  * `startRepeatingJob`). Call `createApprovalQueues` first. Returns a function that stops the sweep's
  * requeue check.
  */
@@ -78,6 +93,8 @@ export async function startApprovalWorkers(input: {
   processTicket: (ticketId: string) => Promise<void>;
   /** Runs `executeRun` for one Run. A throw fails the job, which is retried. */
   executeRun: (runId: string) => Promise<void>;
+  /** One look at a running cancel's job. A throw fails the job, which is retried. */
+  pollCancel: (actionId: string, attempt: number) => Promise<void>;
   /** One sweep pass. */
   sweep: () => Promise<void>;
   /** `SWEEP_SECONDS`. */
@@ -105,6 +122,16 @@ export async function startApprovalWorkers(input: {
       return;
     }
     await withoutDetails(`executeRun for Run ${runId}`, log, () => input.executeRun(runId));
+  });
+
+  await boss.work(POLL_CANCEL_QUEUE, { pollingIntervalSeconds }, async ([job]) => {
+    const actionId = stringField(job?.data, "actionId");
+    const attempt = attemptField(job?.data);
+    if (actionId === null || attempt === null) {
+      log("pollCancel: a job with no Action id or attempt, completed without running");
+      return;
+    }
+    await withoutDetails(`pollCancel for Action ${actionId}`, log, () => input.pollCancel(actionId, attempt));
   });
 
   return startRepeatingJob({

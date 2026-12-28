@@ -8,6 +8,8 @@ const workerSettings = {
   OPENAI_API_KEY: z.string().min(1),
   /** How often the sweep looks for stranded work, in seconds; at least 5, like the Inbox poll. */
   SWEEP_SECONDS: z.coerce.number().int().min(5).default(30),
+  /** How long a started cancel is polled before it is `unknown`, in whole seconds; at least 10. */
+  CANCEL_POLL_MAX_SECONDS: z.coerce.number().int().min(10).default(120),
   /**
    * The waits before the second and third attempt of a Run that couldn't reach the store or whose
    * agent call threw, in whole seconds above 0, like `60,300`.

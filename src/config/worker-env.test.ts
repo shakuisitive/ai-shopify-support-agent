@@ -46,6 +46,17 @@ describe("loadWorkerEnv", () => {
     expect(error.message).not.toContain(value);
   });
 
+  it("gives a cancel 120 seconds of polling by default, or the set number", () => {
+    expect(loadWorkerEnv(valid).CANCEL_POLL_MAX_SECONDS).toBe(120);
+    expect(loadWorkerEnv({ ...valid, CANCEL_POLL_MAX_SECONDS: "60" }).CANCEL_POLL_MAX_SECONDS).toBe(60);
+  });
+
+  it.each(["abc", "1.5", "9", "0", "-120"])("names CANCEL_POLL_MAX_SECONDS, never its value, for %j", (value) => {
+    const error = errorFor({ ...valid, CANCEL_POLL_MAX_SECONDS: value });
+    expect(error.variables).toEqual(["CANCEL_POLL_MAX_SECONDS"]);
+    expect(error.message).not.toContain(value);
+  });
+
   it("waits 60 then 300 seconds between store-outage attempts by default", () => {
     expect(loadWorkerEnv(valid).STORE_RETRY_DELAYS_SECONDS).toEqual([60, 300]);
   });
