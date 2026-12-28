@@ -50,7 +50,7 @@ type Move = (action: Action, from: "approved" | "executing", to: "executing" | "
  *
  * A write that goes wrong after its claim ends its Action `failed` (provably not done) or `unknown`
  * (maybe done), with what Shopify or Gmail said kept for the Operator and never logged; see
- * `outcomeOfWriteError`. A failed or unknown change withdraws its reply, so nothing reaches the
+ * `outcomeOfWriteError`. A failed or unknown change supersedes its reply, so nothing reaches the
  * customer, and any failed or unknown Action hands the Ticket to the Operator (`needs_operator` with
  * `action_failed`), again unless it has moved on.
  *
@@ -99,11 +99,11 @@ async function runPlan(run: StoredRun, deps: ExecuteRunDeps, traceId: string | n
     await move(change, "executing", "succeeded", result.outsideRef ? { outsideRef: result.outsideRef } : undefined);
   }
 
-  // The reply only follows a change that succeeded. After a failed or unknown change it is withdrawn,
+  // The reply only follows a change that succeeded. After a failed or unknown change it is superseded,
   // so no reply goes out on a change that didn't happen or may not have.
   const changeStates = (await load()).filter((a) => a.kind !== "send_reply").map((a) => a.state);
   const reply = planned.find((a) => a.kind === "send_reply" && a.state === "approved");
-  if (reply && changeStates.some((state) => state === "failed" || state === "unknown")) {
+  if (reply && changeStates.some(endedUnsettled)) {
     await move(reply, "approved", "superseded");
   } else if (reply && changeStates.every((state) => state === "succeeded")) {
     if (await customerWroteSince(db, run)) {
@@ -119,11 +119,14 @@ async function runPlan(run: StoredRun, deps: ExecuteRunDeps, traceId: string | n
   const ticketMove = { db, ticketId: run.ticketId, from: "executing", actor: EXECUTOR, now: deps.now(), traceId } as const;
   if (finished.every((a) => a.state === "succeeded")) {
     await transitionTicketStatus({ ...ticketMove, to: "answered" });
-  } else if (finished.some((a) => a.state === "failed" || a.state === "unknown")) {
+  } else if (finished.some((a) => endedUnsettled(a.state))) {
     await transitionTicketStatus({ ...ticketMove, to: "needs_operator", reasonCode: "action_failed" });
   }
   return { kind: "ran" };
 }
+
+/** A write that went wrong: the Action failed, or may or may not have happened. */
+const endedUnsettled = (state: Action["state"]) => state === "failed" || state === "unknown";
 
 /** Ends a claimed Action whose write went wrong, keeping the outside side's words for the Operator (never logged). */
 async function endInFailure(action: Action, outcome: WriteOutcome, move: Move): Promise<void> {
@@ -182,9 +185,9 @@ async function sendReply(
   // Nothing was sent: there is no customer Message to answer.
   if (!args) return endInFailure(reply, { state: "failed", failureText: "The Ticket has no customer Message to reply to" }, move);
   // A send that throws may have gone out, like an unclear one.
-  const sent = await deps.inbox.send(args).catch((error: unknown) => ({ ok: false as const, thrown: error }));
+  const sent = await deps.inbox.send(args).catch((error: unknown) => ({ ok: false as const, error }));
   if (!sent.ok) {
-    const outcome = "thrown" in sent ? outcomeOfWriteError({ from: "thrown", error: sent.thrown }) : outcomeOfWriteError({ from: "send", kind: sent.kind });
+    const outcome = outcomeOfWriteError("error" in sent ? { from: "thrown", error: sent.error } : { from: "send", kind: sent.kind });
     return endInFailure(reply, outcome, move);
   }
   await move(reply, "executing", "succeeded", { outsideRef: sent.messageId });

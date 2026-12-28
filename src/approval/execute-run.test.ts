@@ -449,3 +449,17 @@ describe("executeRun when a write goes wrong", () => {
     );
   });
 });
+
+describe("executeRun when a write goes wrong on a Ticket that has moved on", () => {
+  it("ends the change failed and supersedes the reply, but leaves the Ticket's status alone", async () => {
+    const { ticketId, runId } = await ticketWithRun(addressResult);
+    await decide(runId);
+    const { deps } = await world({ unreachable: { updateShippingAddress: true } });
+    await customerWrites(db(), `execute-${threads}`, at(40));
+
+    await executeRun({ runId, deps });
+
+    expect((await actionsOf(db(), runId)).map((a) => a.state)).toEqual(["failed", "superseded"]);
+    expect(await ticketOf(ticketId)).toMatchObject({ status: "processing" });
+  });
+});
