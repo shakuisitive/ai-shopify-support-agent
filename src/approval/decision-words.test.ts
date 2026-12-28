@@ -96,10 +96,15 @@ describe("resultBanner", () => {
   const steps = [{ title: "Refund Ceramic Mug ×2, $36.00" }, { title: "Send the reply below to Bob" }];
   const approved = { kind: "approved", by: "Olive Operator", byOperatorId: OLIVE, at: ago(5) } as const;
   const rejected = { kind: "rejected", by: "Olive Operator", byOperatorId: OLIVE, at: ago(5), reason: "other", note: null } as const;
-  const card = (decision: typeof approved | typeof rejected, editedText: string | null = null, deferredSince: Date | null = null) => ({
+  const card = (
+    decision: typeof approved | typeof rejected,
+    editedText: string | null = null,
+    deferredSince: Date | null = null,
+    refundState: "approved" | "succeeded" = "approved",
+  ) => ({
     decision,
     actions: [
-      { kind: "refund_order", state: "succeeded", editedText: null, deferredSince: null },
+      { kind: "refund_order", state: refundState, editedText: null, deferredSince: null },
       { kind: "send_reply", state: "approved", editedText, deferredSince },
     ] as const,
     planSteps: steps,
@@ -121,10 +126,12 @@ describe("resultBanner", () => {
   });
 
   it("says the reply is waiting for the Inbox to reconnect, since when, and when it will give up", () => {
-    const deferred = resultBanner(card(approved, null, ago(2 * 3600)), { status: "executing", statusReasonCode: null }, { ...view, replyDeferralHours: 5 });
+    const deferred = resultBanner(card(approved, null, ago(2 * 3600), "succeeded"), { status: "executing", statusReasonCode: null }, { ...view, replyDeferralHours: 5 });
     expect(deferred?.kind).toBe("approved");
     if (deferred?.kind !== "approved") return;
     expect(deferred.banner.title).toBe("Approved by Olive Operator, just now. The reply is waiting for the Inbox.");
+    // The refund already ran, so nothing re-checks the order before the reply.
+    expect(deferred.banner.recheck).toBeNull();
     expect(deferred.banner.waiting).toBe(
       "The Inbox is disconnected, so the reply hasn't been sent. It has waited since <13:00>. Reconnect the Inbox in Settings and it goes out. If it is still disconnected at <18:00>, the reply won't be sent and the Ticket comes back to you.",
     );

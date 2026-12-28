@@ -1,3 +1,4 @@
+import type { ActionState } from "../db/schema";
 import type { RejectReason } from "../ledger/audit-entries";
 import type { DecideRunResult } from "./decide-run";
 import { EDITED_REPLY_MAX_CHARS } from "./reply-edit";
@@ -103,6 +104,9 @@ export function rejectedBanner(
   };
 }
 
+/** States only a claimed Action reaches (a failed one may not have been claimed, but then the Ticket has moved on). */
+const isClaimed = (state: ActionState) => state === "executing" || state === "succeeded" || state === "unknown";
+
 export type ResultBanner = { kind: "approved"; banner: ApprovedBanner } | { kind: "rejected"; banner: RejectedBanner };
 
 /**
@@ -129,7 +133,8 @@ export function resultBanner(
         ...view,
         edited: card.actions.some((a) => a.editedText !== null),
         steps: card.planSteps.map((step) => step.title),
-        hasOrder: card.snapshot !== null,
+        // The executor re-checks the order only before the Run's first claim.
+        hasOrder: card.snapshot !== null && !card.actions.some((a) => isClaimed(a.state)),
         replyWaiting: deferred?.deferredSince ? { since: deferred.deferredSince, hours: view.replyDeferralHours } : null,
       }),
     };
