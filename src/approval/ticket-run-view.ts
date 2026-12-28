@@ -7,8 +7,8 @@ import { latestRouteForTickets, runsForTicket, type TicketRun } from "../ledger/
 import type { StorePolicy } from "../store/policy";
 import type { NeedsYouAction, Settlement } from "./needs-you";
 import { runCard, type RunCard } from "./run-card";
-import { actionFates, type ActionFate, type HistoryAction, type Rejection } from "./run-history";
-import { NEEDS_YOU_ACTION_COLUMNS } from "./ticket-actions";
+import { actionFates, type ActionFate, type HistoryAction, type HistoryContext, type Rejection } from "./run-history";
+import { HISTORY_ACTION_COLUMNS, NEEDS_YOU_ACTION_COLUMNS } from "./ticket-actions";
 
 export interface TicketRunView {
   /** The approval card of the Ticket's latest Run; null before its first Run. */
@@ -52,20 +52,7 @@ export async function ticketRunView(input: {
     auditTrailForTicket({ db, ticketId }),
     resolutionsForTickets({ db, ticketIds: [ticketId] }),
     runsForTicket({ db, ticketId, now: input.now, traceRetentionDays: input.traceRetentionDays }),
-    db
-      .select({
-        id: actions.id,
-        runId: actions.runId,
-        kind: actions.kind,
-        state: actions.state,
-        withdrawnBecause: actions.withdrawnBecause,
-        changedFields: actions.changedFields,
-        retryOfActionId: actions.retryOfActionId,
-        reconcileResult: actions.reconcileResult,
-      })
-      .from(actions)
-      .where(eq(actions.ticketId, ticketId))
-      .orderBy(asc(actions.seq)),
+    db.select(HISTORY_ACTION_COLUMNS).from(actions).where(eq(actions.ticketId, ticketId)).orderBy(asc(actions.seq)),
   ]);
   const latestRunId = latest.get(ticketId)?.runId;
   const card = latestRunId ? await runCard({ db, runId: latestRunId, policy: input.policy }) : null;
@@ -108,7 +95,7 @@ export async function ticketRunView(input: {
 
 function historyByRun(
   rows: readonly (HistoryAction & { runId: string })[],
-  ctx: Parameters<typeof actionFates>[1],
+  ctx: HistoryContext,
 ): Map<string, ActionFate[]> {
   const byRun = new Map<string, HistoryAction[]>();
   for (const { runId, ...action } of rows) byRun.set(runId, [...(byRun.get(runId) ?? []), action]);

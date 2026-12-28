@@ -19,6 +19,18 @@ export const NEEDS_YOU_ACTION_COLUMNS = {
   deferredSince: actions.deferredSince,
 };
 
+/** The columns an Action is read with for the Ticket's history, by Run. */
+export const HISTORY_ACTION_COLUMNS = {
+  id: actions.id,
+  runId: actions.runId,
+  kind: actions.kind,
+  state: actions.state,
+  withdrawnBecause: actions.withdrawnBecause,
+  changedFields: actions.changedFields,
+  retryOfActionId: actions.retryOfActionId,
+  reconcileResult: actions.reconcileResult,
+};
+
 /**
  * Whether an earlier Run's change or reply on the Ticket is still going out (`approved` or
  * `executing`), so a new Run should wait and read the thread after it.
