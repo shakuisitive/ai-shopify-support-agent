@@ -69,7 +69,7 @@ A view of **Tickets** by status in the sidebar: **Awaiting approval**, **Needs y
 _Avoid_: Folder, view, bucket
 
 **Sweep**:
-The worker's periodic check, run every few seconds, that starts approved **Actions**, picks up customer **Messages** no **Run** has handled, and turns an Action left running too long into one whose outcome is unclear. It is the only way an **Operator**'s approval reaches execution.
+The worker's periodic check, run on a fixed interval, that starts approved **Actions**, picks up customer **Messages** no **Run** has handled and **Tickets** owed a fresh Run after a **Stale** plan, turns an Action left running too long into one whose outcome is unclear, and checks such outcomes again in the store or the **Inbox**. It is the only way an **Operator**'s approval reaches execution.
 _Avoid_: Cron, scheduler, poller
 
 **Stale**:

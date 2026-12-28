@@ -49,7 +49,7 @@ Checks: `npm run typecheck`, `npm run lint`, `npm test`, `npm run eval:replay`. 
 3. **Approval plans wait for the Operator.** A refund, a cancellation or an address change is on the Approval Route. The Ticket waits in the Awaiting approval queue with a card showing the plan, the reply and the checks behind it. The Operator approves, edits the reply and approves, or rejects with a reason. The plan is approved or rejected as a whole. Escalated Tickets go to Needs you with no plan.
 4. **Approve, then the sweep.** Approving only records the decision. Every `SWEEP_SECONDS` the worker's sweep finds approved plans and starts them, so the work begins within one sweep. Before anything changes, the order is read again and compared with the Snapshot. If it changed, or the refund window closed, the plan goes stale and the agent runs once more on the fresh facts; if that plan goes stale too, the Ticket goes to the Operator. Otherwise the store change runs first, then the reply is sent, and the Ticket is answered. A cancellation is polled until Shopify finishes it, for up to `CANCEL_POLL_MAX_SECONDS`.
 5. **Unclear outcomes come back.** Every Action runs at most once. If a call ends without a clear answer, or an Action stays running past `EXECUTION_TIMEOUT_SECONDS` (say the worker stopped mid-call), its outcome is unclear. The app first checks Shopify or Gmail itself. If that can't settle it, the reply is held back and the Ticket goes to Needs you, where the Operator checks the store and answers **It happened** or **It didn't happen**. Nothing is ever retried blind.
-6. **Retry send.** A reply that failed to send can be sent again with **Retry send**. It goes out as a new Action with a new id, after the order is read again if the Run used one.
+6. **Retry send.** A reply that failed to send can be sent again with **Retry send**. It goes out as a new Action with a new id. The order isn't read again and a change that already ran isn't run again.
 7. **A disconnected Inbox.** An approved reply waits while the Inbox is disconnected and goes out once it is connected again. If the customer writes again first, the waiting reply is withdrawn and the agent runs on the new Message. After `REPLY_DEFERRAL_HOURS` the reply counts as failed and the Ticket goes to the Operator.
 8. **The history.** The Checks tab on each Ticket lists every Run with its cost and trace link, and the Ticket's history: each Action's state changes, the Operator's decisions, edits and retries, and each check, with who acted and when.
 9. **Keyboard.** With a plan waiting, A approves, E edits the reply and R opens the reject row. J and K open the next and previous Ticket in the list. The keys do nothing while you type in a text field.
@@ -59,8 +59,8 @@ From approve to answered:
 ```mermaid
 flowchart LR
   A[Operator approves] --> B[Sweep starts it<br/>within SWEEP_SECONDS]
-  B --> C{Order still matches<br/>the Snapshot?}
-  C -- no --> D[Plan goes stale,<br/>agent runs again]
+  B --> C{Order unchanged and<br/>refund window open?}
+  C -- no --> D[Plan goes stale,<br/>agent runs once more]
   C -- yes --> E[Store change]
   E -- done --> F[Reply sent] --> G[Answered]
   E -- unclear --> H[Checked in the store, else<br/>It happened / It didn't happen]

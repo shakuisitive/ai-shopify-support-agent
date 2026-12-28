@@ -1,6 +1,6 @@
 # The worker's sweep is the only path from approve to execution
 
-Approving a plan in the web app only records the decision: the Actions move to `approved` with an audit entry, in one transaction. The web app sends no jobs. The worker's sweep, which runs every `SWEEP_SECONDS` (default 30, 5 in development), sends `executeRun` for every Run with an `approved` Action and none `executing`, on every pass. The same sweep already picks up lost jobs, stuck Actions and unhandled Messages, so approvals take the same road. A duplicate send is harmless: the executor claims each Action with a conditional state update before any outside call (ADR 0005), so a second job finds nothing to claim.
+Approving a plan in the web app only records the decision: the Actions move to `approved` with an audit entry, in one transaction. The web app sends no jobs. The worker's sweep, which runs every `SWEEP_SECONDS` (default 30, 5 in development), sends `executeRun` for every Run with an `approved` Action and none `executing`, on every pass, except a Run whose reply is waiting for a disconnected Inbox. The same sweep already picks up lost jobs, stuck Actions and unhandled Messages, so approvals take the same road. A duplicate send is harmless: the executor claims each Action with a conditional state update before any outside call (ADR 0005), so a second job finds nothing to claim.
 
 ## Considered Options
 
