@@ -35,9 +35,13 @@ const actionState = z.enum(ACTION_STATES);
 const ticketStatus = z.enum(TICKET_STATUSES);
 const uuid = z.uuid();
 
+/** Why an Operator rejected a Run's plan, picked from a fixed list. */
+export const REJECT_REASONS = ["wrong_amount_or_items", "policy_disallows", "will_reply_myself", "other"] as const;
+export type RejectReason = (typeof REJECT_REASONS)[number];
+
 /**
- * What an outside call returned for an Action, or the evidence reconcile found. Every field is
- * optional; nothing else is accepted.
+ * What an outside call returned for an Action, the evidence reconcile found, or why an Operator
+ * rejected it. Every field is optional; nothing else is accepted.
  */
 const actionStateDetail = z.strictObject({
   gmailMessageId: z.string().min(1).optional(),
@@ -46,6 +50,8 @@ const actionStateDetail = z.strictObject({
   /** The outside call's error, as it reported it. */
   error: z.string().min(1).optional(),
   reconcileEvidence: z.record(z.string(), z.json()).optional(),
+  /** Only on an Operator's move to `rejected`. */
+  rejectReason: z.enum(REJECT_REASONS).optional(),
 });
 export type ActionStateDetail = z.infer<typeof actionStateDetail>;
 
@@ -118,6 +124,10 @@ const entrySchema = z
     }
     if (entry.kind === "send_retried" && entry.actionId === entry.relatedActionId) {
       ctx.addIssue({ code: "custom", path: ["relatedActionId"], message: "a retry is a new Action, not the failed one" });
+    }
+    const operatorRejects = entry.kind === "action_state" && entry.actor === "operator" && entry.toState === "rejected";
+    if (entry.kind === "action_state" && entry.detail?.rejectReason && !operatorRejects) {
+      ctx.addIssue({ code: "custom", path: ["detail", "rejectReason"], message: "a reject reason belongs on an Operator's rejection" });
     }
     if (entry.kind === "reply_edited" && entry.fromState !== entry.toState) {
       ctx.addIssue({ code: "custom", path: ["toState"], message: "a reply edit leaves the Action's state as it was" });

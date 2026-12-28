@@ -217,6 +217,40 @@ describe("appendAuditEntry and auditTrailForTicket", () => {
     ]);
   });
 
+  it("keeps an Operator's reject reason with the note, and refuses an unknown reason or one on any other move", async () => {
+    await addTicket();
+    await addActionRows(db(), { ticketId: TICKET, runId: await addRun(), ids: [ACTION] });
+    const operatorId = await addOperator("Sam Rivera", "sam@demo-store.test");
+    const moved = (toState: "rejected" | "approved", rejectReason: string) =>
+      appendAuditEntry({
+        db: db(),
+        entry: {
+          kind: "action_state",
+          at: at(1),
+          ticketId: TICKET,
+          actionId: ACTION,
+          actor: "operator",
+          operatorId,
+          fromState: "awaiting_approval",
+          toState,
+          note: "Customer asked for store credit instead",
+          detail: { rejectReason: rejectReason as never },
+        },
+      });
+
+    await expect(moved("rejected", "too_expensive")).rejects.toThrow();
+    await expect(moved("approved", "other")).rejects.toThrow();
+    await moved("rejected", "policy_disallows");
+
+    expect(await auditTrailForTicket({ db: db(), ticketId: TICKET })).toEqual([
+      expect.objectContaining({
+        toState: "rejected",
+        note: "Customer asked for store credit instead",
+        detail: { rejectReason: "policy_disallows" },
+      }),
+    ]);
+  });
+
   it("refuses detail on a Ticket status entry", async () => {
     await addTicket();
     await expect(
