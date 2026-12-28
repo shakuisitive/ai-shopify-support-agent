@@ -1,6 +1,6 @@
 import { ROUTES, type Route } from "../../../src/agent/result";
 import { QUEUES, type Queue } from "../../../src/inbox/queries";
-import type { ListKeys } from "../../../src/approval/keyboard-keys";
+import type { ListNeighbours } from "../../../src/approval/keyboard-keys";
 
 export const QUEUE_LABEL: Record<Queue, string> = {
   awaiting_approval: "Awaiting approval",
@@ -71,7 +71,7 @@ export function listNeighbours(input: {
   selectedTicketId: string | null;
   queue: Queue;
   route: RouteFilter;
-}): ListKeys {
+}): ListNeighbours {
   const { ticketIds, queue, route } = input;
   const at = input.selectedTicketId === null ? -1 : ticketIds.indexOf(input.selectedTicketId);
   const link = (index: number) => {

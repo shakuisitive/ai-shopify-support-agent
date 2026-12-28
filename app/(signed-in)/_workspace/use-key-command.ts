@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { keyCommand, type CardKeys, type KeyCommand, type ListKeys } from "../../../src/approval/keyboard-keys";
+import { keyCommand, type CardKeys, type KeyCommand, type ListNeighbours } from "../../../src/approval/keyboard-keys";
 
 /**
  * Listens for the workspace keys on the whole page and runs the command `keyCommand` picks from
  * `state`, which is read fresh on each press. A key that does something has its default stopped,
  * so the letter never lands in an editor it just opened.
  */
-export function useKeyCommand(state: { card?: CardKeys | null; list?: ListKeys | null }, run: (command: KeyCommand) => void) {
+export function useKeyCommand(state: { card?: CardKeys | null; list?: ListNeighbours | null }, run: (command: KeyCommand) => void) {
   const latest = useRef({ state, run });
   useEffect(() => {
     latest.current = { state, run };

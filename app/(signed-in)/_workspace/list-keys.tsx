@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import type { ListKeys as Neighbours } from "../../../src/approval/keyboard-keys";
+import type { ListNeighbours } from "../../../src/approval/keyboard-keys";
 import { useKeyCommand } from "./use-key-command";
 
 const HINTS: readonly [keys: string[], words: string][] = [
@@ -15,7 +15,7 @@ const HINTS: readonly [keys: string[], words: string][] = [
  * J and K open the next and previous Ticket of the list as shown, and a quiet line at the foot of
  * the list names the keys.
  */
-export function ListKeys({ previous, next }: Neighbours) {
+export function ListKeys({ previous, next }: ListNeighbours) {
   const router = useRouter();
   useKeyCommand({ list: { previous, next } }, (command) => {
     if (typeof command === "object") router.push(command.go);

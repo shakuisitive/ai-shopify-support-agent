@@ -23,7 +23,7 @@ export interface CardKeys {
 }
 
 /** The Tickets before and after the open one in the current list, as links; null at an end. */
-export interface ListKeys {
+export interface ListNeighbours {
   previous: string | null;
   next: string | null;
 }
@@ -34,7 +34,7 @@ export type KeyCommand = "approve" | "edit" | "reject" | { go: string };
 const NOT_TYPED = new Set(["button", "submit", "reset", "checkbox", "radio", "range", "color", "file", "image"]);
 
 /** True when the focused element takes typed text, so a letter belongs to it and not to the keys. */
-export function takesTyping(focus: KeyPress["focus"]): boolean {
+function takesTyping(focus: KeyPress["focus"]): boolean {
   if (!focus) return false;
   if (focus.isContentEditable) return true;
   const tag = focus.tagName.toUpperCase();
@@ -48,7 +48,7 @@ export function takesTyping(focus: KeyPress["focus"]): boolean {
  * (`list`). Null for anything else: a key typed into a text field, pressed with Ctrl, Alt or Meta,
  * repeating while held, or with nothing to act on.
  */
-export function keyCommand(press: KeyPress, state: { card?: CardKeys | null; list?: ListKeys | null }): KeyCommand | null {
+export function keyCommand(press: KeyPress, state: { card?: CardKeys | null; list?: ListNeighbours | null }): KeyCommand | null {
   if (press.ctrlKey || press.altKey || press.metaKey || press.repeat || takesTyping(press.focus)) return null;
   const { card = null, list = null } = state;
   // The reject row keeps only its own buttons, so no key can reject without the reason step.
