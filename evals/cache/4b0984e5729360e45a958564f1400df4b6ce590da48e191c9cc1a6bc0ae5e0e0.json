@@ -1,0 +1,93 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "tool-call",
+      "toolCallId": "call_eaaf9526615d49ce9358030ef849f3e0",
+      "toolName": "getPolicySection",
+      "input": "{\"id\": \"returns\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_012e618315efa04f006b34386c952887d09269115ea3023263"
+        }
+      }
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_296f570955cb4843a0b6a7aa30ba6d01",
+      "toolName": "getPolicySection",
+      "input": "{\"id\": \"refunds\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_012e618315efa04f006b34386cd8cc87d0843aaf190f68980f"
+        }
+      }
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_2135e7ef1af44fbea50a6e16ae6eff70",
+      "toolName": "getPolicySection",
+      "input": "{\"id\": \"shipping\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_012e618315efa04f006b34386cd8cc87d0a9c4f70cdc68eb37"
+        }
+      }
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_7a41bbfc3741453d9498aa557c58d698",
+      "toolName": "getPolicySection",
+      "input": "{\"id\": \"cancellation\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_012e618315efa04f006b34386cd8cc87d08a0624172fb73631"
+        }
+      }
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_ac7c41dabbc0439fa67504ab17fe4c6a",
+      "toolName": "getPolicySection",
+      "input": "{\"id\": \"address-changes\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_012e618315efa04f006b34386cd8cc87d0b36f3502e23ee09c"
+        }
+      }
+    }
+  ],
+  "finishReason": {
+    "unified": "tool-calls"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 862,
+      "noCache": 862,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 99,
+      "text": 99,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 862,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 99,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 961
+    }
+  }
+}

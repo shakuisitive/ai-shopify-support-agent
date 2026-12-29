@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Bob, your refund of $32.00 for 1 Linen Apron has been made to your original payment method.\",\"citedSectionIds\":[\"returns\",\"refunds\"],\"rationale\":\"The planned action confirms the $32.00 refund for one Linen Apron was completed. The cited Returns and Refunds sections were read for the damaged-item return and refund context.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0d3b856f92a7e6f0006b3437ee429c87d0bf1892d040843951",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Bob, your refund of $32.00 for 1 Linen Apron has been made to your original payment method.\",\"citedSectionIds\":[\"returns\",\"refunds\"],\"rationale\":\"The planned action confirms the $32.00 refund for one Linen Apron was completed. The cited Returns and Refunds sections were read for the damaged-item return and refund context.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1160,
+      "noCache": 3,
+      "cacheRead": 1066,
+      "cacheWrite": 91
+    },
+    "outputTokens": {
+      "total": 86,
+      "text": 86,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1160,
+      "input_tokens_details": {
+        "cache_write_tokens": 91,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 91
+        },
+        "cached_tokens": 1066
+      },
+      "output_tokens": 86,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1246
+    }
+  }
+}

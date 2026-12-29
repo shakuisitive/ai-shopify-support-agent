@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Bob, your two Enamel Pin Sets have shipped. Parcelway tracking shows they were picked up on December 14 and arrived at a sorting center on December 17; the latest update is “Arrived at sorting center.” You can check the tracking here: https://example.com/track/PW500301. Delivery timing depends on the carrier and your location.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The order and tracking records show both items were fulfilled and the latest carrier scan was arrival at a sorting center on December 17. The shipping section says tracking updates come from the carrier and delivery times depend on the carrier and location.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0421f25b3dcad3dc006b3437a1db4487d0a2c87625bb5b28bc",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Bob, your two Enamel Pin Sets have shipped. Parcelway tracking shows they were picked up on December 14 and arrived at a sorting center on December 17; the latest update is “Arrived at sorting center.” You can check the tracking here: https://example.com/track/PW500301. Delivery timing depends on the carrier and your location.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The order and tracking records show both items were fulfilled and the latest carrier scan was arrival at a sorting center on December 17. The shipping section says tracking updates come from the carrier and delivery times depend on the carrier and location.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1270,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1267
+    },
+    "outputTokens": {
+      "total": 142,
+      "text": 142,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1270,
+      "input_tokens_details": {
+        "cache_write_tokens": 1267,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1267
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 142,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1412
+    }
+  }
+}

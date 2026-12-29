@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Bob, your Enamel Pin Set order has shipped and is currently in transit. Parcelway’s latest update says it arrived at a sorting center; you can check for further carrier updates here: https://example.com/track/PW500301. The tracking does not show it as delivered, so the parcel your neighbor received does not appear to be identified as your order.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order details and tracking show the pin set was fulfilled, with Parcelway’s latest event showing it at a sorting center and no delivery event. The Shipping section says tracking updates come from the carrier.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_08edb7c6c03e9b5a006b3437e88a2887d090c9e910ccb5f826",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Bob, your Enamel Pin Set order has shipped and is currently in transit. Parcelway’s latest update says it arrived at a sorting center; you can check for further carrier updates here: https://example.com/track/PW500301. The tracking does not show it as delivered, so the parcel your neighbor received does not appear to be identified as your order.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order details and tracking show the pin set was fulfilled, with Parcelway’s latest event showing it at a sorting center and no delivery event. The Shipping section says tracking updates come from the carrier.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1316,
+      "noCache": 3,
+      "cacheRead": 1096,
+      "cacheWrite": 217
+    },
+    "outputTokens": {
+      "total": 136,
+      "text": 136,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1316,
+      "input_tokens_details": {
+        "cache_write_tokens": 217,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 217
+        },
+        "cached_tokens": 1096
+      },
+      "output_tokens": 136,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1452
+    }
+  }
+}

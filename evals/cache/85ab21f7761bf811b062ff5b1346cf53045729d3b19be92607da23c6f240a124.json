@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Carol, your order has been cancelled, and the payment has been refunded to your original payment method.\",\"citedSectionIds\":[\"cancellation\"],\"rationale\":\"The order was unfulfilled and paid, and the planned cancellation and refund have been carried out. The Cancellation section says an order can be cancelled before fulfillment.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_06427178f7f92453006b343829b42487d0ae7108adc8856223",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Carol, your order has been cancelled, and the payment has been refunded to your original payment method.\",\"citedSectionIds\":[\"cancellation\"],\"rationale\":\"The order was unfulfilled and paid, and the planned cancellation and refund have been carried out. The Cancellation section says an order can be cancelled before fulfillment.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1154,
+      "noCache": 3,
+      "cacheRead": 1071,
+      "cacheWrite": 80
+    },
+    "outputTokens": {
+      "total": 75,
+      "text": 75,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1154,
+      "input_tokens_details": {
+        "cache_write_tokens": 80,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 80
+        },
+        "cached_tokens": 1071
+      },
+      "output_tokens": 75,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1229
+    }
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "tool-call",
+      "toolCallId": "call_88387957c9f2461e81b7acd7fc275960",
+      "toolName": "getOrderDetails",
+      "input": "{}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_0a588515fa192f8c006b3437d8a70c87d084f5262c24b3dccd"
+        }
+      }
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_e37650d1e2ab4805ba3d7ec95dd47ea8",
+      "toolName": "getTrackingHistory",
+      "input": "{}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_0a588515fa192f8c006b3437d8c8dc87d0acaf2dd3dd00e704"
+        }
+      }
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_d526c94acc214401aa4aed537f541e83",
+      "toolName": "getPolicySection",
+      "input": "{\"id\": \"shipping\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_0a588515fa192f8c006b3437d8c8dc87d09f983a2bd36c3e22"
+        }
+      }
+    }
+  ],
+  "finishReason": {
+    "unified": "tool-calls"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 968,
+      "noCache": 968,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 59,
+      "text": 59,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 968,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 59,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1027
+    }
+  }
+}

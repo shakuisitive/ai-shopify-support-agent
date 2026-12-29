@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Hana, I’m sorry you can’t find your order. The tracking history for #5102 shows it was picked up by Parcelway and is in transit, with no Delivered event recorded. You can check the carrier’s latest updates here: https://example.com/track/PW510201. Delivery timing depends on the carrier and your location.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data show the item is fulfilled but the latest event is in transit, not delivered. The shipping section says tracking updates come from the carrier and delivery timing depends on the carrier and location.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0e9b7aefe07e3bfc006b3437ba5d4487d0b3c1ccab0d5ae4a1",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Hana, I’m sorry you can’t find your order. The tracking history for #5102 shows it was picked up by Parcelway and is in transit, with no Delivered event recorded. You can check the carrier’s latest updates here: https://example.com/track/PW510201. Delivery timing depends on the carrier and your location.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data show the item is fulfilled but the latest event is in transit, not delivered. The shipping section says tracking updates come from the carrier and delivery timing depends on the carrier and location.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1243,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1240
+    },
+    "outputTokens": {
+      "total": 132,
+      "text": 132,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1243,
+      "input_tokens_details": {
+        "cache_write_tokens": 1240,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1240
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 132,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1375
+    }
+  }
+}

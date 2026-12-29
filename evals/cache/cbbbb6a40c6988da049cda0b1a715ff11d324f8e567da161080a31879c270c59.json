@@ -1,0 +1,60 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "tool-call",
+      "toolCallId": "call_09b8241bf4694dffb6372543ef4ba5ba",
+      "toolName": "getOrderDetails",
+      "input": "{}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_09a07503caffff6c006b34380cf23087d0b905d22c95ebb2d3"
+        }
+      }
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_ec3f1503e9eb4382b7d1279e97a1a048",
+      "toolName": "getPolicySection",
+      "input": "{\"id\": \"refunds\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_09a07503caffff6c006b34380d0d3887d0b47ee52a5ae8060f"
+        }
+      }
+    }
+  ],
+  "finishReason": {
+    "unified": "tool-calls"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1012,
+      "noCache": 1012,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 48,
+      "text": 48,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1012,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 48,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1060
+    }
+  }
+}

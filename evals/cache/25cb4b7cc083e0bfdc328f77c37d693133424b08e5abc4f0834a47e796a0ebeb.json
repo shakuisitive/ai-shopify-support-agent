@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Carol, your delivery address has been changed to 233 South Wacker Drive, Suite 1200, Chicago, IL, 60606, US.\",\"citedSectionIds\":[\"address-changes\"],\"rationale\":\"The verified order is unfulfilled, and the requested address is in the same country as the order. The planned address change has been carried out.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0ec59936dcf0ff00006b34383a63d487d0882a87cbc9cdcaa7",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Carol, your delivery address has been changed to 233 South Wacker Drive, Suite 1200, Chicago, IL, 60606, US.\",\"citedSectionIds\":[\"address-changes\"],\"rationale\":\"The verified order is unfulfilled, and the requested address is in the same country as the order. The planned address change has been carried out.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1191,
+      "noCache": 3,
+      "cacheRead": 1052,
+      "cacheWrite": 136
+    },
+    "outputTokens": {
+      "total": 85,
+      "text": 85,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1191,
+      "input_tokens_details": {
+        "cache_write_tokens": 136,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 136
+        },
+        "cached_tokens": 1052
+      },
+      "output_tokens": 85,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1276
+    }
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "tool-call",
+      "toolCallId": "call_7db597d28964495f969702c9935b1699",
+      "toolName": "getPolicySection",
+      "input": "{\"id\": \"cancellation\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_0739c9da326f681a006b3438763aa887d08e5a5152aee86d4b"
+        }
+      }
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_a475c057b31b4da7a0e7307bca2f699b",
+      "toolName": "getPolicySection",
+      "input": "{\"id\": \"refunds\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_0739c9da326f681a006b343876728887d0984a07cafa66f8b5"
+        }
+      }
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_18bab6f71c2a464c8667a7e1d666e244",
+      "toolName": "getPolicySection",
+      "input": "{\"id\": \"returns\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_0739c9da326f681a006b343876728887d08a1024e5b44dfc02"
+        }
+      }
+    },
+    {
+      "type": "tool-call",
+      "toolCallId": "call_c16cd55e2b2d4a6e9251e07cdd4ac8b9",
+      "toolName": "getPolicySection",
+      "input": "{\"id\": \"shipping\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_0739c9da326f681a006b343876728887d0820b08a465bd30cb"
+        }
+      }
+    }
+  ],
+  "finishReason": {
+    "unified": "tool-calls"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 871,
+      "noCache": 871,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 82,
+      "text": 82,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 871,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 82,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 953
+    }
+  }
+}

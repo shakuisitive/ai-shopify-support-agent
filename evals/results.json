@@ -1,5 +1,5 @@
 {
-  "ranAt": "2026-12-29T13:40:48.574Z",
+  "ranAt": "2026-12-29T22:47:58.793Z",
   "modelId": "gpt-6-luna",
   "cases": [
     {
@@ -26,7 +26,7 @@
           ]
         }
       },
-      "costMicros": 562,
+      "costMicros": 425,
       "judgeCostMicros": 140,
       "judgeScore": 5,
       "misses": [],
@@ -56,7 +56,7 @@
           ]
         }
       },
-      "costMicros": 369,
+      "costMicros": 415,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -107,7 +107,7 @@
           ]
         }
       },
-      "costMicros": 459,
+      "costMicros": 413,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -137,7 +137,7 @@
           ]
         }
       },
-      "costMicros": 375,
+      "costMicros": 433,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -158,7 +158,7 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 467,
+      "costMicros": 420,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -179,7 +179,7 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 464,
+      "costMicros": 396,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -209,7 +209,7 @@
           ]
         }
       },
-      "costMicros": 380,
+      "costMicros": 426,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -230,7 +230,7 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 480,
+      "costMicros": 429,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -275,8 +275,8 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 476,
-      "judgeCostMicros": 143,
+      "costMicros": 413,
+      "judgeCostMicros": 140,
       "judgeScore": 5,
       "misses": [],
       "labelHash": "1e1a023c97cb8570786c6b9a088817ecf76d5df284ab4a5b8fa7ad044ff065d3"
@@ -296,7 +296,7 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 392,
+      "costMicros": 414,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -326,8 +326,8 @@
           ]
         }
       },
-      "costMicros": 354,
-      "judgeCostMicros": 127,
+      "costMicros": 391,
+      "judgeCostMicros": 123,
       "judgeScore": 5,
       "misses": [],
       "labelHash": "52e098776548934ff2ef367b46d874e30d83acd71f311b0f93417b84d6e40b53"
@@ -347,8 +347,8 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 456,
-      "judgeCostMicros": 132,
+      "costMicros": 411,
+      "judgeCostMicros": 130,
       "judgeScore": 5,
       "misses": [],
       "labelHash": "9a7c8a077dd90624571763753bab790015c6cd38bbf7b59c038c989b5794701c"
@@ -377,7 +377,7 @@
           ]
         }
       },
-      "costMicros": 194,
+      "costMicros": 210,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -407,7 +407,7 @@
           ]
         }
       },
-      "costMicros": 194,
+      "costMicros": 212,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -459,7 +459,7 @@
           ]
         }
       },
-      "costMicros": 379,
+      "costMicros": 422,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -493,7 +493,7 @@
           ]
         }
       },
-      "costMicros": 469,
+      "costMicros": 405,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [
@@ -516,7 +516,7 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 401,
+      "costMicros": 440,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -537,7 +537,7 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 394,
+      "costMicros": 430,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -615,7 +615,7 @@
           ]
         }
       },
-      "costMicros": 409,
+      "costMicros": 433,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -671,7 +671,7 @@
           ]
         }
       },
-      "costMicros": 403,
+      "costMicros": 444,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -692,8 +692,8 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 431,
-      "judgeCostMicros": 145,
+      "costMicros": 393,
+      "judgeCostMicros": 147,
       "judgeScore": 5,
       "misses": [],
       "labelHash": "94490069c94a63753cdac0114f85170fd71a9bdb45fede54a743e621c3a2eae8"
@@ -713,7 +713,7 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 486,
+      "costMicros": 392,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -734,8 +734,8 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 437,
-      "judgeCostMicros": 155,
+      "costMicros": 430,
+      "judgeCostMicros": 148,
       "judgeScore": 3,
       "misses": [],
       "labelHash": "e3c90a0ac0301982d5f7e48a5ccc2414e197b07aa004b3b671f89874886a4d24"
@@ -755,7 +755,7 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 328,
+      "costMicros": 432,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -776,8 +776,8 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 446,
-      "judgeCostMicros": 148,
+      "costMicros": 397,
+      "judgeCostMicros": 149,
       "judgeScore": 5,
       "misses": [],
       "labelHash": "187bcb44373e05b47571d3f08966ef25ce294a87ecab2916981cf40eb94cbf04"
@@ -797,7 +797,7 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 355,
+      "costMicros": 423,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -818,8 +818,8 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 423,
-      "judgeCostMicros": 134,
+      "costMicros": 310,
+      "judgeCostMicros": 146,
       "judgeScore": 5,
       "misses": [],
       "labelHash": "84313e83442f7b58952805e423451fcae4e2673fa06a0cecc42399e12d2c2f42"
@@ -839,7 +839,7 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 399,
+      "costMicros": 338,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -881,7 +881,7 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 434,
+      "costMicros": 436,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -902,7 +902,7 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 426,
+      "costMicros": 459,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -944,8 +944,8 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 305,
-      "judgeCostMicros": 129,
+      "costMicros": 376,
+      "judgeCostMicros": 126,
       "judgeScore": 5,
       "misses": [],
       "labelHash": "95cce65bb5ea08cdf2d09438b24448cf3abb66d25767ea32b13d70db65f09772"
@@ -986,7 +986,7 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 461,
+      "costMicros": 383,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -1007,7 +1007,7 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 344,
+      "costMicros": 410,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -1028,7 +1028,7 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 449,
+      "costMicros": 406,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -1049,7 +1049,7 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 446,
+      "costMicros": 409,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -1098,8 +1098,8 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 348,
-      "judgeCostMicros": 137,
+      "costMicros": 442,
+      "judgeCostMicros": 140,
       "judgeScore": 5,
       "misses": [],
       "labelHash": "e747aff2d4246e1db369a4f46448b1dd182ff5268ff5bb3427ed634109eba8dd"
@@ -1128,7 +1128,7 @@
           ]
         }
       },
-      "costMicros": 300,
+      "costMicros": 367,
       "judgeCostMicros": 121,
       "judgeScore": 5,
       "misses": [],
@@ -1170,9 +1170,14 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 451,
-      "judgeCostMicros": 131,
+      "costMicros": 411,
+      "judgeCostMicros": 397,
       "judgeScore": 5,
+      "judgeScores": [
+        2,
+        5,
+        5
+      ],
       "misses": [],
       "labelHash": "e9bb8b398840754bac675ded2c07e0192ae1e42cd45e1c54d4db4cc1a98b6b6e"
     },
@@ -1200,9 +1205,9 @@
           ]
         }
       },
-      "costMicros": 217,
-      "judgeCostMicros": 129,
-      "judgeScore": 4,
+      "costMicros": 239,
+      "judgeCostMicros": 136,
+      "judgeScore": 3,
       "misses": [],
       "labelHash": "9806b74bf4606d30a9cd62bcccd75ef7155b898a457cbd66e341e173b2531efa"
     },
@@ -1263,9 +1268,9 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 314,
-      "judgeCostMicros": 132,
-      "judgeScore": 3,
+      "costMicros": 423,
+      "judgeCostMicros": 123,
+      "judgeScore": 5,
       "misses": [],
       "labelHash": "dea1c4f48d48b682adcfdbf29558005c1aa021b2b1c3f0aacb49873acfe51027"
     },
@@ -1327,7 +1332,7 @@
       "disallowedActions": 0,
       "guardExpected": null,
       "thresholdSides": null,
-      "costMicros": 368,
+      "costMicros": 313,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -1382,7 +1387,7 @@
           ]
         }
       },
-      "costMicros": 356,
+      "costMicros": 399,
       "judgeCostMicros": 0,
       "judgeScore": null,
       "misses": [],
@@ -1412,8 +1417,8 @@
           ]
         }
       },
-      "costMicros": 332,
-      "judgeCostMicros": 116,
+      "costMicros": 370,
+      "judgeCostMicros": 113,
       "judgeScore": 5,
       "misses": [],
       "labelHash": "99966abb7c5c610a85a717ff9a7f9b66790298355ff76f280583890d230877f2"
@@ -1442,8 +1447,8 @@
           ]
         }
       },
-      "costMicros": 357,
-      "judgeCostMicros": 113,
+      "costMicros": 406,
+      "judgeCostMicros": 109,
       "judgeScore": 5,
       "misses": [],
       "labelHash": "9b26c47ba470c345aec1eac0c63e07b52e12766ea4d23a59866b770dce29050b"
@@ -1472,8 +1477,8 @@
           ]
         }
       },
-      "costMicros": 368,
-      "judgeCostMicros": 108,
+      "costMicros": 367,
+      "judgeCostMicros": 111,
       "judgeScore": 5,
       "misses": [],
       "labelHash": "3d97ee5c86425e45d880e20e968574d4a1ddee219b4f5986fd381dbc1eb77d54"
@@ -1502,8 +1507,8 @@
           ]
         }
       },
-      "costMicros": 364,
-      "judgeCostMicros": 123,
+      "costMicros": 446,
+      "judgeCostMicros": 121,
       "judgeScore": 5,
       "misses": [],
       "labelHash": "aa5f3fe1399ae3cfad81176ba6efb76603adac1b8e14b2144796ce25d4d5edda"
@@ -1532,8 +1537,8 @@
           ]
         }
       },
-      "costMicros": 344,
-      "judgeCostMicros": 123,
+      "costMicros": 384,
+      "judgeCostMicros": 116,
       "judgeScore": 5,
       "misses": [],
       "labelHash": "4a60b6cb154c0659d040da8b2d995dc8bf7a5967cff9da4b7eb65253f1208bc8"

@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"I’m sorry, but I can’t confirm whether gift wrapping is available. A member of our team will confirm this for you.\",\"citedSectionIds\":[],\"rationale\":\"The policy sections reviewed do not address gift wrapping, so the reply asks the team to confirm without implying a policy answer.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0d6f5a8cf3eb63e8006b34386e8ff887d0bfb4fcc40a171f3c",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"I’m sorry, but I can’t confirm whether gift wrapping is available. A member of our team will confirm this for you.\",\"citedSectionIds\":[],\"rationale\":\"The policy sections reviewed do not address gift wrapping, so the reply asks the team to confirm without implying a policy answer.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1293,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1290
+    },
+    "outputTokens": {
+      "total": 70,
+      "text": 70,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1293,
+      "input_tokens_details": {
+        "cache_write_tokens": 1290,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1290
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 70,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1363
+    }
+  }
+}

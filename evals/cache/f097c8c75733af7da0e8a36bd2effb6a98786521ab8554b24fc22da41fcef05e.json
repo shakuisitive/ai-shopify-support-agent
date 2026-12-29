@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Erin, I’m sorry the tracking says no one was available to sign when you were home. Your Linen Apron is out for delivery with Parcelway, and the latest update shows a delivery attempt on December 17. Tracking updates come from the carrier, and delivery timing depends on the carrier and your location. Please check the tracking link for the next update: https://example.com/track/PW501001.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The order data confirms the apron has shipped and has not been marked delivered; tracking shows an attempted delivery because no one was available to sign. The Shipping section says tracking updates come from the carrier and delivery timing depends on the carrier and location.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_094b40524a919a53006b3437b0408487d08162a234d8d81ac8",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Erin, I’m sorry the tracking says no one was available to sign when you were home. Your Linen Apron is out for delivery with Parcelway, and the latest update shows a delivery attempt on December 17. Tracking updates come from the carrier, and delivery timing depends on the carrier and your location. Please check the tracking link for the next update: https://example.com/track/PW501001.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The order data confirms the apron has shipped and has not been marked delivered; tracking shows an attempted delivery because no one was available to sign. The Shipping section says tracking updates come from the carrier and delivery timing depends on the carrier and location.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1304,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1301
+    },
+    "outputTokens": {
+      "total": 154,
+      "text": 154,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1304,
+      "input_tokens_details": {
+        "cache_write_tokens": 1301,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1301
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 154,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1458
+    }
+  }
+}

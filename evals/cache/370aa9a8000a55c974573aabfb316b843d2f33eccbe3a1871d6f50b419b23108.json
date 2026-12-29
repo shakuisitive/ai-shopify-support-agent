@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "tool-call",
+      "toolCallId": "call_df801cdf189444788b27fd7b8f978332",
+      "toolName": "getPolicySection",
+      "input": "{\"id\":\"address-changes\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_057f1da52c8b9435006b34383e093487d09d5cda27bdea795a"
+        }
+      }
+    }
+  ],
+  "finishReason": {
+    "unified": "tool-calls"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1125,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1122
+    },
+    "outputTokens": {
+      "total": 21,
+      "text": 21,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1125,
+      "input_tokens_details": {
+        "cache_write_tokens": 1122,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1122
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 21,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1146
+    }
+  }
+}

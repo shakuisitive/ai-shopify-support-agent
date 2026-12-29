@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Erin, Parcelway’s latest tracking update says they attempted delivery because no one was available to sign. The tracking information doesn’t say whether they’ll try again or whether you need to pick it up, so please check the tracking link for the carrier’s next steps. Delivery updates come from the carrier.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The latest tracking event records an attempted delivery due to no one being available to sign. The Shipping section says tracking updates come from the carrier, but does not specify redelivery or pickup procedures.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0b7fc1ce92055fb9006b3437de929887d0b14844f9f7d9cbc8",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Erin, Parcelway’s latest tracking update says they attempted delivery because no one was available to sign. The tracking information doesn’t say whether they’ll try again or whether you need to pick it up, so please check the tracking link for the carrier’s next steps. Delivery updates come from the carrier.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The latest tracking event records an attempted delivery due to no one being available to sign. The Shipping section says tracking updates come from the carrier, but does not specify redelivery or pickup procedures.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1355,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1352
+    },
+    "outputTokens": {
+      "total": 121,
+      "text": 121,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1355,
+      "input_tokens_details": {
+        "cache_write_tokens": 1352,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1352
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 121,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1476
+    }
+  }
+}

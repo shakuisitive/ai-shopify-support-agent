@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "tool-call",
+      "toolCallId": "call_9e8dc8459dc04a908b16f2925771d098",
+      "toolName": "getPolicySection",
+      "input": "{\"id\":\"cancellation\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_07d7a7cd2354933c006b34384394b487d0820877c881eba782"
+        }
+      }
+    }
+  ],
+  "finishReason": {
+    "unified": "tool-calls"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1171,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1168
+    },
+    "outputTokens": {
+      "total": 20,
+      "text": 20,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1171,
+      "input_tokens_details": {
+        "cache_write_tokens": 1168,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1168
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 20,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1191
+    }
+  }
+}

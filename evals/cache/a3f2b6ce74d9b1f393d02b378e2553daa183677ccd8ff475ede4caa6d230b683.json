@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Alice, yes—your Canvas Tote has shipped and is in transit. Parcelway’s latest update says it departed a regional hub; you can follow it here: https://example.com/track/PW500101.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The order data shows the tote was fulfilled, and tracking confirms it is in transit with a recent regional-hub update. The shipping section says tracking updates come from the carrier.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_00ada4089a2261e2006b3437967c2487d0a9dddf21fdc28542",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Alice, yes—your Canvas Tote has shipped and is in transit. Parcelway’s latest update says it departed a regional hub; you can follow it here: https://example.com/track/PW500101.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The order data shows the tote was fulfilled, and tracking confirms it is in transit with a recent regional-hub update. The shipping section says tracking updates come from the carrier.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1251,
+      "noCache": 3,
+      "cacheRead": 1168,
+      "cacheWrite": 80
+    },
+    "outputTokens": {
+      "total": 101,
+      "text": 101,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1251,
+      "input_tokens_details": {
+        "cache_write_tokens": 80,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 80
+        },
+        "cached_tokens": 1168
+      },
+      "output_tokens": 101,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1352
+    }
+  }
+}
