@@ -115,9 +115,9 @@ export default async function TicketPage({
             {route ? <RoutePill route={route} /> : null}
           </span>
           <StatusText status={ticket.status} stage={stage} />
-          {/* The sender shrinks first, so the title keeps its width and truncates only when it alone does not fit. */}
+          {/* The sender shrinks first, down to a few letters and an ellipsis, so the title keeps its width and truncates only when it alone does not fit. */}
           <span
-            className="ml-auto min-w-0 shrink-[1000] truncate text-sm text-slate-500"
+            className="ml-auto min-w-12 shrink-[1000] truncate text-sm text-slate-500"
             title={`${ticket.customerName ?? ticket.customerEmail} · ${ticket.customerEmail}`}
           >
             {ticket.customerName ? `${ticket.customerName} · ` : null}

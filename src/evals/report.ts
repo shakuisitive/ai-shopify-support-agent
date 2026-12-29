@@ -175,7 +175,8 @@ export interface ReportInput {
 }
 
 const day = (iso: string | Date) => (typeof iso === "string" ? iso : iso.toISOString()).slice(0, 10);
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+/** A count with its noun, "reply" becoming "replies". */
+const plural = (n: number, word: string) => `${n} ${n === 1 ? word : word.endsWith("y") ? `${word.slice(0, -1)}ies` : `${word}s`}`;
 const ids = (list: readonly string[]) => list.map((id) => `\`${id}\``).join(", ");
 
 /**

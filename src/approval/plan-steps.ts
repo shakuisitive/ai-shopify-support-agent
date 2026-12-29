@@ -17,7 +17,7 @@ export interface PlanAction {
   payload: string;
 }
 
-/** One numbered step of "If you approve, we will", in plain words written by code. */
+/** One numbered step of the plan, in plain words written by code. The heading above the steps comes from `planHeading`. */
 export interface PlanStep {
   number: number;
   actionId: string;

@@ -43,7 +43,7 @@ export type CaseScore =
       /** The Draft read every labeled Policy section; null when the label names none. */
       policySectionsHit: boolean | null;
       autoResolved: boolean;
-      /** The reply states a planned Action that changes an order as done or under way. */
+      /** The reply describes a planned Action that changes an order as still to come. */
       pendingOutcome: boolean;
       /**
        * On any Route, the reply states a refund, cancellation or address change as done that no planned

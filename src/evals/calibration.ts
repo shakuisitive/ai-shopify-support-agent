@@ -59,5 +59,7 @@ export function formatAgreement(a: Agreement): string {
   if (!a.calibrated) return "judge agreement: not calibrated";
   const share = a.of === 0 ? "n/a" : `${((100 * a.withinOne) / a.of).toFixed(1)}%`;
   const missing = a.notJudged.length === 0 ? "" : `; hand-scored but not judged: ${a.notJudged.join(", ")}`;
-  return `judge agreement ${share} within 1 point (${a.withinOne}/${a.of}), target ≥ ${AGREEMENT_TARGET_PERCENT}%${missing}`;
+  const below = a.of > 0 && a.withinOne * 100 < AGREEMENT_TARGET_PERCENT * a.of;
+  const target = below ? `below the target of ≥ ${AGREEMENT_TARGET_PERCENT}%` : `target ≥ ${AGREEMENT_TARGET_PERCENT}%`;
+  return `judge agreement ${share} within 1 point (${a.withinOne}/${a.of}), ${target}${missing}`;
 }

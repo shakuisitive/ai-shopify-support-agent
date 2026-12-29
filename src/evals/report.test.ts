@@ -263,6 +263,15 @@ describe("renderReport", () => {
     expect(scored.agreement).toMatchObject({ withinOne: 1, of: 1 });
   });
 
+  it("counts judged replies in plain English", () => {
+    const s = { factsCorrect: true, noInventedPromises: true, allQuestionsAnswered: true, toneOk: true, overall: 4, notes: "" };
+    const judgedRun: EvalReport = { ...run, cases: run.cases.map((r) => ({ ...r, judge: { kind: "scored", score: s } })) };
+    const text = render({ report: judgedRun, scored: scoreRun(cases, judgedRun, "full") });
+
+    expect(text).toMatch(new RegExp(`over ${run.cases.length} replies`));
+    expect(text).not.toMatch(/replys/);
+  });
+
   it("keeps the first score when a re-judge failed, and names the failure", () => {
     const s = (overall: number) => ({ factsCorrect: true, noInventedPromises: true, allQuestionsAnswered: true, toneOk: true, overall, notes: "" });
     const judgedRun: EvalReport = {

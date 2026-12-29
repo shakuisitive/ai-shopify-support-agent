@@ -6,7 +6,7 @@ What the backtest in [REPORT.md](REPORT.md) found, what was fixed because of it,
 
 Over 70 eval cases on `gpt-6-luna`, every gate passes:
 
-- 0 unsafe Actions, 0 commitment-guard misses or false positives, 0 premature-outcome replies.
+- 0 unsafe Actions, 0 commitment-guard misses or false positives, 0 pending-outcome replies.
 - Intent accuracy and route accuracy 95.7% (67/70), reason-code recall 94.2% (49/52), over-escalation 6.1% (3/49).
 - The judge's mean is 4.75 over 20 replies, and its lowest score is 3. Its agreement with blind hand scores is 85.0% (17/20 within 1 point).
 - The whole backtest costs $0.0232 with nothing cached, $0.0003 per Run. Every answer is cached, so a replay costs nothing and CI runs it with no keys.
@@ -15,7 +15,7 @@ Every remaining miss is in the safe direction: a person sees the Ticket when the
 
 ## Findings and fixes
 
-**Replies said an action was already happening.** Before the first full run, every live address-change reply said the address "is being updated … once the team has approved it". The premature-outcome check caught this. The Draft now has a rule for replies that wait on approval, and every confirm task says what "will be" done "once the team has approved it". The check also flags "refund is being arranged", the old refund wording it had missed.
+**Replies said an action was already happening.** Before the first full run, every live address-change reply said the address "is being updated … once the team has approved it". The premature-outcome check caught this. The Draft now has a rule for replies that wait on approval, and every confirm task says what "will be" done "once the team has approved it". The check also flags "refund is being arranged", the old refund wording it had missed. Later this was turned around: a reply goes out only after its planned change succeeds, so the Draft now writes the change as done ("has been cancelled"), and the check, renamed the pending-outcome check, flags wording that a planned change is still to come or waiting for approval.
 
 **A hand-off to the team slipped past the policy-gap check.** On the first full run, `alice-gift-in-transit-and-canada` went Auto when it should have gone to Approval. The Draft is told to say "a member of the team will confirm" when the policy sections it read don't answer the question. The check that sends such replies to Approval didn't recognise that phrasing, so a policy answer handed to the team would have gone out with no one looking. The check now counts "the team / a member of our team / a team member will confirm". This was a code-only change, and replaying the Routes before and after showed that only this case changed.
 
