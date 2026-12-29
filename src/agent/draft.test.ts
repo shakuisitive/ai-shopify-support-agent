@@ -414,6 +414,35 @@ describe("draft prompts", () => {
     expect(sent).not.toMatch(UUID);
   });
 
+  it("tells the model to give the plain fact behind a decline and to call something a policy rule only when a cited section says it", async () => {
+    const model = mockModel(textStep(validDraft));
+    await draft(input(), deps(model));
+
+    const sent = sentText(model);
+    expect(sent).toMatch(/state the plain fact behind it/);
+    expect(sent).toMatch(/Call something a Store policy rule only when a Policy section you read and cite says it/);
+  });
+
+  it.each(["outside_window", "already_refunded", "not_delivered"] as const)(
+    "does not tell the model the Store policy forbids a %s refund, which the policy may never say",
+    async (reason) => {
+      const model = mockModel(textStep(validDraft));
+      await draft(input({ route: "approval", plan: { kind: "decline_refund", reason, tools }, reasonCodes: ["policy_decline"] }), deps(model));
+
+      const sent = sentText(model);
+      expect(sent).not.toMatch(/Store policy does not allow/);
+      expect(sent).toMatch(/this refund cannot be made, because/);
+      expect(sent).toMatch(/only for what it actually says/);
+    },
+  );
+
+  it("names an already refunded decline as the fact that the items were refunded, not as a policy rule", async () => {
+    const model = mockModel(textStep(validDraft));
+    await draft(input({ route: "approval", plan: { kind: "decline_refund", reason: "already_refunded", tools }, reasonCodes: ["policy_decline"] }), deps(model));
+
+    expect(sentText(model)).toMatch(/what they asked to have refunded has already been refunded/);
+  });
+
   it("tells the model to keep Policy citations out of the reply text", async () => {
     const model = mockModel(textStep(validDraft));
     await draft(input(), deps(model));
