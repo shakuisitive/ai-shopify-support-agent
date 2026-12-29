@@ -60,6 +60,8 @@ export async function syncInbox(input: {
   db: Db;
   adapter: InboxReader;
   now: Date;
+  /** `INBOX_ONLY_TO`: when set, only mail sent to this address opens a Ticket. */
+  onlyTo?: string | null;
   /** `INBOX_BODY_MAX_CHARS`. */
   bodyMaxChars: number;
   /** Receives the one counts-only line each sync writes. */
@@ -105,7 +107,7 @@ export async function syncInbox(input: {
       const ingested = await ingestMessage({
         db: tx,
         message,
-        inbox: { address: row.address },
+        inbox: { address: row.address, onlyTo: input.onlyTo ?? null },
         bodyMaxChars: input.bodyMaxChars,
         now,
         onActivity: input.onActivity,

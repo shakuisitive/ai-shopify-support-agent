@@ -3,7 +3,7 @@ import { and, arrayContains, asc, eq, gt, max } from "drizzle-orm";
 import type { Db } from "../db/db";
 import { inbox, localInboxMessages, type InboxAdapterKind } from "../db/schema";
 import { normaliseAddress, type InboxAdapter, type InboxReader } from "./adapter";
-import { formatAddressHeader, parseAddressHeader } from "./address-header";
+import { formatAddressHeader, parseAddressHeader, parseAddressList } from "./address-header";
 import { isInboxConnected } from "./inbox-connection";
 import { refusalBeforeSending } from "./send";
 
@@ -72,6 +72,9 @@ export function localInboxAdapter(input: { db: Db; address: string; now?: () => 
         from: parseAddressHeader(row.fromHeader),
         autoSubmitted: row.autoSubmitted,
         precedence: row.precedence,
+        listId: row.listId,
+        listUnsubscribe: row.listUnsubscribe,
+        recipients: parseAddressList([row.toAddress]),
         internalDate: row.internalDate,
         rfcMessageId: row.rfcMessageId,
         references: row.references,
@@ -168,6 +171,7 @@ export interface LocalMailboxMessage {
   labels: string[];
   /** The raw `From:` header. */
   fromHeader: string;
+  /** The raw `To:` header, one address or a list. */
   toAddress: string;
   subject: string;
   textBody: string | null;
@@ -178,6 +182,10 @@ export interface LocalMailboxMessage {
   references?: string | null;
   autoSubmitted?: string | null;
   precedence?: string | null;
+  /** The `List-Id` header. */
+  listId?: string | null;
+  /** The `List-Unsubscribe` header. */
+  listUnsubscribe?: string | null;
   attachmentCount?: number;
   /** The `X-Action-Id` header. */
   actionId?: string | null;
@@ -205,6 +213,8 @@ export async function queueLocalMessage(input: {
     references: message.references ?? null,
     autoSubmitted: message.autoSubmitted ?? null,
     precedence: message.precedence ?? null,
+    listId: message.listId ?? null,
+    listUnsubscribe: message.listUnsubscribe ?? null,
     attachmentCount: message.attachmentCount ?? 0,
     actionId: message.actionId ?? null,
   });

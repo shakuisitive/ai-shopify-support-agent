@@ -330,3 +330,23 @@ export const plainMessage = (input: {
       body: { size: 0, data: utf8(input.text ?? "Hi, my order hasn't arrived yet.") },
     },
   });
+
+/** A newsletter to several recipients, with list headers, a Cc and two Delivered-To headers. */
+export const listMailMessage = message({
+  id: "18f0000000000b07",
+  payload: {
+    partId: "",
+    mimeType: "text/plain",
+    filename: "",
+    headers: topHeaders([
+      { name: "From", value: "Deals <deals@news.example.com>" },
+      { name: "To", value: '"Owner, Store" <Owner+Store@example.com>, friend@example.com' },
+      { name: "Cc", value: "Team <team@example.com>" },
+      { name: "Delivered-To", value: "owner+store@example.com" },
+      { name: "Delivered-To", value: "OWNER@example.com" },
+      { name: "List-Id", value: "Weekly deals <deals.news.example.com>" },
+      { name: "List-Unsubscribe", value: "<https://news.example.com/unsubscribe>, <mailto:leave@news.example.com>" },
+    ]),
+    body: { size: 4, data: Buffer.from("Sale", "utf8").toString("base64url") },
+  },
+});

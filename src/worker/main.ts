@@ -84,6 +84,7 @@ function poll(): Promise<void> {
       adapter: connectedInbox,
       now: new Date(),
       bodyMaxChars: env.INBOX_BODY_MAX_CHARS,
+      onlyTo: env.INBOX_ONLY_TO,
       log,
       onActivity: supersedeWaitingActions,
     });

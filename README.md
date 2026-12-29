@@ -90,8 +90,11 @@ Its settings, all optional and all listed in `.env.example`:
 | `CANCEL_POLL_MAX_SECONDS` | 120 | How long a started cancellation is polled before its outcome counts as unclear; at least 10. |
 | `EXECUTION_TIMEOUT_SECONDS` | 300 | How long an Action may stay running before the sweep calls its outcome unclear. Must be above `CANCEL_POLL_MAX_SECONDS`, or the worker refuses to start. |
 | `REPLY_DEFERRAL_HOURS` | 24 | How long an approved reply waits for a disconnected Inbox before it fails and the Ticket goes to the Operator. The web app reads it too, to show when the reply gives up. |
+| `INBOX_ONLY_TO` | empty (off) | Only mail sent to this address (in To, Cc or Delivered-To) opens a Ticket; the rest is skipped. A customer's answer in a thread that is already a Ticket always gets in. With a dedicated support inbox, leave it empty. With a personal Gmail, set a `+alias` like `name+store@example.com` and give customers that address, so personal mail never becomes a Ticket. A Google Workspace custom-domain address works like a dedicated inbox. The worker refuses to start if it isn't one valid address. |
 
 The sweep re-checks an unclear outcome it couldn't read (Shopify or Gmail down) at most once every 5 minutes. That interval is fixed, not a setting.
+
+Ingestion also skips newsletters and mailing lists (any `List-Id` or `List-Unsubscribe` header) and senders such as `noreply@` or `do-not-reply@`, alongside spam, auto-replies, bulk mail and bounces. Email reaches the app through an Inbox adapter (Gmail, or the local test inbox), so another provider such as Outlook or IMAP would be one more adapter.
 
 ## Gmail setup
 

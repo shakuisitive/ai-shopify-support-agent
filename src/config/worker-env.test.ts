@@ -32,6 +32,23 @@ describe("loadWorkerEnv", () => {
     expect(env.MODEL_ID).toBe("gpt-6-luna");
   });
 
+  it.each([undefined, ""])("leaves the support-address filter off when INBOX_ONLY_TO is %j", (value) => {
+    expect(loadWorkerEnv({ ...valid, INBOX_ONLY_TO: value }).INBOX_ONLY_TO).toBeNull();
+  });
+
+  it("keeps INBOX_ONLY_TO trimmed and lowercased, +tag included", () => {
+    expect(loadWorkerEnv({ ...valid, INBOX_ONLY_TO: " Owner+Store@Example.com " }).INBOX_ONLY_TO).toBe("owner+store@example.com");
+  });
+
+  it.each(["owner+store", "Owner <owner@example.com>", "a@b@example.com", "two@example.com, more@example.com"])(
+    "refuses to start with INBOX_ONLY_TO set to something other than one address (%j), never printing it",
+    (value) => {
+      const error = errorFor({ ...valid, INBOX_ONLY_TO: value });
+      expect(error.variables).toEqual(["INBOX_ONLY_TO"]);
+      expect(error.message).not.toContain(value);
+    },
+  );
+
   it("keeps an explicit sweep interval", () => {
     expect(loadWorkerEnv({ ...valid, SWEEP_SECONDS: "5" }).SWEEP_SECONDS).toBe(5);
   });

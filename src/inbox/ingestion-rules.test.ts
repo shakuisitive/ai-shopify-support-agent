@@ -38,12 +38,13 @@ function queue(overrides: Partial<LocalMailboxMessage> = {}) {
   });
 }
 
-function sync(options: { at?: Date; bodyMaxChars?: number } = {}) {
+function sync(options: { at?: Date; bodyMaxChars?: number; onlyTo?: string } = {}) {
   return syncInbox({
     db: db(),
     adapter: adapter(),
     now: options.at ?? minutesLater(1),
     bodyMaxChars: options.bodyMaxChars ?? 8000,
+    onlyTo: options.onlyTo ?? null,
     onActivity: ignoreActivity,
     log: (line) => logs.push(line),
   });
@@ -57,7 +58,10 @@ const noSkips = {
   bulk: 0,
   bounce: 0,
   no_sender: 0,
+  list_mail: 0,
+  no_reply_sender: 0,
   outbound_unknown_thread: 0,
+  not_to_support_address: 0,
 };
 
 async function onlyThread() {
@@ -80,6 +84,9 @@ describe("the ingestion filters", () => {
     ["a bounce from mailer-daemon", { fromHeader: "Mail Delivery Subsystem <MAILER-DAEMON@demo-store.test>" }, "bounce"],
     ["a bounce from postmaster", { fromHeader: "postmaster@demo-store.test" }, "bounce"],
     ["a From with no address", { fromHeader: "Alice Morgan" }, "no_sender"],
+    ["a newsletter with List-Unsubscribe", { listUnsubscribe: "<https://news.example.com/u>" }, "list_mail"],
+    ["a mailing list with List-Id", { listId: "<deals.news.example.com>" }, "list_mail"],
+    ["a no-reply sender", { fromHeader: "Example Bank <No-Reply+alerts@example.com>" }, "no_reply_sender"],
   ])("skips %s and counts it by reason", async (_case, overrides, reason) => {
     await queue(overrides);
 
@@ -116,6 +123,51 @@ describe("the ingestion filters", () => {
     for (const secret of ["@", "demo-store", "Bob", "Win a prize", "Where is my order", "arrived", messageId, threadId]) {
       expect(line).not.toContain(secret);
     }
+  });
+});
+
+describe("syncing with a support address set", () => {
+  const supportAddress = "owner+store@example.com";
+
+  it("opens Tickets only for mail sent to the support address and counts the rest", async () => {
+    await queue({ toAddress: "Owner <OWNER+Store@example.com>", subject: "Where is order #1001?" });
+    await queue({ toAddress: "owner@example.com", fromHeader: "Friend <friend@example.com>", subject: "Dinner?" });
+
+    expect(await sync({ onlyTo: supportAddress })).toMatchObject({
+      ingested: 1,
+      skipped: { ...noSkips, not_to_support_address: 1 },
+    });
+    expect((await listTickets({ db: db() })).map((t) => t.subject)).toEqual(["Where is order #1001?"]);
+    expect(logs[0]).toContain("not_to_support_address=1");
+  });
+
+  it("still lets in a customer's answer to our reply, which comes to the account's own address", async () => {
+    const { threadId } = await queue({ toAddress: supportAddress });
+    await sync({ onlyTo: supportAddress });
+    await queue({
+      threadId,
+      labels: ["SENT"],
+      fromHeader: `"Demo Store" <${inboxAddress}>`,
+      toAddress: "alice@demo-store.test",
+      subject: "Re: Where is my order?",
+      textBody: "It ships tomorrow.",
+      internalDate: minutesLater(10),
+    });
+    await queue({
+      threadId,
+      toAddress: inboxAddress,
+      subject: "Re: Where is my order?",
+      textBody: "Thanks, and can it come by Friday?",
+      internalDate: minutesLater(20),
+    });
+
+    expect(await sync({ at: minutesLater(21), onlyTo: supportAddress })).toMatchObject({
+      ingested: 1,
+      outbound: 1,
+      skipped: noSkips,
+    });
+    const thread = await onlyThread();
+    expect(thread.messages.map((m) => m.direction)).toEqual(["inbound", "outbound", "inbound"]);
   });
 });
 

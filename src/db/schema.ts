@@ -231,6 +231,8 @@ export const localInboxMessages = pgTable(
     references: text("references"),
     autoSubmitted: text("auto_submitted"),
     precedence: text("precedence"),
+    listId: text("list_id"),
+    listUnsubscribe: text("list_unsubscribe"),
     attachmentCount: integer("attachment_count").notNull().default(0),
     actionId: text("action_id"),
   },

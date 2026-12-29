@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import type { Db } from "../db/db";
 import { messages, tickets } from "../db/schema";
-import type { ParsedMessage, SendInput, SendResult, SentReply } from "./adapter";
+import { normaliseAddress, type ParsedMessage, type SendInput, type SendResult, type SentReply } from "./adapter";
 import { looksLikeUuid } from "./ticket-id";
 
 /**
@@ -64,6 +64,9 @@ export function sentReplyMessage(input: {
     from: { address: input.inboxAddress, name: null },
     autoSubmitted: null,
     precedence: null,
+    listId: null,
+    listUnsubscribe: null,
+    recipients: [normaliseAddress(input.send.to)],
     internalDate: input.internalDate,
     rfcMessageId: null,
     references: input.send.references,

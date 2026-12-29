@@ -7,7 +7,7 @@ import {
   type ParsedMessage,
   type SendResult,
 } from "./adapter";
-import { parseAddressHeader } from "./address-header";
+import { parseAddressHeader, parseAddressList } from "./address-header";
 import type { GmailAccessTokens } from "./gmail-access-token";
 import { decodeCharset, decodeEncodedWords } from "./mime-text";
 import { refusalBeforeSending, replyMime } from "./send";
@@ -313,6 +313,14 @@ function header(part: GmailPart, name: string): string | null {
   return part.headers?.find((h) => h.name.toLowerCase() === wanted)?.value ?? null;
 }
 
+/** Every value of the named header, in header order; a message can carry `Delivered-To` more than once. */
+function headerValues(part: GmailPart, name: string): string[] {
+  const wanted = name.toLowerCase();
+  return (part.headers ?? []).filter((h) => h.name.toLowerCase() === wanted).map((h) => h.value);
+}
+
+const RECIPIENT_HEADERS = ["To", "Cc", "Delivered-To"] as const;
+
 function charsetOf(part: GmailPart): string | null {
   const contentType = header(part, "Content-Type");
   const match = contentType ? /charset\s*=\s*"?([^";\s]+)"?/i.exec(contentType) : null;
@@ -352,6 +360,10 @@ function parseGmailMessage(message: z.infer<typeof messageSchema>): ParsedMessag
     from: from === null ? null : parseAddressHeader(from),
     autoSubmitted: header(payload, "Auto-Submitted"),
     precedence: header(payload, "Precedence"),
+    listId: header(payload, "List-Id"),
+    listUnsubscribe: header(payload, "List-Unsubscribe"),
+    // In header-name order (To, then Cc, then Delivered-To), not the order the headers appear.
+    recipients: parseAddressList(RECIPIENT_HEADERS.flatMap((name) => headerValues(payload, name))),
     internalDate: new Date(Number(message.internalDate)),
     rfcMessageId: header(payload, "Message-ID"),
     references: header(payload, "References"),

@@ -3,7 +3,7 @@ import type { Db } from "../db/db";
 import { messages, tickets, type MessageDirection, type TicketStatus, type WithdrawalReason } from "../db/schema";
 import type { ParsedMessage } from "./adapter";
 import { messageBody } from "./body";
-import { routeMessage, type SkipReason } from "./filters";
+import { routeMessage, type FilterInbox, type SkipReason } from "./filters";
 import { recordTicketOpened, transitionTicketStatus } from "./status";
 import { looksLikeUuid } from "./ticket-id";
 
@@ -32,8 +32,9 @@ export type OnActivity = (input: { db: Db; ticketId: string; because: ActivityKi
 
 /**
  * The one write path for every source of mail: Gmail sync, the local adapter, the Simulate form
- * and fixtures. Spam, mail outside the Inbox, auto-replies, bulk mail, bounces and our own
- * address's unsent mail are skipped (see {@link routeMessage}).
+ * and fixtures. Spam, mail outside the Inbox, auto-replies, bulk and list mail, no-reply senders, bounces and our own
+ * address's unsent mail are skipped (see {@link routeMessage}). With a support address set, mail
+ * not sent to it is skipped unless its thread is already a Ticket.
  *
  * A customer email in a new thread opens a Ticket in `processing`; one in a known thread adds a
  * Message and moves the Ticket back to `processing`. Every new inbound Message is unprocessed.
@@ -53,14 +54,14 @@ export type OnActivity = (input: { db: Db; ticketId: string; because: ActivityKi
 export async function ingestMessage(input: {
   db: Db;
   message: ParsedMessage;
-  inbox: { address: string };
+  inbox: FilterInbox;
   /** `INBOX_BODY_MAX_CHARS`: the cap on a Message's new content. */
   bodyMaxChars: number;
   now: Date;
   onActivity: OnActivity;
 }): Promise<IngestResult> {
   const { message, now } = input;
-  const route = routeMessage(message, input.inbox.address);
+  const route = routeMessage(message, input.inbox);
   if (route.route === "skip") return { kind: "skipped", reason: route.reason };
   const { from } = route;
   const direction = route.route;
@@ -93,6 +94,7 @@ export async function ingestMessage(input: {
       }
       if (!ticket) {
         if (direction === "outbound") return { kind: "skipped", reason: "outbound_unknown_thread" } as const;
+        if (route.route === "inbound" && route.knownThreadOnly) return { kind: "skipped", reason: "not_to_support_address" } as const;
         [ticket] = await tx
           .insert(tickets)
           .values({

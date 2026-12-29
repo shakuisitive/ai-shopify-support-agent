@@ -141,6 +141,9 @@ describe("Gmail adapter: getMessage", () => {
       from: { address: "carol+orders@demo-store.test", name: "Carol Nguyen" },
       autoSubmitted: null,
       precedence: null,
+      listId: null,
+      listUnsubscribe: null,
+      recipients: ["support@demo-store.test"],
       internalDate: new Date("2026-12-25T10:00:00Z"),
       rfcMessageId: "<CAfake0001@mail.demo-store.test>",
       references: null,
@@ -225,6 +228,16 @@ describe("Gmail adapter: getMessage", () => {
       subject: "Abwesenheitsnotiz: bin im Urlaub ☀",
       autoSubmitted: "auto-replied",
       precedence: "bulk",
+    });
+  });
+
+  it("reads List-Id and List-Unsubscribe, and every To, Cc and Delivered-To address, parsed", async () => {
+    const h = harness(messageRoute({ "18f0000000000b07": recorded.listMailMessage }));
+
+    expect(await h.adapter.getMessage("18f0000000000b07")).toMatchObject({
+      listId: "Weekly deals <deals.news.example.com>",
+      listUnsubscribe: "<https://news.example.com/unsubscribe>, <mailto:leave@news.example.com>",
+      recipients: ["owner+store@example.com", "friend@example.com", "team@example.com", "owner@example.com"],
     });
   });
 

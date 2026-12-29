@@ -42,3 +42,42 @@ export function formatAddressHeader(address: string, name: string | null): strin
   if (name === null || name.trim() === "") return address;
   return `"${name.trim().replace(/["\\]/g, "\\$&")}" <${address}>`;
 }
+
+/**
+ * The addresses in recipient headers like `To:`, `Cc:` and `Delivered-To:`, each header a
+ * comma-separated list. Commas inside quotes or angle brackets don't split. Entries without a
+ * usable address are left out, and each address is listed once, in the order first seen.
+ */
+export function parseAddressList(headers: readonly string[]): string[] {
+  const addresses = new Set<string>();
+  for (const header of headers) {
+    for (const entry of splitAddressList(header)) {
+      const parsed = parseAddressHeader(entry);
+      if (parsed) addresses.add(parsed.address);
+    }
+  }
+  return [...addresses];
+}
+
+function splitAddressList(header: string): string[] {
+  const entries: string[] = [];
+  let current = "";
+  let quoted = false;
+  let angled = false;
+  for (let i = 0; i < header.length; i++) {
+    const char = header[i]!;
+    if (quoted && char === "\\") {
+      current += char + (header[++i] ?? "");
+      continue;
+    }
+    if (char === '"' && !angled) quoted = !quoted;
+    else if (char === "<" && !quoted) angled = true;
+    else if (char === ">" && !quoted) angled = false;
+    if (char === "," && !quoted && !angled) {
+      entries.push(current);
+      current = "";
+    } else current += char;
+  }
+  entries.push(current);
+  return entries.filter((e) => e.trim() !== "");
+}

@@ -6,6 +6,11 @@ import { parseSettings } from "./parse-settings";
 const workerSettings = {
   /** The worker runs the agent, so it refuses to start without the key. */
   OPENAI_API_KEY: z.string().min(1),
+  /**
+   * The support address on a shared mailbox, like a `+alias` on a personal Gmail. When set, only mail
+   * sent to it (in To, Cc or Delivered-To) opens a Ticket; unset, every customer email does.
+   */
+  INBOX_ONLY_TO: z.string().trim().toLowerCase().pipe(z.email()).nullable().default(null),
   /** How often the sweep looks for stranded work, in seconds; at least 5, like the Inbox poll. */
   SWEEP_SECONDS: z.coerce.number().int().min(5).default(30),
   /** How long a started cancel is polled before it is `unknown`, in whole seconds; at least 10. */
