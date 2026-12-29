@@ -130,6 +130,13 @@ describe("draft", () => {
     expect(result).toMatchObject({ kind: "drafted", draft: { reply: "Hi Dana, returns are accepted within 30 days. Your code is [GIFT10]." } });
   });
 
+  it("removes a placeholder citation naming a section by id or as '<title> policy', so the customer never sees it", async () => {
+    const model = mockModel(textStep({ ...validDraft, reply: "Hi Dana, returns are accepted within 30 days. [Returns policy](returns) It ships in 2 days. [shipping]" }));
+    const result = await draft(input(), deps(model));
+
+    expect(result).toMatchObject({ kind: "drafted", draft: { reply: "Hi Dana, returns are accepted within 30 days. It ships in 2 days." } });
+  });
+
   it("runs the tools against the verified Snapshot and reports each call and every step's usage", async () => {
     const model = mockModel(
       toolStep("getTrackingHistory", {}),
@@ -367,7 +374,7 @@ describe("draft prompts", () => {
     await draft(input({ route: "approval", plan: { kind: "decline_cancel", partly: false, tools: [...ALL_TOOLS] }, reasonCodes: ["policy_decline"] }), deps(model));
 
     expect(sentText(model)).toContain(
-      "Task: Tell the customer kindly that their order has already been fulfilled, so it can no longer be cancelled under the Store policy. Read the cancellation section and cite it. Offer nothing else.",
+      "Task: Tell the customer kindly that their order has already been fulfilled, so it can no longer be cancelled under the Store policy. Read the cancellation section and cite it. First acknowledge",
     );
   });
 
@@ -380,7 +387,7 @@ describe("draft prompts", () => {
     expect(sent).toMatch(/not even the items that have not shipped yet/);
     expect(sent).not.toMatch(/kindly that their order has already been fulfilled/);
     expect(sent).toMatch(/cancellation section/);
-    expect(sent).toMatch(/Offer nothing else/);
+    expect(sent).toMatch(/Promise no refund, replacement, exception or date/);
   });
 
   const tools = [...ALL_TOOLS];
@@ -405,6 +412,41 @@ describe("draft prompts", () => {
     }
     expect(sent).not.toMatch(ISO_DATE);
     expect(sent).not.toMatch(UUID);
+  });
+
+  it("tells the model to keep Policy citations out of the reply text", async () => {
+    const model = mockModel(textStep(validDraft));
+    await draft(input(), deps(model));
+
+    expect(sentText(model)).toMatch(/never put a section title, id, link or placeholder such as \[Refunds\] in the reply/);
+  });
+
+  const declines = [
+    { plan: { kind: "decline_refund", reason: "outside_window", tools } },
+    { plan: { kind: "decline_cancel", partly: true, tools } },
+    { plan: { kind: "decline_cancel", partly: false, tools } },
+  ] as const;
+
+  it.each(declines)("tells the model to acknowledge the problem and give a next step this system supports, on Approval: $plan.kind", async ({ plan }) => {
+    const model = mockModel(textStep(validDraft));
+    await draft(input({ route: "approval", plan, reasonCodes: ["policy_decline"] }), deps(model));
+
+    const sent = sentText(model);
+    expect(sent).toMatch(/acknowledge the specific problem the customer described in one short sentence/);
+    expect(sent).toMatch(/only if a Policy section you read and cite says so/);
+    expect(sent).toMatch(/they can reply to this email/);
+    expect(sent).toMatch(/Promise no refund, replacement, exception or date/);
+    expect(sent).not.toMatch(/a member of the team will look at this/);
+  });
+
+  it.each(declines)("tells the model the team will look at a decline that was raised to Escalate: $plan.kind", async ({ plan }) => {
+    const model = mockModel(textStep(validDraft));
+    await draft(input({ route: "escalate", plan, reasonCodes: ["policy_decline", "upset_customer"] }), deps(model));
+
+    const sent = sentText(model);
+    expect(sent).toMatch(/a member of the team will look at this and get back to them/);
+    expect(sent).not.toMatch(/they can reply to this email/);
+    expect(sent).toMatch(/Promise no refund, replacement, exception or date/);
   });
 
   it("holds the fixed earlier-messages marker, and no other count, for a long Ticket", async () => {
