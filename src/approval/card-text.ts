@@ -52,3 +52,6 @@ export const formatCostMicros = (micros: number) => `$${(micros / 1_000_000).toF
 /** First and last name joined, either left out when missing. */
 export const fullName = (first: string | null | undefined, last: string | null | undefined) =>
   [first, last].filter(Boolean).join(" ");
+
+/** The heading over a Run's plan: a question while it waits for a decision, a plain record once approving is no longer possible. */
+export const planHeading = ({ approvable }: { approvable: boolean }): string => (approvable ? "If you approve, we will" : "The agent planned");

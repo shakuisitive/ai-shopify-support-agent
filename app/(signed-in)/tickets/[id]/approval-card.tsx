@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import { planHeading } from "../../../../src/approval/card-text";
 import type { OutcomeItem } from "../../../../src/approval/needs-you";
 import type { PlanStep } from "../../../../src/approval/plan-steps";
 import type { RunCard } from "../../../../src/approval/run-card";
@@ -12,21 +13,20 @@ import { REPLY_TEXT, ReplyBox } from "./reply-box";
  * waits for a person, with It happened / It didn't happen while its outcome is unclear.
  *
  * While the plan waits, the reply can be edited in place from the decision bar. Once decided, the
- * plan and reply fade under the result banner and stay readable, an edited reply marked as such.
+ * plan and reply fade under the result banner and stay readable under "The agent planned", an edited
+ * reply marked as such. The same heading shows whenever approving is no longer possible.
  */
 export function ApprovalCard({
   card,
   unsettled = [],
   decided = false,
   replyMark = null,
-  planHeading = "If you approve, we will",
 }: {
   card: RunCard;
   /** The earlier Actions nobody has settled, as `outcomeItem` words them. */
   unsettled?: readonly OutcomeItem[];
   decided?: boolean;
   replyMark?: string | null;
-  planHeading?: string;
 }) {
   return (
     <div className="space-y-5">
@@ -45,7 +45,7 @@ export function ApprovalCard({
       ) : null}
       <div className={cn("grid items-start gap-5 xl:grid-cols-2", decided && "opacity-60")}>
         <section aria-label="Plan" className="min-w-0 rounded-xl border-2 border-indigo-100 bg-indigo-50/40 p-5">
-          <h2 className="mb-3 text-xs font-semibold tracking-wide text-indigo-700 uppercase">{planHeading}</h2>
+          <h2 className="mb-3 text-xs font-semibold tracking-wide text-indigo-700 uppercase">{planHeading({ approvable: !decided })}</h2>
           <ol className="space-y-2">
             {card.planSteps.map((step) => (
               <Step key={step.actionId} step={step} />

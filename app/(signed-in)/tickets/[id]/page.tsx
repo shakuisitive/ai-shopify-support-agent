@@ -143,7 +143,6 @@ export default async function TicketPage({
                   unsettled={pending ? pending.unsettled.map((action) => outcomeItem(action, itemWords)) : []}
                   decided={!pending}
                   replyMark={decided?.kind === "approved" ? decided.banner.editedBy : null}
-                  planHeading={shown === ranPlan ? "The agent's plan" : undefined}
                 />
               ) : null}
               <div className={cn("grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem] 2xl:grid-cols-[minmax(0,1fr)_24rem]", shown && "mt-8")}>
