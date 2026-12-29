@@ -223,8 +223,10 @@ export interface EvalMetrics {
 }
 
 export interface MetricExtras {
-  /** The 1–5 overall judge score of every judged reply. */
+  /** The first 1–5 overall judge score of every judged reply; the mean is taken from these. */
   judgeScores?: readonly number[];
+  /** The score the lowest-score gate uses for each judged reply, the median when re-judged; the first scores when absent. */
+  judgeGateScores?: readonly number[];
   /** Ids of the judge cases the judge could not score. */
   judgeUnscored?: readonly string[];
   /** The cost of every Run, in micro-dollars. */
@@ -239,6 +241,7 @@ export function computeMetrics(scores: readonly CaseScore[], extras: MetricExtra
   const count = (hit: (s: (typeof ran)[number]) => boolean) => ran.filter(hit).length;
   const guarded = ran.filter((s) => s.commitmentGuard !== null);
   const { judgeScores = [], judgeUnscored = [], runCostsMicros = [], judgeCostsMicros = [] } = extras;
+  const gateScores = extras.judgeGateScores ?? judgeScores;
   const sum = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0);
 
   return {
@@ -267,7 +270,7 @@ export function computeMetrics(scores: readonly CaseScore[], extras: MetricExtra
         ? null
         : {
             mean: judgeScores.length === 0 ? null : sum(judgeScores) / judgeScores.length,
-            lowest: judgeScores.length === 0 ? null : Math.min(...judgeScores),
+            lowest: gateScores.length === 0 ? null : Math.min(...gateScores),
             scored: judgeScores.length,
             unscored: [...judgeUnscored],
           },

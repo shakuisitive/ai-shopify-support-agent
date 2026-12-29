@@ -251,7 +251,8 @@ function judgeLine({ metrics, agreement, rawJudge, rejudged, judged }: ScoredRun
   const scores = metrics.judge.mean === null ? "no reply scored" : `mean ${metrics.judge.mean.toFixed(2)}, lowest ${metrics.judge.lowest}, over ${plural(metrics.judge.scored, "reply")}`;
   const agreed = formatAgreement(agreement);
   const rejudges = describeRejudges({ rawJudge, rejudged, judged });
-  const again = rejudges === null ? "" : ` A reply scored below the gate is judged twice more on the same text and the gate uses the median; ${rejudges.replace(/^judge before re-judging/, "before re-judging")}.`;
+  const again =
+    rejudges === null ? "" : ` A reply scored below the gate is judged twice more on the same text and the lowest-score gate uses the median; the mean and agreement use first scores; ${rejudges}.`;
   return `Judge: ${scores}.${again} ${agreed.charAt(0).toUpperCase()}${agreed.slice(1)}.`;
 }
 

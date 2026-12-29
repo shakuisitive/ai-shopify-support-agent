@@ -802,6 +802,23 @@ describe("re-judging a low score", () => {
     expect(new Set(report.cases[0]!.cacheKeys).size).toBe(report.cases[0]!.cacheKeys.length);
   });
 
+  it("keeps the first score and records the failed re-judge when a re-judge call throws", async () => {
+    let call = 0;
+    const judge = new MockLanguageModelV4({
+      provider: PROVIDER,
+      modelId: MODEL_ID,
+      doGenerate: async () => {
+        call += 1;
+        if (call === 1) return answer(scoreOf(2));
+        throw new Error("rate limited");
+      },
+    });
+    const report = await runEvals({ ...metered(), cases: [BOB_REFUND], models: { agent: labeledModel(BOB_REFUND), judge }, cacheMode: "live", cacheDir: dir });
+
+    expect(report.cases[0]!.judge).toMatchObject({ kind: "scored", score: scoreOf(2), rejudgeFailure: { kind: "failed" } });
+    expect(report.cases[0]!.judge).not.toHaveProperty("rejudges");
+  });
+
   it("judges a reply at or above the gate once", async () => {
     const judge = judgeGiving(3, 1, 1);
     const report = await runEvals({ ...metered(), cases: [BOB_REFUND], models: { agent: labeledModel(BOB_REFUND), judge }, cacheMode: "live", cacheDir: dir });

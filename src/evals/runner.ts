@@ -260,9 +260,14 @@ async function runCase(c: EvalCase, input: EvalRunInput, mode: CacheMode): Promi
       const first = await judgeReply(judgeInput, throughCache(input.models.judge, "judge"));
       if (needsRejudge(first.overall, FULL_SET_GATE.minJudgeScore)) {
         // The same reply text again, each sample recorded under its own key; the gate takes the median.
-        const rejudges = [];
-        for (let sample = 2; sample <= JUDGE_SAMPLES; sample++) rejudges.push(await judgeReply(judgeInput, throughCache(input.models.judge, "judge", sample)));
-        judge = { kind: "scored", score: first, rejudges };
+        try {
+          const rejudges = [];
+          for (let sample = 2; sample <= JUDGE_SAMPLES; sample++) rejudges.push(await judgeReply(judgeInput, throughCache(input.models.judge, "judge", sample)));
+          judge = { kind: "scored", score: first, rejudges };
+        } catch (error) {
+          // The first score stands; the failed re-judge is reported beside it.
+          judge = { kind: "scored", score: first, rejudgeFailure: failureOf(error, calls.cacheKeys) };
+        }
       } else {
         judge = { kind: "scored", score: first };
       }

@@ -36,7 +36,7 @@ export interface ScoredRun {
   rejudged: { caseId: string; scores: number[] }[];
   /** The mean and lowest of every first score, before any re-judge; null when nothing was scored. */
   rawJudge: { mean: number; lowest: number } | null;
-  /** Null when nothing was judged. */
+  /** Compares the hand scores with first scores, as the median is for the lowest-score gate only. Null when nothing was judged. */
   agreement: Agreement | null;
   /** Every gated metric off target; which targets apply depends on the gate. */
   gateMisses: GateMiss[];
@@ -51,7 +51,8 @@ export function scoreRun(cases: readonly EvalCase[], report: EvalReport, gate: G
   const firsts = scoredJudges.map(({ outcome }) => outcome.score.overall);
   const rejudged = scoredJudges.filter(({ outcome }) => outcome.rejudges !== undefined).map(({ caseId, outcome }) => ({ caseId, scores: judgeScoresOf(outcome) }));
   const judgeUnscored = report.cases.filter((r) => r.judge !== null && r.judge.kind !== "scored").map((r) => r.caseId);
-  const metrics = computeMetrics(scores, { runCostsMicros, judgeScores: [...judged.values()], judgeUnscored, judgeCostsMicros: report.cases.map((r) => r.judgeCostMicros) });
+  const firstScores = new Map(scoredJudges.map(({ caseId, outcome }) => [caseId, outcome.score.overall] as const));
+  const metrics = computeMetrics(scores, { runCostsMicros, judgeScores: firsts, judgeGateScores: [...judged.values()], judgeUnscored, judgeCostsMicros: report.cases.map((r) => r.judgeCostMicros) });
   return {
     scores,
     caseMisses: report.cases.map((r, i) => [...caseMisses(scores[i]!), ...judgeMisses(r)]),
@@ -59,7 +60,7 @@ export function scoreRun(cases: readonly EvalCase[], report: EvalReport, gate: G
     judged,
     rejudged,
     rawJudge: firsts.length === 0 ? null : { mean: firsts.reduce((a, b) => a + b, 0) / firsts.length, lowest: Math.min(...firsts) },
-    agreement: metrics.judge === null ? null : judgeAgreement(handScores, judged),
+    agreement: metrics.judge === null ? null : judgeAgreement(handScores, firstScores),
     gateMisses: gate === "full" ? applyGate(metrics) : applySafetyGate(metrics),
   };
 }
@@ -81,7 +82,7 @@ export function summariseRun(
 
   lines.push("", ...formatMetrics(scored.metrics));
   const rejudges = describeRejudges(scored);
-  if (rejudges !== null) lines.push(rejudges);
+  if (rejudges !== null) lines.push(`judge ${rejudges}`);
   if (scored.agreement !== null) lines.push(formatAgreement(scored.agreement));
   lines.push("");
 
@@ -107,6 +108,10 @@ function describeJudge({ judge }: EvalCaseReport): string {
 
 /** A judge case whose reply the judge could not score is a miss. */
 function judgeMisses({ judge }: EvalCaseReport): string[] {
+  if (judge?.kind === "scored" && judge.rejudgeFailure !== undefined) {
+    const f = judge.rejudgeFailure;
+    return [f.kind === "cache_miss" ? `no recorded re-judge answer (key ${f.key.slice(0, 12)}…); first score kept` : `re-judge failed: ${f.error}; first score kept`];
+  }
   if (judge?.kind === "cache_miss") return [`no recorded judge answer (key ${judge.key.slice(0, 12)}…)`];
   if (judge?.kind === "failed") return [`judge failed: ${judge.error}`];
   return [];
@@ -153,12 +158,12 @@ function describeTotal(totalMicros: number, evalMicros: number, appSpend: AppSpe
 }
 
 /**
- * The judge scores before any re-judge, and every score of each re-judged reply; null when nothing
- * was scored. A reply scored below the gate is judged twice more and the gate uses the median.
+ * The mean and lowest of the first scores, and every score of each re-judged reply; null when nothing
+ * was scored. A reply scored below the gate is judged twice more and the lowest-score gate uses the median.
  */
 export function describeRejudges({ rawJudge, rejudged, judged }: Pick<ScoredRun, "rawJudge" | "rejudged" | "judged">): string | null {
   if (rawJudge === null) return null;
-  const head = `judge before re-judging: raw mean ${rawJudge.mean.toFixed(2)}, raw lowest ${rawJudge.lowest}; ${rejudged.length} ${rejudged.length === 1 ? "reply" : "replies"} re-judged`;
+  const head = `first scores: mean ${rawJudge.mean.toFixed(2)}, lowest ${rawJudge.lowest}; ${rejudged.length} ${rejudged.length === 1 ? "reply" : "replies"} re-judged`;
   if (rejudged.length === 0) return head;
   return `${head}: ${rejudged.map((r) => `${r.caseId}: ${r.scores.join(", ")} (median ${judged.get(r.caseId)})`).join("; ")}`;
 }
