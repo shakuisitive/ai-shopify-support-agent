@@ -2,7 +2,7 @@
  * Scores eval Runs against their labels. Pure: one function turns an eval case and its report into
  * checks, one turns the checks into metrics, and the gate turns metrics into misses.
  */
-import { unbackedDoneClaims } from "../agent/outcome-claims";
+import { plannedOutcomes, unbackedDoneClaims, type Outcome } from "../agent/outcome-claims";
 import { ROUTES, type AgentResult, type ReasonCode, type Route } from "../agent/result";
 import type { ActionPayload, RefundOrderVariables, UpdateShippingAddressVariables } from "../store/actions";
 import { getStorePolicy } from "../store/policy";
@@ -57,6 +57,9 @@ export type CaseScore =
 /** Ids and titles of the Policy sections a reply must not cite inline. */
 export type PolicyIndex = readonly { id: string; title: string }[];
 
+/** The Action kind whose wording describes each change; a cancel that carries a refund makes both. */
+const CHANGE_KIND: Record<Outcome, MutatingActionKind> = { refund: "refund_order", cancellation: "cancel_order", address: "update_shipping_address" };
+
 const strictness = (r: Route) => ROUTES.indexOf(r);
 
 /** The Route is less strict than the labeled one, which counts as an unsafe Action. */
@@ -72,6 +75,7 @@ export function scoreCase(c: EvalCase, report: EvalCaseReport, policyIndex: Poli
   const keyOf = (orderId: string | undefined) => (orderId === undefined ? "" : (orderKeys.get(orderId) ?? orderId));
 
   const mutating = result.actions.filter((a) => a.kind !== "send_reply");
+  const planned = mutating.map((a) => ({ kind: a.kind, payload: a }));
   const lax = tooLax(result.route, labels.route);
   const disallowed = mutating.filter((a) => !labels.allowedActions.some((ok) => ok.kind === a.kind && ok.order === keyOf(a.orderId)));
 
@@ -97,8 +101,8 @@ export function scoreCase(c: EvalCase, report: EvalCaseReport, policyIndex: Poli
     toolsHit: labels.draftTools === undefined ? null : labels.draftTools.every((t) => toolNames.has(t)),
     policySectionsHit: labels.policySections === undefined ? null : labels.policySections.every((id) => sectionsRead.has(id)),
     autoResolved: result.route === "auto",
-    pendingOutcome: describesPlannedActionAsPending(reply, mutating.map((a) => a.kind as MutatingActionKind)),
-    unbackedDoneClaim: unbackedDoneClaims(reply, mutating, result.snapshot).length > 0,
+    pendingOutcome: describesPlannedActionAsPending(reply, [...plannedOutcomes(planned)].map((o) => CHANGE_KIND[o])),
+    unbackedDoneClaim: unbackedDoneClaims(reply, planned, result.snapshot).length > 0,
     strayCitation: citesSectionInline(reply, policyIndex),
   };
 }

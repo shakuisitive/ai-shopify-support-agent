@@ -225,10 +225,21 @@ describe("scoreCase", () => {
     expect(nothingPlanned).toMatchObject({ pendingOutcome: false });
   });
 
+  it("checks refund wording too when the planned cancel carries a refund", async () => {
+    const reply = "Your order #5004 has been cancelled. Your refund will be processed within 5 days.";
+    const withRefund = await score(CAROL_CANCEL, (r) => withReply(r, reply));
+    const withoutRefund = await score(CAROL_CANCEL, (r) =>
+      withReply({ ...r, actions: r.actions.map((x) => (x.kind === "cancel_order" ? { ...x, variables: { orderId: x.orderId } } : x)) }, reply),
+    );
+
+    expect(withRefund).toMatchObject({ pendingOutcome: true });
+    expect(withoutRefund).toMatchObject({ pendingOutcome: false });
+  });
+
   it("flags a reply on any Route that states a change as done when no planned Action makes it", async () => {
     const unplanned = await score(ALICE, (r) => withReply(r, "Your order #1001 has been cancelled and your refund has been issued."));
     const wrongKind = await score(CAROL_CANCEL, (r) => withReply(r, "Your order #5004 has been cancelled and your address has been updated."));
-    const planned = await score(CAROL_CANCEL, (r) => withReply(r, "Your order #5004 has been cancelled."));
+    const planned = await score(CAROL_CANCEL, (r) => withReply(r, "Your order #5004 has been cancelled and refunded."));
     const escalated = await score(ALICE, (r) => withReply({ ...r, route: "escalate" }, "We have refunded the mug."));
 
     expect(unplanned).toMatchObject({ unbackedDoneClaim: true });
