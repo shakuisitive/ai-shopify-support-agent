@@ -11,7 +11,7 @@ The agent is tested against 76 labeled support emails. Every case was labeled be
 - 0 unsafe Actions, and the date-promise guard had no misses and no false positives.
 - Intent accuracy 97.4%, route accuracy 94.7%, reason-code recall 94.8%, over-escalation 8.2%. Every miss sends a Ticket to a person, never a wrong reply.
 - Mail that isn't from a customer (a tracking report, a social network notification, a bank login alert, a job alert, a shop's newsletter) is flagged `not_customer` by Classify and goes to the Operator with the `not_a_customer` reason, with no order lookup and no reply. A sixth case checks that a real customer writing from a notifications-style address is still treated as a customer.
-- An LLM judge scores the replies. It agrees with blind hand scores on 15 of 19 replies. A reply it scores below 3 is judged twice more on the same text and the gate uses the median of the three; the report shows all three scores.
+- An LLM judge scores the replies. It agrees with blind hand scores on 14 of 19 replies, below the 80% target. A reply it scores below 3 is judged twice more on the same text and the lowest-score gate uses the median of the three, while the mean and the agreement use first scores; the report shows all three scores.
 - A full run costs $0.02. Every answer is cached, so `npm run eval:replay` re-checks all 76 offline for $0.
 
 Numbers: [evals/REPORT.md](evals/REPORT.md). What the backtest caught and what is still weak: [evals/FINDINGS.md](evals/FINDINGS.md).

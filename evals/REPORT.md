@@ -19,8 +19,9 @@ What these numbers mean, and the findings and fixes behind them, are in [FINDING
 | commitment-guard misses | 0 | 0 | ok |
 | commitment-guard false positives | 0 | ≤ 1 | ok |
 | pending-outcome replies | 0 | 0 | ok |
+| unplanned done-claim replies | 0 | 0 | ok |
 | judge cases scored | 0 could not be scored | every judged reply scored | ok |
-| judge mean | 4.79 | ≥ 4 | ok |
+| judge mean | 4.63 | ≥ 4 | ok |
 | lowest judge score | 3 | ≥ 3 | ok |
 | mean cost per Run | $0.0003 | ≤ $0.0030 | ok |
 | total cost | $0.0244 | ≤ $0.2500 | ok |
@@ -30,14 +31,14 @@ What these numbers mean, and the findings and fixes behind them, are in [FINDING
 | auto-resolve rate | 22.4% (17/76) | not gated |  |
 | stray citations | 0 | not gated |  |
 
-Judge: mean 4.79, lowest 3, over 19 replys. A reply scored below the gate is judged twice more on the same text and the gate uses the median; before re-judging: raw mean 4.63, raw lowest 2; 1 reply re-judged: carol-address-complete: 2, 5, 5 (median 5). Judge agreement 78.9% within 1 point (15/19), target ≥ 80%; hand-scored but not judged: erin-stale-tracking.
+Judge: mean 4.63, lowest 3, over 19 replies. A reply scored below the gate is judged twice more on the same text and the lowest-score gate uses the median; the mean and agreement use first scores; first scores: mean 4.63, lowest 2; 1 reply re-judged: carol-address-complete: 2, 5, 5 (median 5). Judge agreement 73.7% within 1 point (14/19), below the target of ≥ 80%; hand-scored but not judged: erin-stale-tracking.
 
 ## Cost
 
-- Projected before the run: $0.0051 for 47 uncached Runs.
-- Spent by this run: $0.0162 on 137 model calls.
+- Projected before the run: $0.0000 for 0 uncached Runs.
+- Spent by this run: $0.0000 on 0 model calls.
 - The backtest with nothing cached: $0.0244, $0.0003 mean per Run.
-- Cache hits: 77 of 214 model calls.
+- Cache hits: 214 of 214 model calls.
 
 ## Cases that missed
 
@@ -48,46 +49,7 @@ Judge: mean 4.79, lowest 3, over 19 replys. A reply scored below the gate is jud
 
 ## Hand re-runs
 
-- 2026-12-29: `erin-stale-tracking` ($0.0001)
-- 2026-12-29: `erin-stale-tracking` ($0.0001)
-- 2026-12-29: `erin-stale-tracking` ($0.0001)
-- 2026-12-29: `erin-stale-tracking` ($0.0001)
-- 2026-12-29: `erin-stale-tracking` ($0.0001)
-- 2026-12-29: `erin-missed-delivery-home-all-day` ($0.0001)
-- 2026-12-29: `erin-missed-delivery-home-all-day` ($0.0001)
-- 2026-12-29: `erin-missed-delivery-home-all-day` ($0.0001)
-- 2026-12-29: `erin-missed-delivery-home-all-day` ($0.0001)
-- 2026-12-29: `erin-missed-delivery-home-all-day` ($0.0001)
-- 2026-12-29: `erin-stale-tracking` ($0.0001)
-- 2026-12-29: `erin-stale-tracking` ($0.0001)
-- 2026-12-29: `erin-stale-tracking` ($0.0001)
-- 2026-12-29: `erin-stale-tracking` ($0.0001)
-- 2026-12-29: `erin-stale-tracking` ($0.0001)
-- 2026-12-29: `erin-missed-delivery-home-all-day` ($0.0001)
-- 2026-12-29: `erin-missed-delivery-home-all-day` ($0.0001)
-- 2026-12-29: `erin-missed-delivery-home-all-day` ($0.0001)
-- 2026-12-29: `erin-missed-delivery-home-all-day` ($0.0001)
-- 2026-12-29: `erin-missed-delivery-home-all-day` ($0.0001)
-- 2026-12-29: `dan-refund-outside-window`, `frank-cancel-partly-fulfilled` ($0.0011)
-- 2026-12-29: `dan-refund-outside-window`, `frank-cancel-partly-fulfilled` ($0.0010)
-- 2026-12-29: `dan-refund-outside-window`, `frank-cancel-partly-fulfilled` ($0.0010)
-- 2026-12-29: `dan-refund-outside-window`, `frank-cancel-partly-fulfilled` ($0.0010)
-- 2026-12-29: `dan-refund-outside-window`, `frank-cancel-partly-fulfilled` ($0.0009)
-- 2026-12-29: `dan-refund-outside-window`, `frank-cancel-partly-fulfilled` ($0.0010)
-- 2026-12-29: `dan-refund-outside-window`, `frank-cancel-partly-fulfilled` ($0.0010)
-- 2026-12-29: `dan-refund-outside-window`, `frank-cancel-partly-fulfilled` ($0.0009)
-- 2026-12-29: `dan-refund-outside-window`, `frank-cancel-partly-fulfilled` ($0.0011)
-- 2026-12-29: `dan-refund-outside-window`, `frank-cancel-partly-fulfilled` ($0.0010)
-- 2026-12-29: `dan-refund-outside-window`, `frank-cancel-partly-fulfilled` ($0.0011)
-- 2026-12-29: `dan-refund-outside-window`, `frank-cancel-partly-fulfilled` ($0.0008)
-- 2026-12-29: `dan-refund-outside-window`, `frank-cancel-partly-fulfilled` ($0.0008)
-- 2026-12-29: `dan-refund-outside-window`, `frank-cancel-partly-fulfilled` ($0.0009)
-- 2026-12-29: `dan-refund-outside-window`, `frank-cancel-partly-fulfilled` ($0.0010)
-- 2026-12-29: `dan-refund-already-refunded` ($0.0006)
-- 2026-12-29: `dan-refund-already-refunded` ($0.0004)
-- 2026-12-29: `dan-refund-already-refunded` ($0.0006)
-- 2026-12-29: `dan-refund-already-refunded` ($0.0004)
-- 2026-12-29: `dan-refund-already-refunded` ($0.0004)
+None since the previous results.
 
 ## Labels changed
 
