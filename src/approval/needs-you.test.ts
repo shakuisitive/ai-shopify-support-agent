@@ -336,6 +336,32 @@ describe("needsYouView, other reasons", () => {
     });
   });
 
+  it("tells the Operator to close a not-customer Ticket when nothing else is wrong", () => {
+    const view = needsYouView(
+      input({
+        ticket: { status: "needs_operator", statusReasonCode: "not_a_customer", waitingSince: at(0) },
+        run: { route: "escalate", reasonCodes: ["not_a_customer"], reply: null },
+      }),
+    );
+    expect(view).toMatchObject({ guidance: ESCALATION_GUIDANCE.not_a_customer });
+  });
+
+  it.each(["chargeback_threat", "legal_threat", "abuse", "prompt_injection", "repeated_contact"] as const)(
+    "puts the %s wording first and doesn't say to close a not-customer Ticket that carries it",
+    (risk) => {
+      const view = needsYouView(
+        input({
+          ticket: { status: "needs_operator", statusReasonCode: "not_a_customer", waitingSince: at(0) },
+          run: { route: "escalate", reasonCodes: ["not_a_customer", risk], reply: null },
+        }),
+      );
+      expect(view?.kind).toBe("escalated");
+      const guidance = view?.kind === "escalated" ? view.guidance : "";
+      expect(guidance.startsWith(ESCALATION_GUIDANCE[risk])).toBe(true);
+      expect(guidance).not.toMatch(/close the ticket/i);
+    },
+  );
+
   it("says why an Escalated Ticket has no suggestion", () => {
     const view = needsYouView(
       input({

@@ -44,6 +44,22 @@ export const ESCALATION_GUIDANCE: Record<ReasonCode, string> = {
   not_a_customer: "This doesn't look like a customer: it reads like an automated report, notification, newsletter or marketing email. Close the Ticket if so.",
 };
 
+/** Codes kept next to `not_a_customer` that mean the mail needs a careful read before anyone closes it. */
+const NOT_CUSTOMER_RISK_CODES: readonly ReasonCode[] = ["chargeback_threat", "legal_threat", "abuse", "prompt_injection", "repeated_contact"];
+
+const NOT_CUSTOMER_WITH_RISK =
+  "It may not come from a customer either, but read it in full before deciding what to do with it.";
+
+/**
+ * Guidance for a Ticket the agent handed over for `code`. Mail that doesn't look like a customer's
+ * but also carries a risk code leads with the risk, and doesn't suggest closing it.
+ */
+export function escalationGuidance(code: ReasonCode, runCodes: readonly ReasonCode[]): string {
+  if (code !== "not_a_customer") return ESCALATION_GUIDANCE[code];
+  const risk = NOT_CUSTOMER_RISK_CODES.find((c) => runCodes.includes(c));
+  return risk === undefined ? ESCALATION_GUIDANCE.not_a_customer : `${ESCALATION_GUIDANCE[risk]} ${NOT_CUSTOMER_WITH_RISK}`;
+}
+
 /** Why the agent wrote no suggested reply, for the codes that stop or break the draft, most telling first. */
 const NO_DRAFT_REASONS: readonly [ReasonCode, string][] = [
   ["not_a_customer", "The agent doesn't reply to mail that doesn't look like it came from a customer."],

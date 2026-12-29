@@ -2,7 +2,7 @@ import { REASON_CODES, type ReasonCode, type Route } from "../agent/result";
 import type { ActionFailureReason, ActionState, WithdrawalReason } from "../db/schema";
 import type { ActionKind } from "../store/actions";
 import { REASON_TEXT } from "../inbox/reason-text";
-import { ESCALATION_GUIDANCE, noSuggestionText } from "./guidance";
+import { escalationGuidance, noSuggestionText } from "./guidance";
 import { latestTries } from "./latest-tries";
 import { readReconcileResult } from "./reconcile";
 import { ACTION_KIND_TEXT, changedFieldText } from "./words";
@@ -242,7 +242,7 @@ export function needsYouView(input: NeedsYouInput): NeedsYouView | null {
     kind: "escalated",
     waitingSince: ticket.waitingSince ?? input.now,
     why: `The agent handed it to a person because: ${whyCodes(input.run?.reasonCodes, code)}.`,
-    guidance: ESCALATION_GUIDANCE[code],
+    guidance: escalationGuidance(code, input.run?.reasonCodes ?? []),
     next: `No Actions were planned, so there is nothing to approve. Reply from ${input.inboxAddress}; ${answeredWhenSent}`,
     suggestion,
     noSuggestion: suggestion === null ? noSuggestionText(input.run?.reasonCodes.length ? input.run.reasonCodes : [code]) : null,
