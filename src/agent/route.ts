@@ -147,6 +147,20 @@ const isMutating = (intent: Intent) => (MUTATING_INTENTS as readonly Intent[]).i
 const POLICY_ONLY: DraftToolName[] = ["getPolicySection"];
 const ALL_TOOLS: DraftToolName[] = ["getOrderDetails", "getTrackingHistory", "getPolicySection"];
 
+/** What the repeated-contact check reads. */
+export type ContactInput = Pick<RouteInput, "otherOpenTickets" | "now" | "timeZone" | "config"> & {
+  facts: Pick<RouteInput["facts"], "inboundCount">;
+};
+
+/** Enough inbound Messages on this Ticket, or another open Ticket from the sender opened recently. */
+function isRepeatedContact(input: ContactInput): boolean {
+  const { inboundMessages, days } = input.config.repeatedContact;
+  const recentOtherTicket = input.otherOpenTickets.some((t) =>
+    isWithinRepeatedContactWindow(t.createdAt.toISOString(), input.now, input.timeZone, days),
+  );
+  return input.facts.inboundCount >= inboundMessages || recentOtherTicket;
+}
+
 /** Codes that Escalate the Run, in a fixed order: flags, Intent shape, repeated contact, then the lookup. */
 function escalateCodes(input: RouteInput, intents: readonly Intent[]): ReasonCode[] {
   const codes: ReasonCode[] = input.classification.flags.map((flag) => FLAG_CODES[flag]);
@@ -154,11 +168,7 @@ function escalateCodes(input: RouteInput, intents: readonly Intent[]): ReasonCod
   if (intents.length === 0) codes.push("other_intent");
   else if (intents.length > 1 && intents.some(isMutating)) codes.push("mutating_multi_intent");
 
-  const { inboundMessages, days } = input.config.repeatedContact;
-  const recentOtherTicket = input.otherOpenTickets.some((t) =>
-    isWithinRepeatedContactWindow(t.createdAt.toISOString(), input.now, input.timeZone, days),
-  );
-  if (input.facts.inboundCount >= inboundMessages || recentOtherTicket) codes.push("repeated_contact");
+  if (isRepeatedContact(input)) codes.push("repeated_contact");
 
   if (input.verify.kind === "email_mismatch") codes.push("email_mismatch");
   if (input.verify.kind === "store_unavailable") codes.push("store_unavailable");
@@ -416,17 +426,29 @@ function planAddressChange(snapshot: Snapshot, input: RouteInput): AddressOutcom
 
 /**
  * Mail the model says isn't from a customer (an automated report, a notification, a newsletter):
- * always Escalate with this one code, never an Action or a Draft, whatever else Classify said.
- * The Operator closes it.
+ * always Escalate, never an Action or a Draft, whatever the Intents. The Operator usually closes it.
  */
 export const NOT_A_CUSTOMER: RouteResult = { route: "escalate", reasonCodes: ["not_a_customer"], actions: [], draft: null };
 
+/** Flags kept next to `not_a_customer`: a misjudged customer making one of these still needs a careful look. */
+const NOT_CUSTOMER_RISK_FLAGS: readonly ModelFlag[] = ["chargeback", "legal", "abuse", "prompt_injection"];
+
 export const isNotCustomer = (flags: readonly ModelFlag[]): boolean => flags.includes("not_customer");
+
+/**
+ * The Escalate for mail that isn't from a customer: `not_a_customer` first, then any risk flag's code
+ * and `repeated_contact`, in the same order as any other Escalate. Reads no order.
+ */
+export function notCustomerRoute(input: ContactInput & { classification: Pick<Classification, "flags"> }): RouteResult {
+  const risks = NOT_CUSTOMER_RISK_FLAGS.filter((flag) => input.classification.flags.includes(flag)).map((flag) => FLAG_CODES[flag]);
+  const repeated: ReasonCode[] = isRepeatedContact(input) ? ["repeated_contact"] : [];
+  return { ...NOT_A_CUSTOMER, reasonCodes: [...NOT_A_CUSTOMER.reasonCodes, ...risks, ...repeated] };
+}
 
 /** Chooses the Route and its Reason codes before any Draft. The Route is the strictest of its parts. */
 export function route(input: RouteInput): RouteResult {
   const { verify, classification } = input;
-  if (isNotCustomer(classification.flags)) return NOT_A_CUSTOMER;
+  if (isNotCustomer(classification.flags)) return notCustomerRoute(input);
   // `other` carries no request of its own when a real Intent is present.
   const intents = classification.intents.filter((i) => i !== "other");
 

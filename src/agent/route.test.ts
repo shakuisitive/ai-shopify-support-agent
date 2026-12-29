@@ -316,10 +316,41 @@ describe("route: model flags", () => {
   it.each<[string, NonNullable<Parameters<typeof routeFor>[0]>]>([
     ["a confident order_status", { intents: ["order_status"], confidence: 0.99 }],
     ["a cancel that would plan an Action", { intents: ["cancel_order"], confidence: 0.99 }],
-    ["other flags and a repeated contact", { flags: ["upset", "legal"], inboundCount: 3 }],
-  ])("Escalates not_customer only as not_a_customer, whatever else applies: %s", (_case, input) => {
+    ["an upset flag", { flags: ["upset"] }],
+    ["an attachment and a long thread", { hasAttachment: true, historyTruncated: true }],
+  ])("Escalates not_customer as not_a_customer alone when no risk applies: %s", (_case, input) => {
     const flags = [...(input.flags ?? []), "not_customer" as const];
     expect(routeFor({ ...input, flags })).toEqual({ route: "escalate", reasonCodes: ["not_a_customer"], actions: [], draft: null });
+  });
+
+  it.each([
+    ["chargeback", "chargeback_threat"],
+    ["legal", "legal_threat"],
+    ["abuse", "abuse"],
+    ["prompt_injection", "prompt_injection"],
+  ] as const)("keeps the %s flag's %s next to not_a_customer, with no Action and no Draft", (flag, code) => {
+    expect(routeFor({ flags: ["not_customer", flag] })).toEqual({ route: "escalate", reasonCodes: ["not_a_customer", code], actions: [], draft: null });
+  });
+
+  it.each<[string, NonNullable<Parameters<typeof routeFor>[0]>]>([
+    ["a third inbound Message", { inboundCount: 3 }],
+    ["another recent open Ticket", { otherOpenTickets: [new Date("2026-12-12T15:00:00Z")] }],
+  ])("keeps repeated_contact next to not_a_customer for %s, with no Action and no Draft", (_case, input) => {
+    expect(routeFor({ ...input, flags: ["not_customer"] })).toEqual({
+      route: "escalate",
+      reasonCodes: ["not_a_customer", "repeated_contact"],
+      actions: [],
+      draft: null,
+    });
+  });
+
+  it("keeps every risk code next to not_a_customer in a fixed order, and drops upset and the Intent", () => {
+    expect(routeFor({ intents: ["cancel_order"], flags: ["upset", "prompt_injection", "not_customer", "legal"], inboundCount: 3 })).toEqual({
+      route: "escalate",
+      reasonCodes: ["not_a_customer", "legal_threat", "prompt_injection", "repeated_contact"],
+      actions: [],
+      draft: null,
+    });
   });
 
   it("lists every flag's code", () => {

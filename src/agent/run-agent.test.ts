@@ -225,8 +225,8 @@ describe("runAgent: Escalate paths that need no Action", () => {
     expect(await runAgent(ticket(), deps(model))).toMatchObject({ route: "escalate", reasonCodes: [code], flags: [flag] });
   });
 
-  it("Escalates not_customer as not_a_customer even at confidence 0.99, with only the Classify call and no store read", async () => {
-    const model = mockModel(classification({ flags: ["not_customer"], confidence: 0.99 }), draftStep());
+  /** The fake store, recording the name of every method the Run calls on it. */
+  const watchedStore = () => {
     const store = createFakeStore({ now: NOW, timeZone: ZONE, extraOrders: [order(9001)] });
     const reads: string[] = [];
     const watched = new Proxy(store, {
@@ -239,6 +239,12 @@ describe("runAgent: Escalate paths that need no Action", () => {
         };
       },
     });
+    return { watched, reads };
+  };
+
+  it("Escalates not_customer as not_a_customer even at confidence 0.99, with only the Classify call and no store read", async () => {
+    const model = mockModel(classification({ flags: ["not_customer"], confidence: 0.99 }), draftStep());
+    const { watched, reads } = watchedStore();
 
     const result = await runAgent(ticket(), deps(model, { store: watched }));
 
@@ -254,6 +260,36 @@ describe("runAgent: Escalate paths that need no Action", () => {
     });
     expect(model.doGenerateCalls).toHaveLength(1);
     expect(result.modelCalls.map((c) => c.role)).toEqual(["classify"]);
+    expect(reads).toEqual([]);
+  });
+
+  it.each([
+    ["chargeback", "chargeback_threat"],
+    ["legal", "legal_threat"],
+    ["abuse", "abuse"],
+    ["prompt_injection", "prompt_injection"],
+  ] as const)("keeps the %s flag's %s next to not_a_customer, with no store read and no Draft call", async (flag, code) => {
+    const model = mockModel(classification({ flags: ["not_customer", flag] }), draftStep());
+    const { watched, reads } = watchedStore();
+
+    const result = await runAgent(ticket(), deps(model, { store: watched }));
+
+    expect(result).toMatchObject({ route: "escalate", reasonCodes: ["not_a_customer", code], actions: [], draft: null, outcome: "completed" });
+    expect(model.doGenerateCalls).toHaveLength(1);
+    expect(reads).toEqual([]);
+  });
+
+  it.each<[string, Partial<TicketInput>]>([
+    ["a third inbound Message", { messages: ["One", "Two", "Three"].map((t) => message(t)) }],
+    ["another recent open Ticket", { otherOpenTickets: [{ createdAt: new Date("2026-12-12T15:00:00Z") }] }],
+  ])("keeps repeated_contact next to not_a_customer for %s, with no store read and no Draft call", async (_case, over) => {
+    const model = mockModel(classification({ flags: ["not_customer"] }), draftStep());
+    const { watched, reads } = watchedStore();
+
+    const result = await runAgent(ticket(over), deps(model, { store: watched }));
+
+    expect(result).toMatchObject({ route: "escalate", reasonCodes: ["not_a_customer", "repeated_contact"], actions: [], draft: null });
+    expect(model.doGenerateCalls).toHaveLength(1);
     expect(reads).toEqual([]);
   });
 
