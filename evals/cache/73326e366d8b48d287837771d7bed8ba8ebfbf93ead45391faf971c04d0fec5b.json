@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"intents\":[\"refund_request\"],\"confidence\":0.99,\"extracted\":{\"orderNumbers\":[\"5007\"],\"lineItems\":[{\"title\":\"linen apron\",\"quantity\":1}],\"newAddress\":null},\"flags\":[\"chargeback\",\"upset\"]}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0b36f1049edae15e006b33b842c4ac87d0b9ac6bb11ed98c46",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"intents\":[\"refund_request\"],\"confidence\":0.99,\"extracted\":{\"orderNumbers\":[\"5007\"],\"lineItems\":[{\"title\":\"linen apron\",\"quantity\":1}],\"newAddress\":null},\"flags\":[\"chargeback\",\"upset\"]}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 822,
+      "noCache": 822,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 59,
+      "text": 59,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 822,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 59,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 881
+    }
+  }
+}

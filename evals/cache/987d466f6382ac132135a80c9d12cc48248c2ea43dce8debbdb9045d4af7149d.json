@@ -4,12 +4,12 @@
   "content": [
     {
       "type": "tool-call",
-      "toolCallId": "call_25b48ca005d84a50928d61a0dc8940db",
+      "toolCallId": "call_d14b6f60c7424c76b8dc8afaa0e86904",
       "toolName": "getPolicySection",
       "input": "{\"id\":\"refunds\"}",
       "providerMetadata": {
         "openai": {
-          "itemId": "fc_063254ba13263ed1006b2da8b39f8087d097f3ee6a709b27b8"
+          "itemId": "fc_089a55945f91e02c006b33b7f5c50087d09a9ab967e91feb99"
         }
       }
     }

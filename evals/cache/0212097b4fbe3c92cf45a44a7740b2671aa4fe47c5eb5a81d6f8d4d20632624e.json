@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"intents\":[\"order_status\"],\"confidence\":0.99,\"extracted\":{\"orderNumbers\":[\"5002\"],\"lineItems\":[],\"newAddress\":null},\"flags\":[]}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0760894bdd217e75006b33b7e2bbbc87d0b08f0e7821d1f641",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"intents\":[\"order_status\"],\"confidence\":0.99,\"extracted\":{\"orderNumbers\":[\"5002\"],\"lineItems\":[],\"newAddress\":null},\"flags\":[]}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 844,
+      "noCache": 844,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 43,
+      "text": 43,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 844,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 43,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 887
+    }
+  }
+}
