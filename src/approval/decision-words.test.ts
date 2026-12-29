@@ -31,7 +31,7 @@ describe("refusalText", () => {
 });
 
 describe("approvedBanner", () => {
-  const steps = ["Refund Ceramic Mug ×2, $36.00", "Send the reply below to Bob"];
+  const steps = ["Refund Ceramic Mug ×2, $36.00", "Send the reply to Bob"];
   const queued = { kind: "queued" } as const;
   const view = { viewerId: OLIVE, now: NOW, formatTime, edited: false, steps, hasOrder: true, stage: queued, replyDeferralHours: 24 };
   const RECHECK = "The order is re-checked first. If it changed since the agent looked, nothing runs and the Ticket comes back to you.";
@@ -87,7 +87,7 @@ describe("approvedBanner", () => {
   });
 
   it("has no order re-check to mention when the Run read no order", () => {
-    const banner = approvedBanner({ by: "Olive Operator", byOperatorId: OLIVE, at: ago(5) }, { ...view, steps: ["Send the reply below to Bob"], hasOrder: false });
+    const banner = approvedBanner({ by: "Olive Operator", byOperatorId: OLIVE, at: ago(5) }, { ...view, steps: ["Send the reply to Bob"], hasOrder: false });
     expect(banner.note.text).toBe("Nothing has run yet.");
   });
 });
@@ -113,7 +113,7 @@ describe("rejectedBanner", () => {
 
 describe("resultBanner", () => {
   const view = { viewerId: OLIVE, now: NOW, formatTime, replyDeferralHours: 24, stage: { kind: "queued" } as const };
-  const steps = [{ title: "Refund Ceramic Mug ×2, $36.00" }, { title: "Send the reply below to Bob" }];
+  const steps = [{ title: "Refund Ceramic Mug ×2, $36.00" }, { title: "Send the reply to Bob" }];
   const approved = { kind: "approved", by: "Olive Operator", byOperatorId: OLIVE, at: ago(5) } as const;
   const rejected = { kind: "rejected", by: "Olive Operator", byOperatorId: OLIVE, at: ago(5), reason: "other", note: null } as const;
   const card = (decision: typeof approved | typeof rejected, editedText: string | null = null) => ({
@@ -131,7 +131,7 @@ describe("resultBanner", () => {
     const shown = resultBanner(card(approved, "Hi Bob, sorted."), { status: "executing", statusReasonCode: null }, view);
     expect(shown?.kind).toBe("approved");
     if (shown?.kind !== "approved") return;
-    expect(shown.banner).toMatchObject({ steps: ["Refund Ceramic Mug ×2, $36.00", "Send the reply below to Bob"], editedBy: "Edited by you" });
+    expect(shown.banner).toMatchObject({ steps: ["Refund Ceramic Mug ×2, $36.00", "Send the reply to Bob"], editedBy: "Edited by you" });
     expect(shown.banner.title.text).toBe("Approved with your edited reply by Olive Operator, just now. Queued.");
     expect(shown.banner.note.text).toBe(
       "The order is re-checked first. If it changed since the agent looked, nothing runs and the Ticket comes back to you.",

@@ -59,7 +59,7 @@ describe("planSteps", () => {
         details: ["Back to the original payment method", "No restock"],
         address: null,
       },
-      { number: 2, kind: "send_reply", title: "Send the reply below to Grace", details: ["Only if step 1 succeeds"], address: null },
+      { number: 2, kind: "send_reply", title: "Send the reply to Grace", details: ["Only if step 1 succeeds"], address: null },
     ]);
   });
 
@@ -125,7 +125,7 @@ describe("planSteps", () => {
 
   it("gives a reply-only Run one step with no condition", () => {
     expect(planSteps([reply(1)], null, "Grace").map(({ title, details }) => ({ title, details }))).toEqual([
-      { title: "Send the reply below to Grace", details: [] },
+      { title: "Send the reply to Grace", details: [] },
     ]);
   });
 

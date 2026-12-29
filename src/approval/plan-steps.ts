@@ -75,7 +75,7 @@ export function planSteps(actions: readonly PlanAction[], snapshot: Snapshot | n
       case "send_reply":
         return {
           ...step,
-          title: `Send the reply below to ${firstName}`,
+          title: `Send the reply to ${firstName}`,
           details: changeNumber === null ? [] : [`Only if step ${changeNumber} succeeds`],
           exactCall: null,
         };

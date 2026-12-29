@@ -35,7 +35,7 @@ describe("runCard", () => {
     expect(found.actions.map((a) => a.kind)).toEqual(["refund_order", "send_reply"]);
     expect(found.planSteps.map((s) => [s.number, s.title, s.details])).toEqual([
       [1, "Refund Ceramic Mug ×2, $36.00", ["Back to the original payment method", "No restock"]],
-      [2, "Send the reply below to Grace", ["Only if step 1 succeeds"]],
+      [2, "Send the reply to Grace", ["Only if step 1 succeeds"]],
     ]);
     expect(found.planSteps[0]?.exactCall).toBe(found.actions[0]?.payload);
     expect(found.reply).toBe(REFUND_REPLY);
@@ -67,7 +67,7 @@ describe("runCard", () => {
     const found = await card(runId);
 
     expect(found.firstName).toBe("Grace");
-    expect(found.planSteps.map((s) => s.title)).toEqual(["Send the reply below to Grace"]);
+    expect(found.planSteps.map((s) => s.title)).toEqual(["Send the reply to Grace"]);
   });
 
   it("names the Operator who approved and when, a deactivated one included", async () => {
