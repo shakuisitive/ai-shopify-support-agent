@@ -18,14 +18,14 @@ export const REASON_CODES = [
   "other_intent", "repeated_contact", "cancel_blocked", "address_after_fulfillment", "ambiguous_order",
   "delivered_status", "delivery_exception", "tracking_stale", "mutating_action", "budget_exhausted",
   "history_truncated", "has_attachment", "body_truncated", "policy_decline", "order_cancelled", "unmatched_item",
-  "refund_needs_review", "no_shipping_address", "agent_unavailable",
+  "refund_needs_review", "no_shipping_address", "agent_unavailable", "not_a_customer",
 ] as const;
 export type ReasonCode = (typeof REASON_CODES)[number];
 
 export const OUTCOMES = ["completed", "store_unavailable", "budget_exhausted", "classify_failed", "draft_failed"] as const;
 export type Outcome = (typeof OUTCOMES)[number];
 
-export const MODEL_FLAGS = ["chargeback", "legal", "abuse", "upset", "prompt_injection"] as const;
+export const MODEL_FLAGS = ["chargeback", "legal", "abuse", "upset", "prompt_injection", "not_customer"] as const;
 export type ModelFlag = (typeof MODEL_FLAGS)[number];
 
 export const extractedSchema = z.strictObject({

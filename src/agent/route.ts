@@ -139,6 +139,7 @@ const FLAG_CODES: Record<ModelFlag, ReasonCode> = {
   abuse: "abuse",
   upset: "upset_customer",
   prompt_injection: "prompt_injection",
+  not_customer: "not_a_customer",
 };
 
 const isMutating = (intent: Intent) => (MUTATING_INTENTS as readonly Intent[]).includes(intent);
@@ -413,9 +414,19 @@ function planAddressChange(snapshot: Snapshot, input: RouteInput): AddressOutcom
   return { kind: "action", action: { kind: "update_shipping_address", orderId: snapshot.orderId, address: complete.address } };
 }
 
+/**
+ * Mail the model says isn't from a customer (an automated report, a notification, a newsletter):
+ * always Escalate with this one code, never an Action or a Draft, whatever else Classify said.
+ * The Operator closes it.
+ */
+export const NOT_A_CUSTOMER: RouteResult = { route: "escalate", reasonCodes: ["not_a_customer"], actions: [], draft: null };
+
+export const isNotCustomer = (flags: readonly ModelFlag[]): boolean => flags.includes("not_customer");
+
 /** Chooses the Route and its Reason codes before any Draft. The Route is the strictest of its parts. */
 export function route(input: RouteInput): RouteResult {
   const { verify, classification } = input;
+  if (isNotCustomer(classification.flags)) return NOT_A_CUSTOMER;
   // `other` carries no request of its own when a real Intent is present.
   const intents = classification.intents.filter((i) => i !== "other");
 

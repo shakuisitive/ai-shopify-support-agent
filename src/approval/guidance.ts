@@ -41,10 +41,12 @@ export const ESCALATION_GUIDANCE: Record<ReasonCode, string> = {
   refund_needs_review: "This refund needs a closer look. Check the order and payments in Shopify before refunding.",
   no_shipping_address: "The order has no shipping address. Ask the customer for one, or check the order in Shopify.",
   agent_unavailable: "The agent couldn't run. Answer the customer yourself.",
+  not_a_customer: "This doesn't look like a customer: it reads like an automated report, notification, newsletter or marketing email. Close the Ticket if so.",
 };
 
 /** Why the agent wrote no suggested reply, for the codes that stop or break the draft, most telling first. */
 const NO_DRAFT_REASONS: readonly [ReasonCode, string][] = [
+  ["not_a_customer", "The agent doesn't reply to mail that doesn't look like it came from a customer."],
   ["abuse", "The agent never drafts replies to abusive messages."],
   ["prompt_injection", "The agent never drafts replies to emails that try to give it orders."],
   ["classify_failed", "The agent couldn't read the email, so it wrote no reply."],

@@ -9,7 +9,7 @@ import { draft } from "./draft";
 import { applyDraftChecks } from "./draft-checks";
 import type { MonotonicMs } from "./model-calls";
 import type { AgentResult, ModelCallRecord, ReasonCode, RouteDecision, ThresholdSides } from "./result";
-import { escalated as escalatedRoute, floorCodes, route, type FloorFacts, type PlannedAction, type RouteResult } from "./route";
+import { escalated as escalatedRoute, floorCodes, isNotCustomer, NOT_A_CUSTOMER, route, type FloorFacts, type PlannedAction, type RouteResult } from "./route";
 import { capHistory, readTicketFacts, type TicketInput } from "./ticket-input";
 import { isStoreOutage, verifyOrder, type VerifyOutcome } from "./verify";
 
@@ -131,6 +131,7 @@ const liftedByLowConfidence = (routed: RouteDecision): boolean =>
 
 /**
  * One customer email in, one decision out: Classify, verify the order, route in code, then Draft.
+ * Mail Classify flags as not from a customer stops after Classify, Escalated as `not_a_customer`.
  * Every dependency is an argument, so the same inputs give the same prompts. A store outage, an
  * exhausted budget and a failed Classify or Draft come back as an Escalate result; any other error
  * (network, auth) is thrown for the caller.
@@ -148,6 +149,12 @@ export async function runAgent(ticket: TicketInput, deps: AgentDeps): Promise<Ag
   modelCalls.push(...classified.modelCalls);
   if (!classified.ok) return escalated(classified.reasonCode, { outcome: "classify_failed", modelCalls });
   const { classification } = classified;
+
+  // Not a customer: no order lookup and no Draft, so the Run costs only the Classify call.
+  if (isNotCustomer(classification.flags)) {
+    const { intents, confidence, extracted, flags } = classification;
+    return { ...EMPTY, intents, confidence, extracted, flags, reasonCodes: NOT_A_CUSTOMER.reasonCodes, modelCalls };
+  }
 
   const verify = await verifyOrder(
     { senderEmail: ticket.senderEmail, orderNumbers: classification.extracted.orderNumbers, intents: classification.intents },

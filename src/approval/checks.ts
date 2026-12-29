@@ -60,6 +60,7 @@ const BLOCKS_CHANGE: Record<ReasonCode, boolean> = {
   has_attachment: false,
   body_truncated: false,
   agent_unavailable: false,
+  not_a_customer: false,
 };
 
 const DAY_MS = 86_400_000;

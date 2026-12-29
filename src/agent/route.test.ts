@@ -309,6 +309,19 @@ describe("route: model flags", () => {
     expect(routeFor({ flags: [flag] })).toMatchObject({ route: "escalate", reasonCodes: [code] });
   });
 
+  it("Escalates not_customer as not_a_customer alone, with no Action and no Draft", () => {
+    expect(routeFor({ flags: ["not_customer"] })).toEqual({ route: "escalate", reasonCodes: ["not_a_customer"], actions: [], draft: null });
+  });
+
+  it.each<[string, NonNullable<Parameters<typeof routeFor>[0]>]>([
+    ["a confident order_status", { intents: ["order_status"], confidence: 0.99 }],
+    ["a cancel that would plan an Action", { intents: ["cancel_order"], confidence: 0.99 }],
+    ["other flags and a repeated contact", { flags: ["upset", "legal"], inboundCount: 3 }],
+  ])("Escalates not_customer only as not_a_customer, whatever else applies: %s", (_case, input) => {
+    const flags = [...(input.flags ?? []), "not_customer" as const];
+    expect(routeFor({ ...input, flags })).toEqual({ route: "escalate", reasonCodes: ["not_a_customer"], actions: [], draft: null });
+  });
+
   it("lists every flag's code", () => {
     expect(routeFor({ flags: ["legal", "upset"] }).reasonCodes).toEqual(["legal_threat", "upset_customer"]);
   });

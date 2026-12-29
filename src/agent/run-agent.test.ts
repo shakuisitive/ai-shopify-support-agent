@@ -225,6 +225,38 @@ describe("runAgent: Escalate paths that need no Action", () => {
     expect(await runAgent(ticket(), deps(model))).toMatchObject({ route: "escalate", reasonCodes: [code], flags: [flag] });
   });
 
+  it("Escalates not_customer as not_a_customer even at confidence 0.99, with only the Classify call and no store read", async () => {
+    const model = mockModel(classification({ flags: ["not_customer"], confidence: 0.99 }), draftStep());
+    const store = createFakeStore({ now: NOW, timeZone: ZONE, extraOrders: [order(9001)] });
+    const reads: string[] = [];
+    const watched = new Proxy(store, {
+      get(target, key, receiver) {
+        const value: unknown = Reflect.get(target, key, receiver);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          reads.push(String(key));
+          return (value as (...a: unknown[]) => unknown).apply(target, args);
+        };
+      },
+    });
+
+    const result = await runAgent(ticket(), deps(model, { store: watched }));
+
+    expect(result).toMatchObject({
+      route: "escalate",
+      reasonCodes: ["not_a_customer"],
+      flags: ["not_customer"],
+      actions: [],
+      draft: null,
+      thresholdSides: null,
+      retryable: false,
+      outcome: "completed",
+    });
+    expect(model.doGenerateCalls).toHaveLength(1);
+    expect(result.modelCalls.map((c) => c.role)).toEqual(["classify"]);
+    expect(reads).toEqual([]);
+  });
+
   it.each(["prompt_injection", "abuse"] as const)("Escalates %s and never calls the Draft", async (flag) => {
     const model = mockModel(classification({ flags: [flag] }), draftStep());
     const result = await runAgent(ticket(), deps(model));
