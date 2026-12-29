@@ -234,6 +234,23 @@ describe("renderReport", () => {
     expect(render({ report: judgedRun, scored: scoreRun(cases, judgedRun, "full", new Map([[ALICE.id, 5]])) })).toMatch(/100\.0% within 1 point/);
   });
 
+  it("gates on the median of a re-judged reply, and shows all three scores, the raw lowest and how many were re-judged", () => {
+    const s = (overall: number) => ({ factsCorrect: true, noInventedPromises: true, allQuestionsAnswered: true, toneOk: true, overall, notes: "" });
+    const judgedRun: EvalReport = {
+      ...run,
+      cases: run.cases.map((r) => (r.caseId === ALICE.id ? { ...r, judge: { kind: "scored", score: s(2), rejudges: [s(4), s(5)] } } : r)),
+    };
+    const scored = scoreRun(cases, judgedRun, "full");
+    expect(scored.judged.get(ALICE.id)).toBe(4);
+    expect(scored.metrics.judge?.lowest).toBe(4);
+
+    const text = render({ report: judgedRun, scored });
+    expect(text).toMatch(/raw lowest 2/);
+    expect(text).toMatch(/1 reply re-judged/);
+    expect(text).toContain(`${ALICE.id}: 2, 4, 5 (median 4)`);
+    expect(buildResults({ cases, report: judgedRun, scored, ranAt: new Date("2026-12-20T10:00:00Z") }).cases.find((c) => c.id === ALICE.id)).toMatchObject({ judgeScore: 4, judgeScores: [2, 4, 5] });
+  });
+
   it("counts the labels changed since the previous results and names the cases", () => {
     const text = render({ labelChanges: { since: "2026-12-20T10:00:00.000Z", changed: [BOB_REFUND.id], added: [], dropped: [] } });
     const line = text.split("\n").find((l) => l.includes("2026-12-20")) ?? "";

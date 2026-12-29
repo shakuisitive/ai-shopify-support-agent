@@ -12,6 +12,7 @@ import { getStorePolicy } from "../store/policy";
 import type { Snapshot } from "../store/snapshot";
 import type { EvalCase } from "./eval-case";
 import { orderByKey } from "./fixture";
+import type { ScoredJudge } from "./judge-gate";
 import { describePlannedActions, JUDGE_SYSTEM_PROMPT, renderJudgePrompt, renderOrderFacts, renderPolicyText, type JudgeInput } from "./judge-prompt";
 
 export const judgeScoreSchema = z.strictObject({
@@ -26,7 +27,8 @@ export const judgeScoreSchema = z.strictObject({
 export type JudgeScore = z.infer<typeof judgeScoreSchema>;
 
 export type JudgeOutcome =
-  | { kind: "scored"; score: JudgeScore }
+  /** The first score, and the re-judges of the same reply when it was low. */
+  | ScoredJudge
   /** A replay found no recorded judge answer. */
   | { kind: "cache_miss"; key: string }
   /** The judge gave no valid score, or its call threw. */

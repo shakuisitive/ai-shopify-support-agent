@@ -179,3 +179,24 @@ describe("pruneCache", () => {
     expect(entries()).toEqual(["README.md"]);
   });
 });
+
+describe("cachedModel samples", () => {
+  const ask = (mode: "fresh" | "replay", sample?: number) =>
+    generateText({ model: cachedModel({ model: mockModel(), dir, mode, ...(sample === undefined ? {} : { sample }) }), prompt: "Score this reply." });
+
+  it("keeps the key of a first sample the same as a call with no sample, so recorded answers still replay", async () => {
+    await ask("fresh");
+    await ask("fresh", 1);
+    expect(entries()).toHaveLength(1);
+  });
+
+  it("records each later sample of the same call under its own key, and replays each one", async () => {
+    await ask("fresh");
+    await ask("fresh", 2);
+    await ask("fresh", 3);
+    expect(entries()).toHaveLength(3);
+
+    await expect(ask("replay", 2)).resolves.toBeDefined();
+    await expect(ask("replay", 4)).rejects.toBeInstanceOf(CacheMissError);
+  });
+});

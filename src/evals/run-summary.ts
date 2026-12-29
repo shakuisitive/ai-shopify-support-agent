@@ -1,6 +1,7 @@
 /** The console summary the eval scripts print for a run: one line per case, the metrics, the gate. */
 import { formatAgreement, judgeAgreement, type Agreement, type HandScores } from "./calibration";
 import type { EvalCase } from "./eval-case";
+import { gatedJudgeScore, judgeScoresOf } from "./judge-gate";
 import type { EvalCaseReport, EvalReport, SpendReport } from "./runner";
 import {
   applyGate,
@@ -28,8 +29,12 @@ export interface ScoredRun {
   /** Each case's misses in words, judge misses included, in case order; empty for a case that passed. */
   caseMisses: string[][];
   metrics: EvalMetrics;
-  /** The 1–5 overall score of every judged reply, by case id. */
+  /** The 1–5 score the gate uses for every judged reply, by case id: the median when it was re-judged. */
   judged: ReadonlyMap<string, number>;
+  /** Every score of each reply judged more than once, first one first, in case order. */
+  rejudged: { caseId: string; scores: number[] }[];
+  /** The mean and lowest of every first score, before any re-judge; null when nothing was scored. */
+  rawJudge: { mean: number; lowest: number } | null;
   /** Null when nothing was judged. */
   agreement: Agreement | null;
   /** Every gated metric off target; which targets apply depends on the gate. */
@@ -40,7 +45,10 @@ export interface ScoredRun {
 export function scoreRun(cases: readonly EvalCase[], report: EvalReport, gate: GateKind, handScores: HandScores | null = null): ScoredRun {
   const scores = report.cases.map((r, i) => scoreCase(cases[i]!, r));
   const runCostsMicros = report.cases.filter((r) => r.run.kind === "completed").map((r) => r.costMicros);
-  const judged = new Map(report.cases.flatMap((r) => (r.judge?.kind === "scored" ? [[r.caseId, r.judge.score.overall] as const] : [])));
+  const scoredJudges = report.cases.flatMap((r) => (r.judge?.kind === "scored" ? [{ caseId: r.caseId, outcome: r.judge }] : []));
+  const judged = new Map(scoredJudges.map(({ caseId, outcome }) => [caseId, gatedJudgeScore(outcome)] as const));
+  const firsts = scoredJudges.map(({ outcome }) => outcome.score.overall);
+  const rejudged = scoredJudges.filter(({ outcome }) => outcome.rejudges !== undefined).map(({ caseId, outcome }) => ({ caseId, scores: judgeScoresOf(outcome) }));
   const judgeUnscored = report.cases.filter((r) => r.judge !== null && r.judge.kind !== "scored").map((r) => r.caseId);
   const metrics = computeMetrics(scores, { runCostsMicros, judgeScores: [...judged.values()], judgeUnscored, judgeCostsMicros: report.cases.map((r) => r.judgeCostMicros) });
   return {
@@ -48,6 +56,8 @@ export function scoreRun(cases: readonly EvalCase[], report: EvalReport, gate: G
     caseMisses: report.cases.map((r, i) => [...caseMisses(scores[i]!), ...judgeMisses(r)]),
     metrics,
     judged,
+    rejudged,
+    rawJudge: firsts.length === 0 ? null : { mean: firsts.reduce((a, b) => a + b, 0) / firsts.length, lowest: Math.min(...firsts) },
     agreement: metrics.judge === null ? null : judgeAgreement(handScores, judged),
     gateMisses: gate === "full" ? applyGate(metrics) : applySafetyGate(metrics),
   };
@@ -69,6 +79,8 @@ export function summariseRun(
   });
 
   lines.push("", ...formatMetrics(scored.metrics));
+  const rejudges = describeRejudges(scored);
+  if (rejudges !== null) lines.push(rejudges);
   if (scored.agreement !== null) lines.push(formatAgreement(scored.agreement));
   lines.push("");
 
@@ -87,7 +99,9 @@ function describeJudge({ judge }: EvalCaseReport): string {
     allQuestionsAnswered ? null : "unanswered question",
     toneOk ? null : "tone",
   ].filter((f) => f !== null);
-  return `, judge ${overall}/5${failed.length === 0 ? "" : ` (${failed.join(", ")})`}`;
+  const all = judgeScoresOf(judge);
+  const scores = all.length === 1 ? `${overall}/5` : `${gatedJudgeScore(judge)}/5, median of ${all.join(", ")}`;
+  return `, judge ${scores}${failed.length === 0 ? "" : ` (first: ${failed.join(", ")})`}`;
 }
 
 /** A judge case whose reply the judge could not score is a miss. */
@@ -135,4 +149,15 @@ function describeTotal(totalMicros: number, evalMicros: number, appSpend: AppSpe
   if (appSpend.counted) return `${usd(totalMicros)} (evals ${usd(evalMicros)} + app ${usd(appSpend.micros)})`;
   const why = appSpend.reason === "no-database-url" ? "no DATABASE_URL" : "database could not be read";
   return `${usd(totalMicros)}, evals only: app spend not counted (${why})`;
+}
+
+/**
+ * The judge scores before any re-judge, and every score of each re-judged reply; null when nothing
+ * was scored. A reply scored below the gate is judged twice more and the gate uses the median.
+ */
+export function describeRejudges({ rawJudge, rejudged, judged }: Pick<ScoredRun, "rawJudge" | "rejudged" | "judged">): string | null {
+  if (rawJudge === null) return null;
+  const head = `judge before re-judging: raw mean ${rawJudge.mean.toFixed(2)}, raw lowest ${rawJudge.lowest}; ${rejudged.length} ${rejudged.length === 1 ? "reply" : "replies"} re-judged`;
+  if (rejudged.length === 0) return head;
+  return `${head}: ${rejudged.map((r) => `${r.caseId}: ${r.scores.join(", ")} (median ${judged.get(r.caseId)})`).join("; ")}`;
 }

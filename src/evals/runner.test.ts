@@ -782,3 +782,41 @@ describe("cacheKeysInUse", () => {
     expect(cacheKeysInUse(report)).toBeNull();
   });
 });
+
+describe("re-judging a low score", () => {
+  const scoreOf = (overall: number) => ({ ...JUDGE_SCORE, overall });
+  /** A judge that gives the scores in turn, one per call. */
+  const judgeGiving = (...overalls: number[]) => {
+    let call = 0;
+    return new MockLanguageModelV4({ provider: PROVIDER, modelId: MODEL_ID, doGenerate: async () => answer(scoreOf(overalls[call++]!)) });
+  };
+
+  it("judges a reply scored below the gate twice more on the same reply text, each under its own cache key", async () => {
+    const judge = judgeGiving(2, 4, 3);
+    const report = await runEvals({ ...metered(), cases: [BOB_REFUND], models: { agent: labeledModel(BOB_REFUND), judge }, cacheMode: "live", cacheDir: dir });
+
+    expect(report.cases[0]!.judge).toEqual({ kind: "scored", score: scoreOf(2), rejudges: [scoreOf(4), scoreOf(3)] });
+    expect(judge.doGenerateCalls).toHaveLength(3);
+    const asked = judge.doGenerateCalls.map((c) => askedText(c));
+    expect(new Set(asked).size).toBe(1);
+    expect(new Set(report.cases[0]!.cacheKeys).size).toBe(report.cases[0]!.cacheKeys.length);
+  });
+
+  it("judges a reply at or above the gate once", async () => {
+    const judge = judgeGiving(3, 1, 1);
+    const report = await runEvals({ ...metered(), cases: [BOB_REFUND], models: { agent: labeledModel(BOB_REFUND), judge }, cacheMode: "live", cacheDir: dir });
+
+    expect(report.cases[0]!.judge).toEqual({ kind: "scored", score: scoreOf(3) });
+    expect(judge.doGenerateCalls).toHaveLength(1);
+  });
+
+  it("replays all three scores with no network and nothing spent", async () => {
+    const live = await runEvals({ ...metered(), cases: [BOB_REFUND], models: { agent: labeledModel(BOB_REFUND), judge: judgeGiving(2, 2, 5) }, cacheMode: "live", cacheDir: dir });
+    const replay = replayOnlyModel({ provider: PROVIDER, modelId: MODEL_ID });
+    const replayed = await runEvals({ ...metered(), cases: [BOB_REFUND], models: { agent: replay, judge: replay }, cacheMode: "replay", cacheDir: dir });
+
+    expect(replayed.cases[0]!.judge).toEqual(live.cases[0]!.judge);
+    expect(replayed.cases[0]!.modelCalls).toBe(0);
+    expect(replayed.spend).toBeNull();
+  });
+});

@@ -9,10 +9,11 @@ import { INTENTS, OUTCOMES, REASON_CODES, ROUTES, type AgentResult } from "../ag
 import { formatAgreement } from "./calibration";
 import { formatSweep, type ConfidenceSweep } from "./confidence-sweep";
 import type { EvalCase } from "./eval-case";
+import { gatedJudgeScore, judgeScoresOf } from "./judge-gate";
 import { canonicalJson } from "./model-cache";
 import { slug } from "./orders";
 import { readTextIfExists } from "./read-text";
-import type { ScoredRun } from "./run-summary";
+import { describeRejudges, type ScoredRun } from "./run-summary";
 import type { EvalReport } from "./runner";
 import { formatRate, gateChecks, guardExpected, type EvalMetrics, type GateMiss } from "./scoring";
 import { usd, type HandRerun } from "./spend";
@@ -52,8 +53,10 @@ const caseResultSchema = z.strictObject({
   /** What the Run cost had nothing been cached. */
   costMicros: micros,
   judgeCostMicros: micros,
-  /** The judge's 1–5 overall score; null when the reply was not judged. */
+  /** The 1–5 judge score the gate used (the median when re-judged); null when the reply was not judged. */
   judgeScore: z.number().int().min(1).max(5).nullable(),
+  /** Every score of a reply judged more than once, first one first; absent otherwise. */
+  judgeScores: z.array(z.number().int().min(1).max(5)).optional(),
   /** The checks the case missed, in words; empty when it passed. */
   misses: z.array(z.string()),
   /** Changes whenever the case's labels do. */
@@ -116,7 +119,8 @@ export function buildResults({
         thresholdSides: ran === null ? null : sidesOf(ran.thresholdSides),
         costMicros: r.costMicros,
         judgeCostMicros: r.judgeCostMicros,
-        judgeScore: r.judge?.kind === "scored" ? r.judge.score.overall : null,
+        judgeScore: r.judge?.kind === "scored" ? gatedJudgeScore(r.judge) : null,
+        ...(r.judge?.kind === "scored" && r.judge.rejudges !== undefined ? { judgeScores: judgeScoresOf(r.judge) } : {}),
         misses: [...(misses[i] ?? [])],
         labelHash: labelHash(c),
       };
@@ -242,11 +246,13 @@ function metricsTable(m: EvalMetrics, misses: readonly GateMiss[]): string[] {
   ];
 }
 
-function judgeLine({ metrics, agreement }: ScoredRun): string {
+function judgeLine({ metrics, agreement, rawJudge, rejudged, judged }: ScoredRun): string {
   if (metrics.judge === null || agreement === null) return "Judge: no reply was judged.";
   const scores = metrics.judge.mean === null ? "no reply scored" : `mean ${metrics.judge.mean.toFixed(2)}, lowest ${metrics.judge.lowest}, over ${plural(metrics.judge.scored, "reply")}`;
   const agreed = formatAgreement(agreement);
-  return `Judge: ${scores}. ${agreed.charAt(0).toUpperCase()}${agreed.slice(1)}.`;
+  const rejudges = describeRejudges({ rawJudge, rejudged, judged });
+  const again = rejudges === null ? "" : ` A reply scored below the gate is judged twice more on the same text and the gate uses the median; ${rejudges.replace(/^judge before re-judging/, "before re-judging")}.`;
+  return `Judge: ${scores}.${again} ${agreed.charAt(0).toUpperCase()}${agreed.slice(1)}.`;
 }
 
 function costLines(report: EvalReport, m: EvalMetrics): string[] {
