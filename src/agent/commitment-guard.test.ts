@@ -148,6 +148,11 @@ const rows: Row[] = [
     backing: backing({ plannedKinds: ["cancel_order"], payloads: JSON.stringify({ variables: { orderId: "gid://shopify/Order/1" } }) }),
     expected: ["refund"],
   },
+  { name: "an address change stated as done with nothing planned", reply: "Your delivery address has been changed to 12 Elm Road.", expected: ["address"] },
+  { name: "an address change promised with nothing planned", reply: "We'll update your shipping address today.", expected: ["address"] },
+  { name: "an address change a planned update covers", reply: "Your delivery address has been updated.", backing: backing({ plannedKinds: ["update_shipping_address"] }), expected: [] },
+  { name: "an address change a planned cancel does not cover", reply: "Your delivery address has been updated.", backing: backing({ plannedKinds: ["cancel_order"] }), expected: ["address"] },
+  { name: "an address change refused", reply: "It has already shipped, so the address cannot be changed.", expected: [] },
   { name: "a cancel promise a planned refund does not cover", reply: "We have cancelled your order.", backing: backing({ plannedKinds: ["refund_order"] }), expected: ["cancellation"] },
   {
     name: "a wrong amount beside a right one",
