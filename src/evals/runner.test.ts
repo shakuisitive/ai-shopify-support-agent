@@ -644,7 +644,7 @@ describe("the judge", () => {
     await runEvals({ ...metered(), cases: [BOB_REFUND], models: { agent: labeledModel(BOB_REFUND), judge }, cacheMode: "live", cacheDir: dir });
 
     const asked = askedText(judge.doGenerateCalls[0]!);
-    expect(asked).toMatch(/Planned actions[^"]*once the team has approved/);
+    expect(asked).toMatch(/Planned actions[^"]*carried out before the reply is sent/);
     expect(asked).toMatch(/refund 32\.00 USD for 1 x Linen Apron/);
     expect(asked).not.toContain("gid://");
   });

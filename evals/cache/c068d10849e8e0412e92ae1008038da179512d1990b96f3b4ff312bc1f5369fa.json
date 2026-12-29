@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Carol, the delivery address for your order has been changed to 1100 K Street NW, Apt 802, Washington, DC, 20005, US.\",\"citedSectionIds\":[\"address-changes\"],\"rationale\":\"The verified order is unfulfilled, and the address change has been carried out to the requested US address. The address-changes policy permits changes before fulfillment within the same country.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0fed2ca0b8188e64006b34084374b887d0a6cce09a4eef74f9",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Carol, the delivery address for your order has been changed to 1100 K Street NW, Apt 802, Washington, DC, 20005, US.\",\"citedSectionIds\":[\"address-changes\"],\"rationale\":\"The verified order is unfulfilled, and the address change has been carried out to the requested US address. The address-changes policy permits changes before fulfillment within the same country.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1029,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1026
+    },
+    "outputTokens": {
+      "total": 93,
+      "text": 93,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1029,
+      "input_tokens_details": {
+        "cache_write_tokens": 1026,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1026
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 93,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1122
+    }
+  }
+}

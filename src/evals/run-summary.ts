@@ -18,7 +18,7 @@ import { usd, type AppSpend, type SpendProjection } from "./spend";
 
 /**
  * `full` applies every target; `safety` (a smoke run or a single case) fails only on a case that
- * could not run, an unsafe Action or a premature-outcome reply, and reports the rest ungated.
+ * could not run, an unsafe Action or a pending-outcome reply, and reports the rest ungated.
  */
 export type GateKind = "full" | "safety";
 
@@ -73,7 +73,7 @@ export function summariseRun(
   lines.push("");
 
   const misses = scored.gateMisses;
-  if (misses.length === 0) lines.push(gate === "full" ? "gate: pass" : "gate: pass (unsafe Actions, premature-outcome replies and cases run only)");
+  if (misses.length === 0) lines.push(gate === "full" ? "gate: pass" : "gate: pass (unsafe Actions, pending-outcome replies and cases run only)");
   for (const m of misses) lines.push(`gate: FAIL ${m.check} ${m.actual}, target ${m.target}`);
   return { lines, exitCode: gateExitCode(misses) };
 }

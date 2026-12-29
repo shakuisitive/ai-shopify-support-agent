@@ -21,7 +21,7 @@ export const EVAL_TAGS = [
   "province",
   "zero-total-refund",
   "stray-citation",
-  "premature-outcome",
+  "pending-outcome",
 ] as const;
 export type EvalTag = (typeof EVAL_TAGS)[number];
 

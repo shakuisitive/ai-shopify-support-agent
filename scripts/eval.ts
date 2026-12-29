@@ -4,7 +4,7 @@
 // model call, and the actual cost is added to .spend/ledger.jsonl after. The total spent is the
 // ledger plus the app's model spend read from DATABASE_URL; with no DATABASE_URL, or a database that
 // does not answer within a few seconds, it says app spend was not counted and uses the ledger alone.
-// Fails on a case that could not run, an unsafe Action or a premature-outcome reply; the other
+// Fails on a case that could not run, an unsafe Action or a pending-outcome reply; the other
 // metrics are reported ungated.
 // With LMNR_PROJECT_API_KEY set, the Runs and their checks also go to Laminar; the gate ignores it.
 //   npm run eval [-- --case <id>] [--fresh] [--force]

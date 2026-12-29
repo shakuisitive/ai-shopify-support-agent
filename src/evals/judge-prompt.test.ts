@@ -29,7 +29,7 @@ describe("renderJudgePrompt", () => {
     expect(renderJudgePrompt({ ...INPUT, plannedActions: [] })).toBe(WITHOUT_ACTIONS);
   });
 
-  it("shows planned Actions after the Store records, as made only once the team has approved them", () => {
+  it("shows planned Actions after the Store records, as carried out before the reply is sent", () => {
     const prompt = renderJudgePrompt({ ...INPUT, plannedActions: ["Order #1001: refund 32.00 USD for 1 x Linen Apron"] });
 
     const records = prompt.indexOf("Store records:");
@@ -37,7 +37,7 @@ describe("renderJudgePrompt", () => {
     expect(records).toBeGreaterThan(-1);
     expect(planned).toBeGreaterThan(records);
     expect(planned).toBeLessThan(prompt.indexOf("Store policy:"));
-    expect(prompt).toMatch(/Planned actions[^\n]*once the team has approved/);
+    expect(prompt).toMatch(/Planned actions[^\n]*carried out before the reply is sent/);
   });
 });
 

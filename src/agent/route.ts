@@ -57,7 +57,7 @@ export type DraftPlan =
   | { kind: "answer"; answers: ReadOnlyIntent[]; tools: DraftToolName[] }
   | { kind: "ask_order_number"; tools: DraftToolName[] }
   | { kind: "ask_which_order"; tools: DraftToolName[] }
-  /** A cancel Action is planned: tell the customer the order will be cancelled once approved. */
+  /** A cancel Action is planned: tell the customer the order has been cancelled, as the reply is sent only after it succeeds. */
   | { kind: "confirm_cancel"; tools: DraftToolName[] }
   /** The order was already cancelled: confirm it. */
   | { kind: "confirm_cancelled"; tools: DraftToolName[] }
@@ -66,7 +66,7 @@ export type DraftPlan =
    * `partly` when some units are still to ship, which can no more be cancelled than the rest.
    */
   | { kind: "decline_cancel"; partly: boolean; tools: DraftToolName[] }
-  /** A refund Action is planned: tell the customer the refund will be made once approved. */
+  /** A refund Action is planned: tell the customer the refund has been made, as the reply is sent only after it succeeds. */
   | { kind: "confirm_refund"; tools: DraftToolName[] }
   /** The Store policy rules the refund out (outside the window, already refunded, not yet delivered): explain it. */
   | { kind: "decline_refund"; reason: RefundDeclineReason; tools: DraftToolName[] }
@@ -74,7 +74,7 @@ export type DraftPlan =
   | { kind: "ask_which_item"; tools: DraftToolName[] }
   /** The order was cancelled and is not fully refunded: say so, and that the team will look at the refund. */
   | { kind: "cancelled_refund"; tools: DraftToolName[] }
-  /** An address-change Action is planned: tell the customer the delivery address will be changed once approved. */
+  /** An address-change Action is planned: tell the customer the delivery address has been changed, as the reply is sent only after it succeeds. */
   | { kind: "confirm_address_change"; tools: DraftToolName[] }
   /** The new address is missing a part: ask for the full address. */
   | { kind: "ask_full_address"; tools: DraftToolName[] }

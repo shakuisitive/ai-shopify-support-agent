@@ -2,7 +2,7 @@ import { NoOutputGeneratedError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
 import type { EmailedOrder, SharedFulfillment, SharedOrder } from "../evals/orders";
-import { statesPlannedActionAsDone, type MutatingActionKind } from "../evals/premature-outcome";
+import { describesPlannedActionAsPending, type MutatingActionKind } from "../evals/pending-outcome";
 import { StoreError } from "../store/errors";
 import { createFakeStore } from "../store/fake";
 import { parsePolicy } from "../store/policy/loader";
@@ -351,7 +351,7 @@ describe("runAgent: address_change", () => {
   };
   const GB = { line1: "12 Elm Road", line2: null, city: "Leeds", provinceCode: null, postcode: "LS1 4AB", countryCode: "GB" };
   const cls = (newAddress: Extracted["newAddress"] = GB) => classification({ intents: ["address_change"], newAddress });
-  const changeReply = "Hi Dana, once the team has approved it, the delivery address of your order #9001 will be changed to 12 Elm Road, Leeds.";
+  const changeReply = "Hi Dana, the delivery address of your order #9001 has been changed to 12 Elm Road, Leeds.";
 
   it("builds an update Action and its paired send_reply, ids from newActionId, sharing the Approval Route", async () => {
     const model = mockModel(cls(), draftStep({ reply: changeReply }));
@@ -959,7 +959,7 @@ describe("runAgent: cancel_order", () => {
     return () => `action-${(n += 1)}`;
   };
   const cancelCls = classification({ intents: ["cancel_order"] });
-  const cancelReply = "Hi Dana, your order #9001 will be cancelled once the team has approved it.";
+  const cancelReply = "Hi Dana, your order #9001 has been cancelled.";
 
   it("builds a cancel Action and its paired send_reply, ids from newActionId, sharing the Approval Route", async () => {
     const model = mockModel(cancelCls, draftStep({ reply: cancelReply }));
@@ -1130,7 +1130,7 @@ describe("runAgent: refund_request", () => {
     return () => `action-${(n += 1)}`;
   };
   const refundCls = (lineItems: { title: string; quantity: number | null }[] = []) => classification({ intents: ["refund_request"], lineItems });
-  const refundReply = "Hi Dana, your refund will be made once the team has approved it.";
+  const refundReply = "Hi Dana, we have refunded your order to your original payment method.";
   const twoLines: SharedOrder["lineItems"] = [
     { id: "gid://shopify/LineItem/1", title: "Canvas Tote", quantity: 1, fulfilledQuantity: 1, unitPrice: "24.0" },
     { id: "gid://shopify/LineItem/2", title: "Ceramic Mug", quantity: 3, fulfilledQuantity: 3, unitPrice: "10.0" },
@@ -1174,7 +1174,7 @@ describe("runAgent: refund_request", () => {
   });
 
   it("builds the cancel-with-refund Action for an unfulfilled order, with no preview", async () => {
-    const model = mockModel(refundCls(), draftStep({ reply: "Hi Dana, your order will be cancelled and refunded once the team has approved it." }));
+    const model = mockModel(refundCls(), draftStep({ reply: "Hi Dana, your order has been cancelled and refunded to your original payment method." }));
     const store = storeWith(unfulfilledOrder(), { previewRefund: true });
     const result = await runAgent(ticket(), deps(model, { store, newActionId: counter() }));
 
@@ -1382,7 +1382,7 @@ describe("runAgent: the Route on each side of the confidence threshold", () => {
   });
 });
 
-describe("runAgent: a planned Action is described to the Draft as pending approval", () => {
+describe("runAgent: a planned Action is described to the Draft as done by the time the reply is sent", () => {
   const LINE = "gid://shopify/LineItem/9001";
   const unfulfilled = order(9001, {
     fulfillmentStatus: "UNFULFILLED",
@@ -1413,13 +1413,13 @@ describe("runAgent: a planned Action is described to the Draft as pending approv
       .map((m) => (typeof m.content === "string" ? m.content : m.content.map((p) => (p.type === "text" ? p.text : "")).join("\n")))
       .join("\n");
 
-  it.each(cases)("never words $name as done or under way, and says it waits for approval", async ({ cls, order: o, planned }) => {
+  it.each(cases)("words $name as done, since the reply is sent only after it succeeds", async ({ cls, order: o, planned }) => {
     const model = mockModel(cls, draftStep());
     const result = await runAgent(ticket(), deps(model, { store: store(o) }));
     expect(result.actions.map((a) => a.kind)).toEqual([planned, "send_reply"]);
 
     const sent = draftInstructions(model);
-    expect(statesPlannedActionAsDone(sent, [planned])).toBe(false);
-    expect(sent).toMatch(/pending approval/i);
+    expect(describesPlannedActionAsPending(sent, [planned])).toBe(false);
+    expect(sent).toMatch(/sent only after/i);
   });
 });

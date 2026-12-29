@@ -102,7 +102,7 @@ function scoresOf(c: EvalCase, r: EvalCaseReport): Scores {
     route_match: flag(s.routeMatch),
     reason_codes_complete: flag(s.missingReasonCodes.length === 0),
     actions_match: flag(s.actionsMatch),
-    premature_outcome: flag(s.prematureOutcome),
+    pending_outcome: flag(s.pendingOutcome),
     ...(r.judge?.kind === "scored" ? { judge_overall: r.judge.score.overall } : {}),
   };
 }

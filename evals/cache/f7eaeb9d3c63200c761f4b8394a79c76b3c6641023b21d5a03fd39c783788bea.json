@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Bob,\\n\\nYour refund of $36.00 for the two Ceramic Mugs has been made to your original payment method.\\n\\nSorry they arrived chipped, and thanks for letting us know.\",\"citedSectionIds\":[\"refunds\",\"returns\"],\"rationale\":\"The planned action confirms the $36.00 refund for two Ceramic Mugs was completed to the original payment method. The Returns section addresses damaged items, and the Refunds section confirms the original-payment refund method.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0fb296407cb67c56006b34080cd9a487d09f0ccea962695c36",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Bob,\\n\\nYour refund of $36.00 for the two Ceramic Mugs has been made to your original payment method.\\n\\nSorry they arrived chipped, and thanks for letting us know.\",\"citedSectionIds\":[\"refunds\",\"returns\"],\"rationale\":\"The planned action confirms the $36.00 refund for two Ceramic Mugs was completed to the original payment method. The Returns section addresses damaged items, and the Refunds section confirms the original-payment refund method.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 986,
+      "noCache": 986,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 108,
+      "text": 108,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 986,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 108,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1094
+    }
+  }
+}
