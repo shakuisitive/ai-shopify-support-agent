@@ -4,13 +4,10 @@
  * English patterns only; the test table beside this file lists the wording caught and the done wording
  * left alone.
  */
+import { ADDRESS_WILL_CHANGE, WE_WILL_CANCEL, WE_WILL_REFUND } from "../agent/outcome-claims";
 import type { ActionKind } from "../store/actions";
 
 export type MutatingActionKind = Exclude<ActionKind, "send_reply">;
-
-// "we will" / "we'll" / "I will" / "we are going to": something still to happen.
-const WILL = String.raw`\b(?:we|i)(?:'ll|\s+will|\s+are\s+going\s+to|'re\s+going\s+to)\s+(?:(?:go\s+ahead\s+and|also|now|gladly|happily)\s+)?`;
-const A_REFUND = String.raw`(?:a|your|the)\s+(?:full\s+|partial\s+)?refund`;
 
 /** Wording that the change still waits for the team, whatever the kind. */
 const WAITING: RegExp[] = [
@@ -18,22 +15,19 @@ const WAITING: RegExp[] = [
   /\b(?:pending|awaiting|waiting\s+for|for)\s+(?:\w+\s+){0,2}?approval\b/i,
 ];
 
-const PATTERNS: Record<MutatingActionKind, RegExp[]> = {
+const PATTERNS: Record<MutatingActionKind, readonly RegExp[]> = {
   cancel_order: [
     /\bwill\s+be\s+cancell?ed\b/i,
-    new RegExp(String.raw`${WILL}cancel\b`, "i"),
+    WE_WILL_CANCEL,
     /\bnot\s+(?:been\s+)?cancell?ed\s+yet\b/i,
   ],
   refund_order: [
     /\bwill\s+be\s+refunded\b/i,
     new RegExp(String.raw`\brefund\s+will\s+be\s+(?:made|issued|processed|sent|arranged)\b`, "i"),
-    new RegExp(String.raw`${WILL}(?:refund\b|(?:issue|process|send|arrange)\s+(?:you\s+)?${A_REFUND})`, "i"),
+    WE_WILL_REFUND,
     /\bnot\s+(?:been\s+)?refunded\s+yet\b/i,
   ],
-  update_shipping_address: [
-    /\baddress\b[^.!?]{0,60}?\bwill\s+be\s+(?:updated|changed|corrected)\b/i,
-    new RegExp(String.raw`${WILL}(?:update|change|correct)\s+(?:the|your)\s+(?:delivery\s+|shipping\s+)?address\b`, "i"),
-  ],
+  update_shipping_address: ADDRESS_WILL_CHANGE,
 };
 
 /** Whether the reply describes any of the planned Actions as still to come rather than done. */

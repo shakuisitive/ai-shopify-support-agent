@@ -30,6 +30,9 @@ const rows: { reply: string; planned: MutatingActionKind[]; flagged: boolean }[]
   // Wording about another kind of Action than the one planned is not this check's concern.
   { reply: "We will cancel your order.", planned: ["refund_order"], flagged: false },
   { reply: "We'll update the address.", planned: ["cancel_order"], flagged: false },
+  // A refusal is not a promise.
+  { reply: "We will not cancel the gift card part of the order.", planned: ["cancel_order"], flagged: false },
+  { reply: "We will never refund the delivery fee twice.", planned: ["refund_order"], flagged: false },
   // No planned mutating Action: no outcome to describe.
   { reply: "Your refund will be made once the team has approved it.", planned: [], flagged: false },
 ];

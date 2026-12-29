@@ -3,8 +3,8 @@
 // The replies of judge cases that would be sent get the judge's recorded score, compared with the
 // committed hand scores when there are any. Each Run is scored against its labels and the metrics
 // go through the full-set gate: any case or judge score without a recorded answer, or any gated
-// metric off target, fails the run. With --case, only a case that could not run, an unsafe Action
-// or a pending-outcome reply fails it. Prints the recorded cost of the cached answers and adds
+// metric off target, fails the run. With --case, only a case that could not run, an unsafe Action,
+// a pending-outcome reply or a reply that states an unplanned change as done fails it. Prints the recorded cost of the cached answers and adds
 // nothing to the spend ledger. MODEL_ID, if set in the shell, picks which model's recorded answers
 // to use.
 //   npm run eval:replay [-- --case <id>]

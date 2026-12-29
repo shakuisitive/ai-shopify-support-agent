@@ -104,6 +104,7 @@ function scoresOf(c: EvalCase, r: EvalCaseReport): Scores {
     reason_codes_complete: flag(s.missingReasonCodes.length === 0),
     actions_match: flag(s.actionsMatch),
     pending_outcome: flag(s.pendingOutcome),
+    unbacked_done_claim: flag(s.unbackedDoneClaim),
     ...(r.judge?.kind === "scored" ? { judge_overall: gatedJudgeScore(r.judge) } : {}),
   };
 }
