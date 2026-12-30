@@ -31,6 +31,7 @@ export interface ResolutionBlock {
 
 /** The words around the block's headline figures, shared by the page and the copied Markdown. */
 export const RESOLUTION_LABELS = {
+  title: "Resolution",
   autoResolved: "auto-resolved",
   stillOpen: "still open",
   handedOff: "handed off to a person",

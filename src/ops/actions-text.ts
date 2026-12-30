@@ -15,7 +15,7 @@ const ROW_TEXT: Record<ActionRow, string> = {
 };
 
 /** The words around the rows, shared by the page and the copied Markdown. */
-export const ACTIONS_LABELS = { rowHeader: "Where it stands", countHeader: "Actions", total: "Total", editRate: "Replies edited" } as const;
+export const ACTIONS_LABELS = { title: "Actions", rowHeader: "Where it stands", countHeader: "Actions", total: "Total", editRate: "Replies edited" } as const;
 
 export interface ActionsBlock {
   rows: { row: ActionRow; label: string; count: string }[];

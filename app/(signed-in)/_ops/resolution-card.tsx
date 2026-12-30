@@ -17,7 +17,7 @@ const DOT: Record<ResolutionRow, string> = {
 export function ResolutionCard({ resolution }: { resolution: Record<ResolutionRow, number> }) {
   const block = resolutionBlock(resolution);
   return (
-    <ReportCard title="Resolution">
+    <ReportCard title={RESOLUTION_LABELS.title}>
       <div className="mt-3 flex flex-wrap items-baseline gap-x-6 gap-y-2">
         <div>
           <span className="text-2xl font-semibold tracking-tight tabular-nums">{block.autoResolved.percent}</span>{" "}

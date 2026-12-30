@@ -6,7 +6,7 @@ import { ReportCard } from "./report-card";
 export function SpeedCard({ speed }: { speed: Speed }) {
   const block = speedBlock(speed);
   return (
-    <ReportCard title="Speed">
+    <ReportCard title={SPEED_LABELS.title}>
       <dl className="mt-3 grid grid-cols-2 gap-4">
         <div>
           <dt className="text-xs text-slate-500">{SPEED_LABELS.median}</dt>

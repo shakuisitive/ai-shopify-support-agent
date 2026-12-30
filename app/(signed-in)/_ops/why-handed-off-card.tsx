@@ -6,7 +6,7 @@ import { ReportCard } from "./report-card";
 export function WhyHandedOffCard({ reasons }: { reasons: readonly HandoffReason[] }) {
   const rows = whyHandedOffRows(reasons);
   return (
-    <ReportCard title="Why handed off">
+    <ReportCard title={WHY_HANDED_OFF_LABELS.title}>
       {rows.length === 0 ? (
         <p className="mt-3 text-sm text-slate-500">{WHY_HANDED_OFF_LABELS.none}</p>
       ) : (

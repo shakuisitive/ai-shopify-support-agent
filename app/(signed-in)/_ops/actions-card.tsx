@@ -6,7 +6,7 @@ import { ReportCard } from "./report-card";
 export function ActionsCard({ actions }: { actions: Actions }) {
   const block = actionsBlock(actions);
   return (
-    <ReportCard title="Actions">
+    <ReportCard title={ACTIONS_LABELS.title}>
       <table className="mt-3 w-full text-sm">
         <thead className="sr-only">
           <tr>

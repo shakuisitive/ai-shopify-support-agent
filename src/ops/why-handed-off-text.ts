@@ -17,6 +17,7 @@ const REPORT_WORDS: Readonly<Partial<Record<StatusReasonCode, string>>> = {
 
 /** The block's words, shared by the page and the copied Markdown. */
 export const WHY_HANDED_OFF_LABELS = {
+  title: "Why handed off",
   none: "No Ticket was handed off to a person.",
   rowHeader: "Reason",
   countHeader: "Tickets",

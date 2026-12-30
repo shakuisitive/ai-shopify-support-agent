@@ -8,7 +8,7 @@ import { ReportCard } from "./report-card";
 export function CostCard({ cost }: { cost: CostFigures }) {
   const block = costBlock(cost);
   return (
-    <ReportCard title="Cost">
+    <ReportCard title={COST_LABELS.title}>
       <div className="mt-3 grid grid-cols-3 gap-4">
         <Amount cost={block.total} label={COST_LABELS.total} />
         <Amount cost={block.perTicket} label={COST_LABELS.perTicket} />

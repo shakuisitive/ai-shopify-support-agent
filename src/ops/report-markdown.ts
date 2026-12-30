@@ -33,11 +33,11 @@ const section = (title: string, ...parts: string[]) => [`## ${title}`, ...parts]
 function volume(figures: OpsFigures): string {
   const v = figures.volume;
   return section(
-    "Volume",
+    VOLUME_LABELS.title,
     table(
-      VOLUME_LABELS.map((l) => capitalized(v[l.key] === 1 ? l.one : l.many)),
-      [VOLUME_LABELS.map((l) => countText(v[l.key]))],
-      VOLUME_LABELS.map(() => "right"),
+      VOLUME_LABELS.figures.map((l) => capitalized(v[l.key] === 1 ? l.one : l.many)),
+      [VOLUME_LABELS.figures.map((l) => countText(v[l.key]))],
+      VOLUME_LABELS.figures.map(() => "right"),
     ),
   );
 }
@@ -46,7 +46,7 @@ function resolution(figures: OpsFigures): string {
   const block = resolutionBlock(figures.resolution);
   const l = RESOLUTION_LABELS;
   return section(
-    "Resolution",
+    l.title,
     [
       `**${block.autoResolved.percent} ${l.autoResolved}** ${block.autoResolvedNote}`,
       `**${block.handedOff.percent} ${l.handedOff}** ${block.handedOffNote}`,
@@ -62,9 +62,9 @@ function resolution(figures: OpsFigures): string {
 function whyHandedOff(figures: OpsFigures): string {
   const rows = whyHandedOffRows(figures.whyHandedOff);
   const l = WHY_HANDED_OFF_LABELS;
-  if (rows.length === 0) return section("Why handed off", l.none);
+  if (rows.length === 0) return section(l.title, l.none);
   return section(
-    "Why handed off",
+    l.title,
     table(
       [l.rowHeader, l.countHeader],
       rows.map((r) => [r.label, countText(r.tickets)]),
@@ -76,7 +76,7 @@ function whyHandedOff(figures: OpsFigures): string {
 function speed(figures: OpsFigures): string {
   const block = speedBlock(figures.speed);
   return section(
-    "Speed",
+    SPEED_LABELS.title,
     table([SPEED_LABELS.median, SPEED_LABELS.p90], [[block.median, block.p90]], ["right", "right"]),
     `${capitalized(block.repliedLine)} · ${block.awaitingLine} · ${block.closedLine}`,
   );
@@ -86,7 +86,7 @@ function actions(figures: OpsFigures): string {
   const block = actionsBlock(figures.actions);
   const l = ACTIONS_LABELS;
   return section(
-    "Actions",
+    l.title,
     table(
       [l.rowHeader, l.countHeader],
       [...block.rows.map((r) => [r.label, r.count]), [l.total, block.total]],
@@ -100,7 +100,7 @@ function cost(figures: OpsFigures): string {
   const block = costBlock(figures.cost);
   const l = COST_LABELS;
   return section(
-    "Cost",
+    l.title,
     table(
       [l.total, l.perTicket, l.perRun].map(capitalized),
       [[amountCell(block.total), amountCell(block.perTicket), amountCell(block.perRun, block.perRunBase)]],

@@ -5,9 +5,9 @@ import { ReportCard, Stat } from "./report-card";
 /** How much came in: the Tickets, the customer Messages they hold and the agent's Runs on them. */
 export function VolumeCard({ volume }: { volume: Volume }) {
   return (
-    <ReportCard title="Volume">
+    <ReportCard title={VOLUME_LABELS.title}>
       <div className="mt-3 grid grid-cols-3 gap-4">
-        {VOLUME_LABELS.map((l) => (
+        {VOLUME_LABELS.figures.map((l) => (
           <Stat key={l.key} value={volume[l.key]} one={l.one} many={l.many} />
         ))}
       </div>

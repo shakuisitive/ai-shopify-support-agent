@@ -4,6 +4,7 @@ import type { CostFigures } from "./figures";
 
 /** The names of the block's figures, shared by the page and the copied Markdown. */
 export const COST_LABELS = {
+  title: "Cost",
   total: "model spend on these Tickets",
   perTicket: "per Ticket",
   perRun: "per Run that called the model",
