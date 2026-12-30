@@ -4,8 +4,9 @@ import { parsePriceTable } from "../config/prices";
 import { modelCalls, tickets } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
 import { recordRun } from "./runs";
-import { addActionRows } from "../approval/testing/action-rows";
-import { appendAuditEntry } from "./audit-entries";
+import { createActions, moveAction } from "../approval/actions";
+import type { ActionState, SystemActor } from "../db/schema";
+import { buildSendReply, serialisePayload } from "../store/actions";
 import { appSpendMicros, cachedInputShare, spendCapStatus, withdrawnRunSpendMicros } from "./spend";
 
 const db = useTestDb();
@@ -203,29 +204,39 @@ describe("appSpendMicros", () => {
 
 const action = (n: number) => `01900000-0000-7000-8000-0000000000d${n}`;
 
-/** Appends an Action state change straight to the audit trail; a null `from` creates the Action, storing its row first. */
-async function actionMove(
+/** Creates reply Actions of a Run as the routing rules do: waiting for the Operator, or approved for an Auto Route. */
+async function createdActions(
   runId: string,
-  actionId: string,
-  from: "awaiting_approval" | "approved" | "executing" | null,
-  to: "awaiting_approval" | "approved" | "executing" | "succeeded" | "superseded" | "stale",
+  ids: readonly string[],
+  state: "awaiting_approval" | "approved",
   when: Date,
   ticketId = TICKET,
 ) {
-  if (from === null) await addActionRows(db(), { ticketId, runId, ids: [actionId] });
-  await appendAuditEntry({
+  await createActions({
     db: db(),
-    entry: {
-      kind: "action_state",
-      at: when,
+    runId,
+    actions: ids.map((id, i) => ({
+      id,
       ticketId,
-      runId,
-      actionId,
-      actor: from === null ? "routing_rules" : to === "succeeded" || to === "executing" ? "executor" : "sweep",
-      fromState: from,
-      toState: to,
-    },
+      kind: "send_reply" as const,
+      seq: i + 1,
+      payload: serialisePayload(buildSendReply({ actionId: id, ticketId, text: "It ships today." })),
+    })),
+    state,
+    actor: { by: "routing_rules" },
+    now: when,
   });
+}
+
+/** Moves an Action as the system does, failing the test if the move is refused. */
+async function moved(actionId: string, from: ActionState, to: ActionState, by: SystemActor, when: Date) {
+  expect(await moveAction({ db: db(), actionId, from, to, actor: { by }, now: when })).toEqual({ moved: true });
+}
+
+/** An approved Action the executor claims and sends. */
+async function sent(actionId: string, when: Date) {
+  await moved(actionId, "approved", "executing", "executor", when);
+  await moved(actionId, "executing", "succeeded", "executor", new Date(when.getTime() + 1000));
 }
 
 describe("withdrawnRunSpendMicros", () => {
@@ -233,17 +244,14 @@ describe("withdrawnRunSpendMicros", () => {
     await addTicket();
     // Withdrawn: one Action superseded, the other stale. 4900µ.
     await record(run(1), at(DAY_1, 9, 0));
-    await actionMove(run(1), action(1), null, "awaiting_approval", at(DAY_1, 9, 1));
-    await actionMove(run(1), action(2), null, "awaiting_approval", at(DAY_1, 9, 1));
-    await actionMove(run(1), action(1), "awaiting_approval", "superseded", at(DAY_1, 10, 0));
-    await actionMove(run(1), action(2), "awaiting_approval", "stale", at(DAY_1, 11, 0));
+    await createdActions(run(1), [action(1), action(2)], "approved", at(DAY_1, 9, 1));
+    await moved(action(1), "approved", "superseded", "executor", at(DAY_1, 10, 0));
+    await moved(action(2), "approved", "stale", "executor", at(DAY_1, 11, 0));
     // Not withdrawn: one Action superseded, the other sent. 4900µ.
     await record(run(2), at(DAY_1, 12, 0));
-    await actionMove(run(2), action(3), null, "awaiting_approval", at(DAY_1, 12, 1));
-    await actionMove(run(2), action(4), null, "approved", at(DAY_1, 12, 1));
-    await actionMove(run(2), action(3), "awaiting_approval", "superseded", at(DAY_1, 12, 5));
-    await actionMove(run(2), action(4), "approved", "executing", at(DAY_1, 12, 6));
-    await actionMove(run(2), action(4), "executing", "succeeded", at(DAY_1, 12, 7));
+    await createdActions(run(2), [action(3), action(4)], "approved", at(DAY_1, 12, 1));
+    await moved(action(3), "approved", "superseded", "sweep", at(DAY_1, 12, 5));
+    await sent(action(4), at(DAY_1, 12, 6));
     // Not withdrawn: it made no Actions (an Escalated Run). 3000µ.
     await record(run(3), at(DAY_1, 13, 0), {
       route: "escalate",
@@ -252,15 +260,16 @@ describe("withdrawnRunSpendMicros", () => {
     });
     // Not withdrawn: its Action is still waiting. 3000µ.
     await record(run(4), at(DAY_1, 14, 0), { modelCalls: [classifyCall()] });
-    await actionMove(run(4), action(5), null, "awaiting_approval", at(DAY_1, 14, 1));
+    await createdActions(run(4), [action(5)], "awaiting_approval", at(DAY_1, 14, 1));
     // Withdrawn, on day 2: its only Action went stale. 3000µ.
     await record(run(5), at(DAY_2, 9, 0), { modelCalls: [classifyCall()] });
-    await actionMove(run(5), action(6), null, "awaiting_approval", at(DAY_2, 9, 1));
-    await actionMove(run(5), action(6), "awaiting_approval", "stale", at(DAY_2, 10, 0));
+    await createdActions(run(5), [action(6)], "approved", at(DAY_2, 9, 1));
+    await moved(action(6), "approved", "stale", "executor", at(DAY_2, 10, 0));
 
     expect(await withdrawnRunSpendMicros({ db: db() })).toBe(7900);
     expect(await withdrawnRunSpendMicros({ db: db(), from: DAY_1, to: DAY_2 })).toBe(4900);
     expect(await withdrawnRunSpendMicros({ db: db(), from: DAY_2 })).toBe(3000);
+    expect(await withdrawnRunSpendMicros({ db: db(), to: DAY_2 })).toBe(4900);
     // Withdrawn Runs still count in the app's spend.
     expect(await appSpendMicros({ db: db() })).toBe(18800);
   });
@@ -271,17 +280,16 @@ describe("withdrawnRunSpendMicros", () => {
     await addTicket(OTHER);
     // Withdrawn, on the first Ticket: 4900µ.
     await record(run(1), at(DAY_1, 9, 0));
-    await actionMove(run(1), action(1), null, "awaiting_approval", at(DAY_1, 9, 1));
-    await actionMove(run(1), action(1), "awaiting_approval", "superseded", at(DAY_1, 10, 0));
+    await createdActions(run(1), [action(1)], "awaiting_approval", at(DAY_1, 9, 1));
+    await moved(action(1), "awaiting_approval", "superseded", "ingestion", at(DAY_1, 10, 0));
     // Withdrawn, on the other Ticket: 3000µ.
     await record(run(2), at(DAY_1, 9, 30), { modelCalls: [classifyCall()] }, OTHER);
-    await actionMove(run(2), action(2), null, "awaiting_approval", at(DAY_1, 9, 31), OTHER);
-    await actionMove(run(2), action(2), "awaiting_approval", "stale", at(DAY_1, 11, 0), OTHER);
+    await createdActions(run(2), [action(2)], "approved", at(DAY_1, 9, 31), OTHER);
+    await moved(action(2), "approved", "stale", "executor", at(DAY_1, 11, 0));
     // Not withdrawn, on the other Ticket: its Action was sent. 3000µ.
     await record(run(3), at(DAY_1, 12, 0), { modelCalls: [classifyCall()] }, OTHER);
-    await actionMove(run(3), action(3), null, "approved", at(DAY_1, 12, 1), OTHER);
-    await actionMove(run(3), action(3), "approved", "executing", at(DAY_1, 12, 2), OTHER);
-    await actionMove(run(3), action(3), "executing", "succeeded", at(DAY_1, 12, 3), OTHER);
+    await createdActions(run(3), [action(3)], "approved", at(DAY_1, 12, 1), OTHER);
+    await sent(action(3), at(DAY_1, 12, 2));
 
     expect(await withdrawnRunSpendMicros({ db: db() })).toBe(7900);
   });
