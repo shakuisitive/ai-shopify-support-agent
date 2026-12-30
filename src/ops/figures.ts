@@ -1,4 +1,4 @@
-import { actionStateCounts } from "../approval/cohort-actions";
+import { actionStateCounts, approvedRunEdits } from "../approval/cohort-actions";
 import type { Db } from "../db/db";
 import type { ActionState } from "../db/schema";
 import type { TimeRange } from "../db/time-range";
@@ -58,6 +58,10 @@ export type ActionRow = Extract<ActionState, "succeeded" | "failed" | "unknown" 
 export interface Actions {
   /** The cohort's Actions by where they stand now, a retried reply counted as an Action of its own. */
   byState: Record<ActionRow, number>;
+  /** Runs the Operator approved from waiting; a Run the routing rules approved is not among them. */
+  approvedRuns: number;
+  /** Of the approved Runs, those approved with the Operator's edited reply in place of the draft. */
+  editedRuns: number;
 }
 
 /** The Resolutions that mean a person was needed: a Ticket with one of them was handed off. */
@@ -96,13 +100,14 @@ export async function opsFigures(input: {
   saasFeeMicros: number | null;
 }): Promise<OpsFigures> {
   const { db, cohort } = input;
-  const [ticketIds, inboundMessages, runs, spendIncurredMicros, firstReplies, actionStates] = await Promise.all([
+  const [ticketIds, inboundMessages, runs, spendIncurredMicros, firstReplies, actionStates, edits] = await Promise.all([
     ticketIdsCreatedIn({ db, cohort }),
     inboundMessageCount({ db, cohort }),
     runCountForTicketsCreatedIn({ db, cohort }),
     appSpendMicros({ db, ...cohort }),
     firstReplyTimes({ db, cohort }),
     actionStateCounts({ db, cohort }),
+    approvedRunEdits({ db, cohort }),
   ]);
   const standings = await standingsForTickets({ db, ticketIds });
   return {
@@ -110,7 +115,7 @@ export async function opsFigures(input: {
     resolution: countByRow(ticketIds, standings),
     whyHandedOff: rankHandoffReasons(ticketIds, standings),
     speed: timeFirstReplies(firstReplies),
-    actions: { byState: byActionRow(actionStates) },
+    actions: { byState: byActionRow(actionStates), approvedRuns: edits.approved, editedRuns: edits.edited },
     spendIncurredMicros,
   };
 }

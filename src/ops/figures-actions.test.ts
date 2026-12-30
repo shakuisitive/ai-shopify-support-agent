@@ -164,3 +164,53 @@ describe("opsFigures: Actions", () => {
     expect((await figuresFor("2026-12-26")).actions.byState).toEqual(counts({ in_progress: 2 }));
   });
 });
+
+describe("opsFigures: edit rate", () => {
+  const EDITED = { kind: "approve_edited", text: "Hi Grace, your $36.00 refund is on its way. Sorry about the mugs!" } as const;
+
+  it("has no approved Runs when the Operator approved nothing, an Auto reply and a rejected plan included", async () => {
+    const ticketId = await customerWrites(db(), nextThread(), at(0));
+    const runId = await runWith(db(), ticketId, () => cannedResult(), at(1));
+    await executeRun({ runId, deps: await executor() });
+    const rejected = await refundPlan();
+    await decide(rejected.runId, { kind: "reject", reason: "will_reply_myself" });
+    await refundPlan();
+
+    expect((await figuresFor("2026-12-27")).actions).toMatchObject({ approvedRuns: 0, editedRuns: 0 });
+  });
+
+  it("counts the Runs the Operator approved and, of those, the ones whose reply they edited", async () => {
+    await approvedAndRun();
+    await approvedAndRun();
+    await approvedAndRun(EDITED);
+
+    expect((await figuresFor("2026-12-27")).actions).toMatchObject({ approvedRuns: 3, editedRuns: 1 });
+  });
+
+  it("counts a Run once when its edited reply failed and was retried", async () => {
+    const { runId, olive } = await approvedAndRun(EDITED, "clear");
+    const [, failed] = await actionsOf(db(), runId);
+    const retried = await retrySend({ db: db(), failedActionId: failed!.id, operatorId: olive.operatorId, inboxConnected: true, now: at(600), jobs: recordingJobs().jobs });
+    expect(retried.ok).toBe(true);
+    await executeRun({ runId, deps: await executor() });
+
+    expect((await figuresFor("2026-12-27")).actions).toMatchObject({ approvedRuns: 1, editedRuns: 1 });
+  });
+
+  it("counts a Run the Operator approved even when its order changed before it ran", async () => {
+    const { runId } = await refundPlan();
+    await decide(runId, EDITED);
+    await executeRun({ runId, deps: await executor({ snapshot: snapshotOf({ fulfillmentStatus: "FULFILLED" }) }) });
+
+    expect((await figuresFor("2026-12-27")).actions).toMatchObject({ approvedRuns: 1, editedRuns: 1 });
+  });
+
+  it("counts only the Runs of Tickets that arrived on the day", async () => {
+    const yesterday = await refundPlan(at(-DAY));
+    await decide(yesterday.runId, EDITED);
+    await approvedAndRun();
+
+    expect((await figuresFor("2026-12-27")).actions).toMatchObject({ approvedRuns: 1, editedRuns: 0 });
+    expect((await figuresFor("2026-12-26")).actions).toMatchObject({ approvedRuns: 1, editedRuns: 1 });
+  });
+});
