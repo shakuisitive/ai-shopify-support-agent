@@ -1,7 +1,7 @@
 import Form from "next/form";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { loadEnv } from "../../../../src/config/env";
+import { loadEnv, saasFeeMicros } from "../../../../src/config/env";
 import { appDb } from "../../../../src/db/app-db";
 import { dayRange, parseReportDate, todayIn } from "../../../../src/ops/day-range";
 import { opsFigures } from "../../../../src/ops/figures";
@@ -11,6 +11,7 @@ import { Workspace } from "../../_workspace/workspace";
 import { ActionsCard } from "../../_ops/actions-card";
 import { CostCard } from "../../_ops/cost-card";
 import { ResolutionCard } from "../../_ops/resolution-card";
+import { SaasCard } from "../../_ops/saas-card";
 import { SpeedCard } from "../../_ops/speed-card";
 import { SpendIncurredLine } from "../../_ops/spend-incurred-line";
 import { VolumeCard } from "../../_ops/volume-card";
@@ -31,7 +32,8 @@ export default async function DailyReportPage({
   const { operator } = await requireOperator();
   const params = await searchParams;
   const now = new Date();
-  const timeZone = loadEnv().STORE_TIMEZONE;
+  const env = loadEnv();
+  const timeZone = env.STORE_TIMEZONE;
   const today = todayIn(now, timeZone);
   const date = parseReportDate(params.date, now, timeZone);
 
@@ -47,15 +49,28 @@ export default async function DailyReportPage({
             </Link>
           </div>
         ) : (
-          <DayReport date={date} today={today} now={now} timeZone={timeZone} />
+          <DayReport date={date} today={today} now={now} timeZone={timeZone} saasFee={saasFeeMicros(env)} />
         )}
       </div>
     </Workspace>
   );
 }
 
-async function DayReport({ date, today, now, timeZone }: { date: string; today: string; now: Date; timeZone: string }) {
-  const figures = await opsFigures({ db: appDb(), cohort: dayRange(date, timeZone), now, timeZone, saasFeeMicros: null });
+async function DayReport({
+  date,
+  today,
+  now,
+  timeZone,
+  saasFee,
+}: {
+  date: string;
+  today: string;
+  now: Date;
+  timeZone: string;
+  /** The assumed per-resolution fee in micro-dollars; null hides the comparison. */
+  saasFee: number | null;
+}) {
+  const figures = await opsFigures({ db: appDb(), cohort: dayRange(date, timeZone), now, timeZone, saasFeeMicros: saasFee });
   const days = reportDayLinks({ date, today });
 
   return (
@@ -108,6 +123,7 @@ async function DayReport({ date, today, now, timeZone }: { date: string; today: 
           <SpeedCard speed={figures.speed} />
           <ActionsCard actions={figures.actions} />
           <CostCard cost={figures.cost} />
+          {figures.saas ? <SaasCard saas={figures.saas} /> : null}
         </>
       )}
       <SpendIncurredLine micros={figures.spendIncurredMicros} period="this day" />
