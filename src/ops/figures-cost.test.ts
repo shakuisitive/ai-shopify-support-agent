@@ -128,6 +128,19 @@ describe("opsFigures: Cost", () => {
     expect(cost).toMatchObject({ totalMicros: 0, perTicketMicros: 0, perRunMicros: null, runsWithModelCalls: 0 });
   });
 
+  it("counts a budget-exhausted Run that did call the model toward the per-Run mean", async () => {
+    const ticketId = await customerWrites(db(), nextThread(), DAY);
+    const a = await recorded(ticketId, later(DAY, 1), escalated());
+    // Ran out of budget after its first call: it cost something, so it is a Run that called the model.
+    const b = await recorded(ticketId, later(DAY, 2), cannedResult({ ...budgetExhausted(), modelCalls: [classifyCall] }));
+
+    const { cost } = await figuresFor("2026-12-30");
+
+    expect(b).toBeGreaterThan(0);
+    expect(cost.runsWithModelCalls).toBe(2);
+    expect(cost.perRunMicros).toBe(Math.round((a + b) / 2));
+  });
+
   it("counts withdrawn Runs' spend for the cohort's Tickets only, whenever they ran, and keeps it in the total", async () => {
     const today = await withdrawnPlan(DAY);
     await withdrawnPlan(DAY_BEFORE);
