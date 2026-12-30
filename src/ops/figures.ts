@@ -28,8 +28,8 @@ export interface HandoffReason {
   tickets: number;
 }
 
-/** The Resolutions that mean a person was needed. */
-const HANDED_OFF: readonly Resolution[] = ["approved", "edited", "operator_handled"];
+/** The Resolutions that mean a person was needed: a Ticket with one of them was handed off. */
+export const HANDED_OFF: readonly Resolution[] = ["approved", "edited", "operator_handled"];
 
 /**
  * Every figure the daily report and the dashboard show, as one plain object: the pages and the

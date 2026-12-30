@@ -153,7 +153,7 @@ export interface TicketStanding {
 }
 
 /** The Ticket-level codes that say why a person was needed; `reopened` is the Operator's own doing, so it isn't one. */
-const HANDOFF_TICKET_CODES: readonly string[] = TICKET_REASON_CODES.filter((code) => code !== "reopened");
+const HANDOFF_TICKET_CODES: ReadonlySet<string> = new Set(TICKET_REASON_CODES.filter((code) => code !== "reopened"));
 
 /** A Ticket's Run as {@link handoffReasonCodes} reads it. */
 export interface HandoffRun extends ResolutionRun {
@@ -177,7 +177,7 @@ export function handoffReasonCodes(input: { runs: readonly HandoffRun[]; entries
     for (const code of run.reasonCodes) codes.add(code);
   }
   for (const e of input.entries) {
-    if (e.kind === "ticket_status" && e.toState === "needs_operator" && e.reasonCode !== null && HANDOFF_TICKET_CODES.includes(e.reasonCode)) {
+    if (e.kind === "ticket_status" && e.toState === "needs_operator" && e.reasonCode !== null && HANDOFF_TICKET_CODES.has(e.reasonCode)) {
       codes.add(e.reasonCode);
     }
   }

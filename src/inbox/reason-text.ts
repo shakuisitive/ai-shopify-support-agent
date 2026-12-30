@@ -3,7 +3,7 @@ import type { StatusReasonCode } from "./status";
 /**
  * The one mapping from Reason codes to the plain words Operators see; the raw code shows only as a
  * tooltip. Typed against every Run-level and Ticket-level code, so a new code fails the typecheck
- * until it has words.
+ * until it has words. The order matters too: the reports rank tied Reason codes in this order.
  */
 export const REASON_TEXT: Record<StatusReasonCode, string> = {
   email_mismatch: "Sender's email doesn't match the order",

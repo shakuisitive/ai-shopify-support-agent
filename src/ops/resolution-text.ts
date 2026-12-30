@@ -1,5 +1,5 @@
 import { RESOLUTION_TEXT } from "../approval/resolution-words";
-import type { ResolutionRow } from "./figures";
+import { HANDED_OFF, type ResolutionRow } from "./figures";
 import { percentText } from "./percent";
 
 /** A count with its share of every Ticket in the cohort. */
@@ -40,7 +40,7 @@ const ROW_ORDER: readonly ResolutionRow[] = ["auto_resolved", "approved", "edite
 export function resolutionBlock(counts: Record<ResolutionRow, number>): ResolutionBlock {
   const total = ROW_ORDER.reduce((sum, row) => sum + counts[row], 0);
   const share = (count: number): Share => ({ count, percent: percentText(count, total) });
-  const handedOff = counts.approved + counts.edited + counts.operator_handled;
+  const handedOff = HANDED_OFF.reduce((sum, resolution) => sum + counts[resolution], 0);
   return {
     rows: ROW_ORDER.filter((row) => row !== "no_resolution" || counts.no_resolution > 0).map((row) => ({
       row,
