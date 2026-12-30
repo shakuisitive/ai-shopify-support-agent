@@ -11,6 +11,7 @@ import { Workspace } from "../../_workspace/workspace";
 import { ResolutionCard } from "../../_ops/resolution-card";
 import { SpendIncurredLine } from "../../_ops/spend-incurred-line";
 import { VolumeCard } from "../../_ops/volume-card";
+import { WhyHandedOffCard } from "../../_ops/why-handed-off-card";
 
 const linkClass = "text-indigo-700 hover:underline";
 
@@ -100,6 +101,7 @@ async function DayReport({ date, today, now, timeZone }: { date: string; today: 
         <>
           <VolumeCard volume={figures.volume} />
           <ResolutionCard resolution={figures.resolution} />
+          <WhyHandedOffCard reasons={figures.whyHandedOff} />
         </>
       )}
       <SpendIncurredLine micros={figures.spendIncurredMicros} period="this day" />
