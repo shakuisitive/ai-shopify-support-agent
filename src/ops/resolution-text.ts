@@ -24,6 +24,16 @@ export interface ResolutionBlock {
   handedOff: Share;
 }
 
+/** The words around the block's headline figures, shared by the page and the copied Markdown. */
+export const RESOLUTION_LABELS = {
+  autoResolved: "auto-resolved",
+  stillOpen: "still open",
+  handedOff: "handed off to a person",
+  rowHeader: "Resolution",
+  countHeader: "Tickets",
+  shareHeader: "Share",
+} as const;
+
 const ROW_LABELS: Record<ResolutionRow, string> = {
   ...RESOLUTION_TEXT,
   still_open: "Still open",

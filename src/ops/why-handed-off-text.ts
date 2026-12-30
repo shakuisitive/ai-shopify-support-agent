@@ -15,6 +15,13 @@ const REPORT_WORDS: Readonly<Partial<Record<StatusReasonCode, string>>> = {
   mutating_action: "Order change (needs approval by design)",
 };
 
+/** The block's words, shared by the page and the copied Markdown. */
+export const WHY_HANDED_OFF_LABELS = {
+  none: "No Ticket was handed off to a person.",
+  rowHeader: "Reason",
+  countHeader: "Tickets",
+} as const;
+
 /** The ranked Reason codes in plain words, in the order given; a code with no words shows as itself. */
 export function whyHandedOffRows(reasons: readonly HandoffReason[]): WhyHandedOffRow[] {
   return reasons.map((reason) => ({

@@ -37,6 +37,18 @@ export function asOfText(input: { date: string; now: Date; timeZone: string }): 
   return today ? `So far, as of ${time}` : `As of ${time}`;
 }
 
+/** What a day with no Tickets shows in place of the six blocks. */
+export const EMPTY_DAY_TEXT = "No Tickets arrived on this day.";
+
+/**
+ * The line on model spend by when the calls were made, whichever day their Tickets arrived, in two
+ * parts: the label before the amount and the note after it.
+ */
+export const spendIncurredText = (period: "this day") => ({
+  label: `Model spend incurred ${period}`,
+  note: `every model call made ${period}, on any Ticket`,
+});
+
 /** Links to the day before and the day after; no day after today. */
 export function reportDayLinks(input: { date: string; today: string }): { previous: string; next: string | null } {
   return {

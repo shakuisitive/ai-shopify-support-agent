@@ -13,6 +13,9 @@ export interface SpeedBlock {
   closedLine: string;
 }
 
+/** The names of the two waits, shared by the page and the copied Markdown. */
+export const SPEED_LABELS = { median: "Median first reply", p90: "90th percentile" } as const;
+
 const waitText = (ms: number | null) => (ms === null ? "—" : durationText(ms));
 
 /** How long customers waited for a first reply, in the report's words. */

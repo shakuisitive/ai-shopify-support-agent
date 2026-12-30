@@ -1,5 +1,5 @@
 import type { HandoffReason } from "../../../src/ops/figures";
-import { whyHandedOffRows } from "../../../src/ops/why-handed-off-text";
+import { WHY_HANDED_OFF_LABELS, whyHandedOffRows } from "../../../src/ops/why-handed-off-text";
 import { ReportCard } from "./report-card";
 
 /** Why a person was needed: the handed-off Tickets' reasons in plain words, most Tickets first. */
@@ -8,14 +8,14 @@ export function WhyHandedOffCard({ reasons }: { reasons: readonly HandoffReason[
   return (
     <ReportCard title="Why handed off">
       {rows.length === 0 ? (
-        <p className="mt-3 text-sm text-slate-500">No Ticket was handed off to a person.</p>
+        <p className="mt-3 text-sm text-slate-500">{WHY_HANDED_OFF_LABELS.none}</p>
       ) : (
         <>
           <table className="mt-3 w-full text-sm">
             <thead className="sr-only">
               <tr>
-                <th scope="col">Reason</th>
-                <th scope="col">Tickets</th>
+                <th scope="col">{WHY_HANDED_OFF_LABELS.rowHeader}</th>
+                <th scope="col">{WHY_HANDED_OFF_LABELS.countHeader}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">

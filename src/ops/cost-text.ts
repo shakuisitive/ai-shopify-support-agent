@@ -2,6 +2,14 @@ import { printedCost, type Cost } from "../shared/cost";
 import { plural } from "./count-text";
 import type { CostFigures } from "./figures";
 
+/** The names of the block's figures, shared by the page and the copied Markdown. */
+export const COST_LABELS = {
+  total: "model spend on these Tickets",
+  perTicket: "per Ticket",
+  perRun: "per Run that called the model",
+  cachedShare: "Input read from the prompt cache",
+} as const;
+
 export interface CostBlock {
   total: Cost;
   /** Null when there are no Tickets to divide by; the page shows "—". */

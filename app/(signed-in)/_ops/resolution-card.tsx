@@ -1,5 +1,5 @@
 import type { ResolutionRow } from "../../../src/ops/figures";
-import { resolutionBlock } from "../../../src/ops/resolution-text";
+import { RESOLUTION_LABELS, resolutionBlock } from "../../../src/ops/resolution-text";
 import { ReportCard } from "./report-card";
 
 /** Each row's colour, as the dashboard's stacked bar draws it. No Resolution has no bar segment. */
@@ -20,23 +20,23 @@ export function ResolutionCard({ resolution }: { resolution: Record<ResolutionRo
       <div className="mt-3 flex flex-wrap items-baseline gap-x-6 gap-y-2">
         <div>
           <span className="text-2xl font-semibold tracking-tight tabular-nums">{block.autoResolved.percent}</span>{" "}
-          <span className="text-sm text-slate-600">auto-resolved</span>{" "}
+          <span className="text-sm text-slate-600">{RESOLUTION_LABELS.autoResolved}</span>{" "}
           <span className="text-sm text-slate-500 tabular-nums">
-            ({block.autoResolved.count}) · {block.stillOpen} still open
+            ({block.autoResolved.count}) · {block.stillOpen} {RESOLUTION_LABELS.stillOpen}
           </span>
         </div>
         <div>
           <span className="text-lg font-semibold tabular-nums">{block.handedOff.percent}</span>{" "}
-          <span className="text-sm text-slate-600">handed off to a person</span>{" "}
+          <span className="text-sm text-slate-600">{RESOLUTION_LABELS.handedOff}</span>{" "}
           <span className="text-sm text-slate-500 tabular-nums">({block.handedOff.count})</span>
         </div>
       </div>
       <table className="mt-4 w-full text-sm">
         <thead className="sr-only">
           <tr>
-            <th scope="col">Resolution</th>
-            <th scope="col">Tickets</th>
-            <th scope="col">Share</th>
+            <th scope="col">{RESOLUTION_LABELS.rowHeader}</th>
+            <th scope="col">{RESOLUTION_LABELS.countHeader}</th>
+            <th scope="col">{RESOLUTION_LABELS.shareHeader}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">

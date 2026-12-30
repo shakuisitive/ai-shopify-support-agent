@@ -1,4 +1,5 @@
 import { CostText } from "@/components/cost-text";
+import { spendIncurredText } from "../../../src/ops/report-text";
 import { printedCost } from "../../../src/shared/cost";
 
 /**
@@ -6,10 +7,11 @@ import { printedCost } from "../../../src/shared/cost";
  * than nothing on a day with no new Tickets, when older Tickets were run again.
  */
 export function SpendIncurredLine({ micros, period }: { micros: number; period: "this day" }) {
+  const text = spendIncurredText(period);
   return (
     <p className="text-sm text-slate-600">
-      Model spend incurred {period}: <CostText cost={printedCost(micros)} className="font-medium text-slate-900 tabular-nums" />
-      <span className="text-slate-500"> · every model call made {period}, on any Ticket</span>
+      {text.label}: <CostText cost={printedCost(micros)} className="font-medium text-slate-900 tabular-nums" />
+      <span className="text-slate-500"> · {text.note}</span>
     </p>
   );
 }

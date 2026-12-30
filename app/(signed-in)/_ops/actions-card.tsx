@@ -1,4 +1,4 @@
-import { actionsBlock } from "../../../src/ops/actions-text";
+import { ACTIONS_LABELS, actionsBlock } from "../../../src/ops/actions-text";
 import type { Actions } from "../../../src/ops/figures";
 import { ReportCard } from "./report-card";
 
@@ -10,8 +10,8 @@ export function ActionsCard({ actions }: { actions: Actions }) {
       <table className="mt-3 w-full text-sm">
         <thead className="sr-only">
           <tr>
-            <th scope="col">Where it stands</th>
-            <th scope="col">Actions</th>
+            <th scope="col">{ACTIONS_LABELS.rowHeader}</th>
+            <th scope="col">{ACTIONS_LABELS.countHeader}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -31,14 +31,14 @@ export function ActionsCard({ actions }: { actions: Actions }) {
         <tfoot>
           <tr className="border-t border-slate-200">
             <th scope="row" className="pt-1.5 text-left font-normal text-slate-500">
-              Total
+              {ACTIONS_LABELS.total}
             </th>
             <td className="pt-1.5 text-right text-slate-500 tabular-nums">{block.total}</td>
           </tr>
         </tfoot>
       </table>
       <p className="mt-3 text-sm text-slate-700 tabular-nums">
-        <span className="text-slate-500">Replies edited:</span> {block.editRate}
+        <span className="text-slate-500">{ACTIONS_LABELS.editRate}:</span> {block.editRate}
       </p>
       <p className="mt-3 text-xs text-slate-500">
         Each reply and order change is one Action, a retried reply counted as its own. In progress means waiting for approval,

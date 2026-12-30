@@ -1,5 +1,5 @@
 import { CostText } from "@/components/cost-text";
-import { costBlock } from "../../../src/ops/cost-text";
+import { COST_LABELS, costBlock } from "../../../src/ops/cost-text";
 import type { CostFigures } from "../../../src/ops/figures";
 import { Amount } from "./amount";
 import { ReportCard } from "./report-card";
@@ -10,9 +10,9 @@ export function CostCard({ cost }: { cost: CostFigures }) {
   return (
     <ReportCard title="Cost">
       <div className="mt-3 grid grid-cols-3 gap-4">
-        <Amount cost={block.total} label="model spend on these Tickets" />
-        <Amount cost={block.perTicket} label="per Ticket" />
-        <Amount cost={block.perRun} label="per Run that called the model" note={block.perRunBase} />
+        <Amount cost={block.total} label={COST_LABELS.total} />
+        <Amount cost={block.perTicket} label={COST_LABELS.perTicket} />
+        <Amount cost={block.perRun} label={COST_LABELS.perRun} note={block.perRunBase} />
       </div>
       <dl className="mt-4 space-y-1 text-sm text-slate-700">
         <div className="flex flex-wrap gap-x-2">
@@ -23,7 +23,7 @@ export function CostCard({ cost }: { cost: CostFigures }) {
           </dd>
         </div>
         <div className="flex flex-wrap gap-x-2">
-          <dt className="text-slate-500">Input read from the prompt cache:</dt>
+          <dt className="text-slate-500">{COST_LABELS.cachedShare}:</dt>
           <dd className="tabular-nums">
             {block.cachedShare} <span className="text-slate-500">{block.cachedBase}</span>
           </dd>

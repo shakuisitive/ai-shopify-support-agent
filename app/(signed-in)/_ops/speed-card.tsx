@@ -1,5 +1,5 @@
 import type { Speed } from "../../../src/ops/figures";
-import { speedBlock } from "../../../src/ops/speed-text";
+import { SPEED_LABELS, speedBlock } from "../../../src/ops/speed-text";
 import { ReportCard } from "./report-card";
 
 /** How long customers waited for a first reply: the median and p90, and the Tickets left out of them. */
@@ -9,11 +9,11 @@ export function SpeedCard({ speed }: { speed: Speed }) {
     <ReportCard title="Speed">
       <dl className="mt-3 grid grid-cols-2 gap-4">
         <div>
-          <dt className="text-xs text-slate-500">Median first reply</dt>
+          <dt className="text-xs text-slate-500">{SPEED_LABELS.median}</dt>
           <dd className="text-2xl font-semibold tracking-tight tabular-nums">{block.median}</dd>
         </div>
         <div>
-          <dt className="text-xs text-slate-500">90th percentile</dt>
+          <dt className="text-xs text-slate-500">{SPEED_LABELS.p90}</dt>
           <dd className="text-2xl font-semibold tracking-tight tabular-nums">{block.p90}</dd>
         </div>
       </dl>

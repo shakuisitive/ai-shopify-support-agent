@@ -7,6 +7,14 @@ export const SAAS_FEE_LABEL = "assumed fee, set in config";
 /** What our side leaves out, so the comparison claims nothing it can't back. */
 export const SAAS_OUR_LABEL = "model spend only; hosting not included";
 
+/** The panel's title and the names of its two sides, shared by the page and the copied Markdown. */
+export const SAAS_LABELS = {
+  title: "Against a fee per auto-resolved Ticket",
+  saas: "at the assumed fee",
+  ours: "model spend on all these Tickets, handed-off ones included",
+  perTicket: "per auto-resolved Ticket",
+} as const;
+
 /** Below this many times cheaper, "times less" says little, so the difference is given in dollars. */
 const TIMES_FROM = 2;
 
