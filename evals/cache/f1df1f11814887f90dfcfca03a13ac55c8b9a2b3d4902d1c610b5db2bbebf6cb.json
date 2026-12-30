@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Frank, I understand you found the same apron for less and would like to cancel your order. Part of the order has already been fulfilled, so it can no longer be cancelled, including the item that hasn’t shipped yet. You can reply to this email with any questions.\",\"citedSectionIds\":[\"cancellation\"],\"rationale\":\"The order details show that one item has been fulfilled and another remains unfulfilled. The cancellation section says orders can only be cancelled before fulfillment.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0e93ea5fbbbfaaba006b3438475c0087d0b31d9d4517061a5c",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Frank, I understand you found the same apron for less and would like to cancel your order. Part of the order has already been fulfilled, so it can no longer be cancelled, including the item that hasn’t shipped yet. You can reply to this email with any questions.\",\"citedSectionIds\":[\"cancellation\"],\"rationale\":\"The order details show that one item has been fulfilled and another remains unfulfilled. The cancellation section says orders can only be cancelled before fulfillment.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1377,
+      "noCache": 3,
+      "cacheRead": 1248,
+      "cacheWrite": 126
+    },
+    "outputTokens": {
+      "total": 107,
+      "text": 107,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1377,
+      "input_tokens_details": {
+        "cache_write_tokens": 126,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 126
+        },
+        "cached_tokens": 1248
+      },
+      "output_tokens": 107,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1484
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Bob, your refund of $36.00 USD for the two Ceramic Mugs has been made to your original payment method.\",\"citedSectionIds\":[\"refunds\"],\"rationale\":\"The order confirms two Ceramic Mugs and no prior refunds. The planned refund amount and the policy’s original-payment-method detail support the message.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_07d2c7ffcd243358006b3437f5c1b087d09a9969531590a9b5",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Bob, your refund of $36.00 USD for the two Ceramic Mugs has been made to your original payment method.\",\"citedSectionIds\":[\"refunds\"],\"rationale\":\"The order confirms two Ceramic Mugs and no prior refunds. The planned refund amount and the policy’s original-payment-method detail support the message.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1223,
+      "noCache": 3,
+      "cacheRead": 1129,
+      "cacheWrite": 91
+    },
+    "outputTokens": {
+      "total": 77,
+      "text": 77,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1223,
+      "input_tokens_details": {
+        "cache_write_tokens": 91,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 91
+        },
+        "cached_tokens": 1129
+      },
+      "output_tokens": 77,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1300
+    }
+  }
+}

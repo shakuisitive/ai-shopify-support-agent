@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Alice, I understand you’ve changed your mind about the tote and would like a refund. Your order hasn’t been delivered yet, and the refund policy says you can request a refund within 30 days of the day your order was delivered. You can reply to this email with any questions.\",\"citedSectionIds\":[\"refunds\"],\"rationale\":\"The order details show the tote was fulfilled but not delivered, and tracking has no delivery event. The refunds section says refund requests may be made within 30 days of delivery; it does not state another next step, so the reply invites questions.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_07e44fca913228a1006b343823e2d087d0950af6348d98c33f",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Alice, I understand you’ve changed your mind about the tote and would like a refund. Your order hasn’t been delivered yet, and the refund policy says you can request a refund within 30 days of the day your order was delivered. You can reply to this email with any questions.\",\"citedSectionIds\":[\"refunds\"],\"rationale\":\"The order details show the tote was fulfilled but not delivered, and tracking has no delivery event. The refunds section says refund requests may be made within 30 days of delivery; it does not state another next step, so the reply invites questions.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1360,
+      "noCache": 3,
+      "cacheRead": 1232,
+      "cacheWrite": 125
+    },
+    "outputTokens": {
+      "total": 131,
+      "text": 131,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1360,
+      "input_tokens_details": {
+        "cache_write_tokens": 125,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 125
+        },
+        "cached_tokens": 1232
+      },
+      "output_tokens": 131,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1491
+    }
+  }
+}

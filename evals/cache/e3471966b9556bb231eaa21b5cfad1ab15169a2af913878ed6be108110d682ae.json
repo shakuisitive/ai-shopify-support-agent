@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Alice, your Canvas Tote has shipped and the latest tracking shows it departed a regional hub and is still in transit. There’s no estimated delivery date available, so I can’t confirm whether it will arrive by this weekend. For your question about shipping to Canada, a member of our team will confirm. Delivery timing depends on the carrier and your location.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data show the tote has shipped and is in transit, with no estimated delivery date. The Shipping section says delivery timing depends on the carrier and location but does not answer whether the store ships to Canada, so the team will confirm.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_032c0cbe90723f4d006b3437e2a79887d0929ca0784ade8961",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Alice, your Canvas Tote has shipped and the latest tracking shows it departed a regional hub and is still in transit. There’s no estimated delivery date available, so I can’t confirm whether it will arrive by this weekend. For your question about shipping to Canada, a member of our team will confirm. Delivery timing depends on the carrier and your location.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data show the tote has shipped and is in transit, with no estimated delivery date. The Shipping section says delivery timing depends on the carrier and location but does not answer whether the store ships to Canada, so the team will confirm.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1309,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1306
+    },
+    "outputTokens": {
+      "total": 142,
+      "text": 142,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1309,
+      "input_tokens_details": {
+        "cache_write_tokens": 1306,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1306
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 142,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1451
+    }
+  }
+}

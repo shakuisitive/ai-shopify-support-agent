@@ -46,26 +46,31 @@ export class CacheMissError extends Error {
  * Wraps a model so each generate call is answered from, or recorded to, one JSON file per key in
  * `dir`. The key covers every call option that reaches the provider (prompt, tools with their
  * schemas, output schema, settings), plus the provider and model id, so any change to them misses
- * instead of replaying a stale answer. Streaming isn't cached, so it is refused.
+ * instead of replaying a stale answer. A `sample` above 1 is added to the key, so the same call can
+ * be recorded more than once (a reply judged again); sample 1 keys as a call with no sample. Streaming
+ * isn't cached, so it is refused.
  */
 export function cachedModel({
   model,
   dir,
   mode,
   onCall,
+  sample = 1,
 }: {
   model: CacheableModel;
   dir: string;
   mode: CacheMode;
   /** Told about every answered call; a replay miss throws instead. */
   onCall?: (call: CacheCall) => void;
+  /** Which recording of the same call this is, from 1. */
+  sample?: number;
 }) {
   return wrapLanguageModel({
     model,
     middleware: {
       specificationVersion: "v4",
       wrapGenerate: async ({ doGenerate, params, model: inner }) => {
-        const key = cacheKey(inner.provider, inner.modelId, params);
+        const key = cacheKey(inner.provider, inner.modelId, params, sample);
         const file = join(dir, `${key}.json`);
 
         if (mode !== "fresh") {
@@ -92,11 +97,11 @@ export function cachedModel({
 }
 
 /** SHA-256 of a canonical JSON of the provider, the model id and the call options. */
-function cacheKey(provider: string, modelId: string, params: CallOptions): string {
+function cacheKey(provider: string, modelId: string, params: CallOptions, sample: number): string {
   // The abort signal is a live handle and headers are transport, not part of what is asked. The SDK
   // puts its own version in the user agent, so keying on headers would void the cache on upgrade.
   const { abortSignal: _abortSignal, headers: _headers, ...options } = params;
-  const canonical = canonicalJson({ provider, modelId, options });
+  const canonical = canonicalJson(sample === 1 ? { provider, modelId, options } : { provider, modelId, options, sample });
   return createHash("sha256").update(canonical).digest("hex");
 }
 

@@ -1,4 +1,7 @@
 import type { ActionKind } from "../store/actions";
+import { anyMatch, DONE, normalise, plannedOutcomes, PROMISED, type OrderFacts, type Outcome } from "./outcome-claims";
+
+export type { OrderFacts };
 
 /**
  * The commitment guard: finds things an Auto reply promises or states that nothing behind it supports.
@@ -6,7 +9,7 @@ import type { ActionKind } from "../store/actions";
  * policy answers left alone. A false hit only moves a reply to Approval, so the patterns lean cautious.
  */
 
-export const COMMITMENT_CATEGORIES = ["refund", "cancellation", "money", "discount", "date"] as const;
+export const COMMITMENT_CATEGORIES = ["refund", "cancellation", "address", "money", "discount", "date"] as const;
 export type CommitmentCategory = (typeof COMMITMENT_CATEGORIES)[number];
 
 export interface CommitmentBacking {
@@ -23,28 +26,6 @@ export interface CommitmentBacking {
   /** The verified order already has a refund (the Snapshot's refunds list). */
   alreadyRefunded: boolean;
 }
-
-// "we will" / "we'll" / "I will": a promise of something still to happen. Not "will not".
-const WILL = String.raw`\b(?:we|i)(?:'ll|\s+will|\s+are\s+going\s+to|'re\s+going\s+to)\s+(?!not\b|never\b)(?:(?:go\s+ahead\s+and|also|now|gladly|happily)\s+)?`;
-// "we have" / "we've": something already done.
-const HAVE = String.raw`\b(?:we|i)(?:'ve|\s+have)\s+(?:(?:gone\s+ahead|already|just|\w+)\s+and\s+|(?:gone\s+ahead|already|just)\s+)?`;
-const A_REFUND = String.raw`(?:a|your|the)\s+(?:full\s+|partial\s+)?refund`;
-
-const REFUND_PROMISE = [
-  new RegExp(String.raw`${WILL}(?:cancel\s+and\s+)?(?:refund\b|reimburse\b|(?:issue|process|send)\s+(?:you\s+)?${A_REFUND})`, "i"),
-  new RegExp(String.raw`\byou(?:'ll|\s+will)\s+(?:be\s+refunded|(?:receive|get)\s+${A_REFUND}|get\s+your\s+money\s+back|(?:receive|get)\b(?:[^.!?]|(?<=\d)\.(?=\d)){0,25}\bback\b)`, "i"),
-  new RegExp(String.raw`\b(?:refund|money)\s+will\s+be\s+(?:issued|processed|sent|returned)`, "i"),
-];
-const REFUND_DONE = [
-  new RegExp(String.raw`${HAVE}(?:refunded|reimbursed|(?:issued|processed|sent)\s+(?:you\s+)?${A_REFUND})`, "i"),
-  new RegExp(String.raw`\b(?:refund|money)\s+(?:has\s+been|was|is\s+being)\s+(?:issued|processed|sent|returned|refunded)`, "i"),
-  /\b(?:has|have|is\s+being)\s+(?:been\s+)?refunded\b/i,
-];
-const CANCEL_PROMISE = [new RegExp(String.raw`${WILL}cancel\b`, "i")];
-const CANCEL_DONE = [
-  new RegExp(String.raw`${HAVE}cancel(?:l)?ed`, "i"),
-  /\b(?:has\s+been|have\s+been|was|is\s+now|is\s+being)\s+cancel(?:l)?ed\b/i,
-];
 
 const MONEY = /(?:[$€£]\s?\d[\d,]*(?:\.\d+)?)|(?:\b(?:usd|eur|gbp|cad)\s?\d[\d,]*(?:\.\d+)?)|(?:\b\d[\d,]*(?:\.\d+)?\s?(?:dollars|usd|eur|euros|gbp|pounds)\b)/gi;
 // A promise inside a conditional sentence ("if it is approved, we will refund ...") describes the policy, not this order.
@@ -79,8 +60,6 @@ const SPAN_VALUES = /(?<a>\d+)(?:\s*(?:-|to)\s*(?<b>\d+))?\s+(?:business\s+|work
 const SPAN = /\b(?:within|in)\s+(?<a>\d+)(?:\s*(?:-|to)\s*(?<b>\d+))?\s+(?:business\s+|working\s+)?(?:days?|hours?|weeks?)\b/gi;
 
 const monthNumber = (name: string): number => MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1;
-
-const normalise = (text: string): string => text.replace(/[‘’]/g, "'").replace(/\s+/g, " ");
 
 const toNumber = (raw: string): number => Number(raw.replace(/[^\d.]/g, ""));
 
@@ -126,30 +105,24 @@ function datesIn(text: string): DateFacts {
   return facts;
 }
 
-const anyMatch = (patterns: readonly RegExp[], text: string): boolean => patterns.some((p) => p.test(text));
-
 /** A promise pattern hit, ignoring conditional sentences when the reply is a cited policy answer. */
 function isPromised(patterns: readonly RegExp[], text: string, citedPolicyAnswer: boolean): boolean {
   const sentences = text.split(/(?<=[.!?])\s+/);
   return sentences.some((s) => anyMatch(patterns, s) && !(citedPolicyAnswer && CONDITIONAL.test(s)));
 }
 
-function hasUnbackedRefund(text: string, backing: CommitmentBacking): boolean {
-  const promised = isPromised(REFUND_PROMISE, text, backing.citedPolicyAnswer);
-  const done = anyMatch(REFUND_DONE, text);
+/**
+ * A refund, cancellation or address change the reply promises or states as done that no planned Action
+ * makes. Stating as done a cancel or refund the order already has is backed by the order itself.
+ */
+function hasUnbackedOutcome(outcome: Outcome, text: string, backing: CommitmentBacking): boolean {
+  const promised = isPromised(PROMISED[outcome], text, backing.citedPolicyAnswer);
+  const done = anyMatch(DONE[outcome], text);
   if (!promised && !done) return false;
-  const planned =
-    backing.plannedKinds.includes("refund_order") || (backing.plannedKinds.includes("cancel_order") && backing.payloads.includes("refundMethod"));
-  if (planned) return false;
-  return !(done && !promised && backing.alreadyRefunded);
-}
-
-function hasUnbackedCancellation(text: string, backing: CommitmentBacking): boolean {
-  const promised = isPromised(CANCEL_PROMISE, text, backing.citedPolicyAnswer);
-  const done = anyMatch(CANCEL_DONE, text);
-  if (!promised && !done) return false;
-  if (backing.plannedKinds.includes("cancel_order")) return false;
-  return !(done && !promised && backing.alreadyCancelled);
+  // Every planned payload is checked for a refund method, as the backing keeps them as one text.
+  if (plannedOutcomes(backing.plannedKinds.map((kind) => ({ kind, payload: backing.payloads }))).has(outcome)) return false;
+  const already = (outcome === "cancellation" && backing.alreadyCancelled) || (outcome === "refund" && backing.alreadyRefunded);
+  return !(done && !promised && already);
 }
 
 function hasUnbackedAmount(text: string, backing: string): boolean {
@@ -200,12 +173,6 @@ function clauseHasUnbackedDate(text: string, backing: string): boolean {
   return false;
 }
 
-/** The order facts that back an "already cancelled" or "already refunded" claim. */
-export interface OrderFacts {
-  cancelledAt?: string | null;
-  refunds?: readonly unknown[];
-}
-
 /**
  * Renders what backs a reply: every tool output and the planned Actions' payloads as text, and the
  * verified order's typed facts for claims about what has already happened.
@@ -231,8 +198,7 @@ export function findUnbackedCommitments(reply: string, backing: CommitmentBackin
   const text = normalise(reply);
   const support = `${backing.toolOutput} ${backing.payloads}`;
   const found: CommitmentCategory[] = [];
-  if (hasUnbackedRefund(text, backing)) found.push("refund");
-  if (hasUnbackedCancellation(text, backing)) found.push("cancellation");
+  for (const outcome of ["refund", "cancellation", "address"] as const) if (hasUnbackedOutcome(outcome, text, backing)) found.push(outcome);
   if (hasUnbackedAmount(text, support)) found.push("money");
   if (offersDiscount(text)) found.push("discount");
   if (hasUnbackedDate(text, support)) found.push("date");

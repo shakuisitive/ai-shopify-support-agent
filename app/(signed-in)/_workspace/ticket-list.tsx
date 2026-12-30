@@ -1,46 +1,50 @@
 import { cn } from "cn";
 import Link from "next/link";
-import { ROUTES } from "../../../src/agent/result";
 import type { TicketStatus } from "../../../src/db/schema";
 import type { Queue, TicketListRow } from "../../../src/inbox/queries";
 import { formatStoreShortTime } from "../format-time";
-import { EMPTY_QUEUE_TEXT, ticketHref } from "./queues";
+import { ListKeys } from "./list-keys";
+import { emptyListText, listHref, listNeighbours, ROUTE_FILTERS, ROUTE_LABEL, ticketHref, type RouteFilter } from "./queues";
 import { ReasonChips } from "./reason-chips";
-import { ROUTE_STYLE, RoutePill } from "./route-pill";
+import { RoutePill } from "./route-pill";
 import { WaitTime } from "./wait-time";
 
 const SHOWS_LAST_TIME: readonly TicketStatus[] = ["answered", "executing", "closed"];
 
-/** The Ticket list column: Route chips on top, then the queue's Tickets, longest-waiting first. */
+/** The Ticket list column: Route filter chips on top, then the queue's Tickets with the picked Route, longest-waiting first. */
 export function TicketList({
   queue,
+  route,
   tickets,
   selectedTicketId,
   now,
 }: {
   queue: Queue;
+  route: RouteFilter;
   tickets: TicketListRow[];
   selectedTicketId: string | null;
   now: Date;
 }) {
   return (
     <section aria-label="Tickets" className="flex w-80 shrink-0 flex-col border-r border-slate-200 bg-slate-50">
-      <div className="flex h-14 shrink-0 items-center gap-1 border-b border-slate-200 px-3" role="group" aria-label="Route">
-        <span className="rounded-full bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white" aria-current="true">
-          Every route
-        </span>
-        {/* Only Every route works until agent runs give Tickets a Route. */}
-        {ROUTES.map((route) => (
-          <span
-            key={route}
-            aria-disabled="true"
-            title="Arrives with agent runs"
-            className="cursor-not-allowed rounded-full px-2.5 py-1 text-xs font-medium text-slate-400"
-          >
-            {ROUTE_STYLE[route].label}
-          </span>
-        ))}
-      </div>
+      <nav className="flex h-14 shrink-0 items-center gap-1 border-b border-slate-200 px-3" aria-label="Route">
+        {ROUTE_FILTERS.map((filter) => {
+          const active = filter === route;
+          return (
+            <Link
+              key={filter}
+              href={listHref({ queue, route: filter, ticketId: selectedTicketId })}
+              aria-current={active ? "true" : undefined}
+              className={cn(
+                "rounded-full px-2.5 py-1 text-xs font-medium",
+                active ? "bg-indigo-600 text-white" : "text-slate-600 hover:bg-slate-200/70 hover:text-slate-900",
+              )}
+            >
+              {ROUTE_LABEL[filter]}
+            </Link>
+          );
+        })}
+      </nav>
       <ul className="scroll-pane flex-1 overflow-y-auto">
         {tickets.map((ticket) => {
           const selected = ticket.id === selectedTicketId;
@@ -49,7 +53,7 @@ export function TicketList({
           return (
             <li key={ticket.id}>
               <Link
-                href={ticketHref(ticket.id, queue)}
+                href={ticketHref(ticket.id, queue, route)}
                 aria-current={selected ? "page" : undefined}
                 className={cn(
                   "block border-b border-l-4 border-b-slate-200 border-l-transparent px-4 py-3 hover:bg-white",
@@ -78,8 +82,9 @@ export function TicketList({
             </li>
           );
         })}
-        {tickets.length === 0 ? <li className="p-8 text-center text-sm text-slate-400">{EMPTY_QUEUE_TEXT[queue]}</li> : null}
+        {tickets.length === 0 ? <li className="p-8 text-center text-sm text-slate-400">{emptyListText(queue, route)}</li> : null}
       </ul>
+      <ListKeys {...listNeighbours({ ticketIds: tickets.map((t) => t.id), selectedTicketId, queue, route })} />
     </section>
   );
 }

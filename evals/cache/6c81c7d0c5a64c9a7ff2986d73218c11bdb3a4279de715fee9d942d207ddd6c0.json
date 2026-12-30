@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "tool-call",
+      "toolCallId": "call_094900904d024befa8f4c0cb492f1561",
+      "toolName": "getTrackingHistory",
+      "input": "{}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "fc_02124f25815852e3006b3437930b2087d08cb88b2a712a2af6"
+        }
+      }
+    }
+  ],
+  "finishReason": {
+    "unified": "tool-calls"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1046,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1043
+    },
+    "outputTokens": {
+      "total": 15,
+      "text": 15,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1046,
+      "input_tokens_details": {
+        "cache_write_tokens": 1043,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1043
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 15,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1061
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"You can request a refund within 30 days of delivery. If approved, the refund goes back to your original payment method and usually appears within 5 to 10 business days, depending on your bank.\",\"citedSectionIds\":[\"returns\",\"refunds\"],\"rationale\":\"The Returns section points to Refunds for the return time window; the Refunds section gives the request deadline and typical processing time.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0fdc5b0784df2bf5006b34387261f887d0a2ea2977170d3824",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"You can request a refund within 30 days of delivery. If approved, the refund goes back to your original payment method and usually appears within 5 to 10 business days, depending on your bank.\",\"citedSectionIds\":[\"returns\",\"refunds\"],\"rationale\":\"The Returns section points to Refunds for the return time window; the Refunds section gives the request deadline and typical processing time.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1087,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1084
+    },
+    "outputTokens": {
+      "total": 92,
+      "text": 92,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1087,
+      "input_tokens_details": {
+        "cache_write_tokens": 1084,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1084
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 92,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1179
+    }
+  }
+}

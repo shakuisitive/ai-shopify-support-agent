@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { operators, runs, tickets } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
+import { addActionRows } from "../approval/testing/action-rows";
 import { deactivateOperator } from "../operators/operators";
 import { appendAuditEntry, auditTrailForTicket } from "./audit-entries";
 
@@ -58,6 +59,7 @@ async function addRun(): Promise<string> {
 describe("appendAuditEntry and auditTrailForTicket", () => {
   it("reads an Operator's approval back with the Operator's name", async () => {
     await addTicket();
+    await addActionRows(db(), { ticketId: TICKET, runId: await addRun(), ids: [ACTION] });
     const operatorId = await addOperator("Sam Rivera", "sam@demo-store.test");
 
     await appendAuditEntry({
@@ -119,6 +121,7 @@ describe("appendAuditEntry and auditTrailForTicket", () => {
 
   it("accepts an Action's creation as awaiting approval or approved, and refuses one that starts anywhere else", async () => {
     await addTicket();
+    await addActionRows(db(), { ticketId: TICKET, runId: await addRun(), ids: ["01900000-0000-7000-8000-0000000000c1", "01900000-0000-7000-8000-0000000000c2"] });
     const create = (actionId: string, toState: "awaiting_approval" | "approved" | "executing") =>
       appendAuditEntry({
         db: db(),
@@ -189,6 +192,7 @@ describe("appendAuditEntry and auditTrailForTicket", () => {
 
   it("keeps an outside call's result on an Action entry and refuses detail it does not know", async () => {
     await addTicket();
+    await addActionRows(db(), { ticketId: TICKET, runId: await addRun(), ids: [ACTION] });
     const sent = (detail: Record<string, unknown>) =>
       appendAuditEntry({
         db: db(),
@@ -213,6 +217,40 @@ describe("appendAuditEntry and auditTrailForTicket", () => {
     ]);
   });
 
+  it("keeps an Operator's reject reason with the note, and refuses an unknown reason or one on any other move", async () => {
+    await addTicket();
+    await addActionRows(db(), { ticketId: TICKET, runId: await addRun(), ids: [ACTION] });
+    const operatorId = await addOperator("Sam Rivera", "sam@demo-store.test");
+    const moved = (toState: "rejected" | "approved", rejectReason: string) =>
+      appendAuditEntry({
+        db: db(),
+        entry: {
+          kind: "action_state",
+          at: at(1),
+          ticketId: TICKET,
+          actionId: ACTION,
+          actor: "operator",
+          operatorId,
+          fromState: "awaiting_approval",
+          toState,
+          note: "Customer asked for store credit instead",
+          detail: { rejectReason: rejectReason as never },
+        },
+      });
+
+    await expect(moved("rejected", "too_expensive")).rejects.toThrow();
+    await expect(moved("approved", "other")).rejects.toThrow();
+    await moved("rejected", "policy_disallows");
+
+    expect(await auditTrailForTicket({ db: db(), ticketId: TICKET })).toEqual([
+      expect.objectContaining({
+        toState: "rejected",
+        note: "Customer asked for store credit instead",
+        detail: { rejectReason: "policy_disallows" },
+      }),
+    ]);
+  });
+
   it("refuses detail on a Ticket status entry", async () => {
     await addTicket();
     await expect(
@@ -226,6 +264,7 @@ describe("appendAuditEntry and auditTrailForTicket", () => {
 
   it("links a retried send to the failed original, and refuses a retry that is not a new Action", async () => {
     await addTicket();
+    await addActionRows(db(), { ticketId: TICKET, runId: await addRun(), ids: ["01900000-0000-7000-8000-0000000000c1", "01900000-0000-7000-8000-0000000000c2"] });
     const operatorId = await addOperator("Sam Rivera", "sam@demo-store.test");
     const failed = "01900000-0000-7000-8000-0000000000c1";
     const retry = "01900000-0000-7000-8000-0000000000c2";
@@ -256,6 +295,7 @@ describe("appendAuditEntry and auditTrailForTicket", () => {
     await addTicket();
     const operatorId = await addOperator("Sam Rivera", "sam@demo-store.test");
     const runId = await addRun();
+    await addActionRows(db(), { ticketId: TICKET, runId, ids: [ACTION] });
 
     await expect(
       appendAuditEntry({
@@ -302,12 +342,43 @@ describe("appendAuditEntry and auditTrailForTicket", () => {
     ]);
   });
 
+  it("refuses an entry naming an Action that was never stored, and writes nothing", async () => {
+    await addTicket();
+    const operatorId = await addOperator("Sam Rivera", "sam@demo-store.test");
+    await addActionRows(db(), { ticketId: TICKET, runId: await addRun(), ids: ["01900000-0000-7000-8000-0000000000c1"] });
+
+    await expect(
+      appendAuditEntry({
+        db: db(),
+        entry: { kind: "action_state", at: at(1), ticketId: TICKET, actionId: "01900000-0000-7000-8000-0000000000c9", actor: "routing_rules", fromState: null, toState: "approved" },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      appendAuditEntry({
+        db: db(),
+        entry: {
+          kind: "send_retried",
+          at: at(1),
+          ticketId: TICKET,
+          actionId: "01900000-0000-7000-8000-0000000000c1",
+          relatedActionId: "01900000-0000-7000-8000-0000000000c9",
+          actor: "operator",
+          operatorId,
+          fromState: null,
+          toState: "approved",
+        },
+      }),
+    ).rejects.toThrow();
+    expect(await auditTrailForTicket({ db: db(), ticketId: TICKET })).toEqual([]);
+  });
+
   it("returns nothing for an id that is not a Ticket id", async () => {
     expect(await auditTrailForTicket({ db: db(), ticketId: "not-a-ticket" })).toEqual([]);
   });
 
   it("leaves nothing when the transaction it was appended in rolls back", async () => {
     await addTicket();
+    await addActionRows(db(), { ticketId: TICKET, runId: await addRun(), ids: [ACTION] });
     await expect(
       db().transaction(async (tx) => {
         await appendAuditEntry({

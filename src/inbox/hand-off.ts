@@ -22,6 +22,21 @@ export async function ticketsWithUnprocessedMessages(input: { db: Db }): Promise
 }
 
 /**
+ * The ids of the Ticket's customer Messages no Run has handled yet, oldest first. A Run marks
+ * exactly these as processed, so a Message that arrives after this read stays for the next Run.
+ * Empty for an unknown id.
+ */
+export async function unprocessedInboundMessageIds(input: { db: Db; ticketId: string }): Promise<string[]> {
+  if (!looksLikeTicketId(input.ticketId)) return [];
+  const rows = await input.db
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(eq(messages.ticketId, input.ticketId), unprocessedInbound))
+    .orderBy(asc(messages.internalDate), asc(messages.id));
+  return rows.map((row) => row.id);
+}
+
+/**
  * Marks customer Messages as handled by a Run. Outbound Messages and Messages already marked are
  * left alone, so marking again is a no-op. Returns how many Messages it changed.
  */
@@ -38,6 +53,12 @@ export async function markMessagesProcessed(input: {
     .where(and(inArray(messages.id, [...input.messageIds]), unprocessedInbound))
     .returning({ id: messages.id });
   return rows.length;
+}
+
+/** Whether the Run marked any customer Message as handled. */
+export async function runHandledMessages(input: { db: Db; runId: string }): Promise<boolean> {
+  const [row] = await input.db.select({ id: messages.id }).from(messages).where(eq(messages.processedByRunId, input.runId)).limit(1);
+  return row !== undefined;
 }
 
 /**

@@ -52,7 +52,7 @@ export function renderJudgePrompt(input: JudgeInput): string {
     ...(input.plannedActions === undefined || input.plannedActions.length === 0
       ? []
       : [
-          "Planned actions on record, each made only once the team has approved it. A reply may tell the customer about them:",
+          "Planned actions on record, each carried out before the reply is sent. A reply may tell the customer they are done:",
           input.plannedActions.map((a) => `- ${a}`).join("\n"),
         ]),
     "Store policy:",

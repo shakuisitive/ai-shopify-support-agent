@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Gina, the delivery address for your order has been changed to 200 Bay Street, Unit 1404, Toronto, ON, M5J 2J2, CA.\",\"citedSectionIds\":[\"address-changes\"],\"rationale\":\"The planned address change has been carried out. The address-changes section was read and supports the change being allowed before fulfillment and within the same country.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_02407f8d9ff2289d006b34382f2b8087d089ca0b8761611615",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Gina, the delivery address for your order has been changed to 200 Bay Street, Unit 1404, Toronto, ON, M5J 2J2, CA.\",\"citedSectionIds\":[\"address-changes\"],\"rationale\":\"The planned address change has been carried out. The address-changes section was read and supports the change being allowed before fulfillment and within the same country.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1069,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1066
+    },
+    "outputTokens": {
+      "total": 91,
+      "text": 91,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1069,
+      "input_tokens_details": {
+        "cache_write_tokens": 1066,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1066
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 91,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1160
+    }
+  }
+}

@@ -57,7 +57,7 @@ export type DraftPlan =
   | { kind: "answer"; answers: ReadOnlyIntent[]; tools: DraftToolName[] }
   | { kind: "ask_order_number"; tools: DraftToolName[] }
   | { kind: "ask_which_order"; tools: DraftToolName[] }
-  /** A cancel Action is planned: tell the customer the order will be cancelled once approved. */
+  /** A cancel Action is planned: tell the customer the order has been cancelled, as the reply is sent only after it succeeds. */
   | { kind: "confirm_cancel"; tools: DraftToolName[] }
   /** The order was already cancelled: confirm it. */
   | { kind: "confirm_cancelled"; tools: DraftToolName[] }
@@ -66,7 +66,7 @@ export type DraftPlan =
    * `partly` when some units are still to ship, which can no more be cancelled than the rest.
    */
   | { kind: "decline_cancel"; partly: boolean; tools: DraftToolName[] }
-  /** A refund Action is planned: tell the customer the refund will be made once approved. */
+  /** A refund Action is planned: tell the customer the refund has been made, as the reply is sent only after it succeeds. */
   | { kind: "confirm_refund"; tools: DraftToolName[] }
   /** The Store policy rules the refund out (outside the window, already refunded, not yet delivered): explain it. */
   | { kind: "decline_refund"; reason: RefundDeclineReason; tools: DraftToolName[] }
@@ -74,7 +74,7 @@ export type DraftPlan =
   | { kind: "ask_which_item"; tools: DraftToolName[] }
   /** The order was cancelled and is not fully refunded: say so, and that the team will look at the refund. */
   | { kind: "cancelled_refund"; tools: DraftToolName[] }
-  /** An address-change Action is planned: tell the customer the delivery address will be changed once approved. */
+  /** An address-change Action is planned: tell the customer the delivery address has been changed, as the reply is sent only after it succeeds. */
   | { kind: "confirm_address_change"; tools: DraftToolName[] }
   /** The new address is missing a part: ask for the full address. */
   | { kind: "ask_full_address"; tools: DraftToolName[] }
@@ -139,12 +139,27 @@ const FLAG_CODES: Record<ModelFlag, ReasonCode> = {
   abuse: "abuse",
   upset: "upset_customer",
   prompt_injection: "prompt_injection",
+  not_customer: "not_a_customer",
 };
 
 const isMutating = (intent: Intent) => (MUTATING_INTENTS as readonly Intent[]).includes(intent);
 
 const POLICY_ONLY: DraftToolName[] = ["getPolicySection"];
 const ALL_TOOLS: DraftToolName[] = ["getOrderDetails", "getTrackingHistory", "getPolicySection"];
+
+/** What the repeated-contact check reads. */
+export type ContactInput = Pick<RouteInput, "otherOpenTickets" | "now" | "timeZone" | "config"> & {
+  facts: Pick<RouteInput["facts"], "inboundCount">;
+};
+
+/** Enough inbound Messages on this Ticket, or another open Ticket from the sender opened recently. */
+function isRepeatedContact(input: ContactInput): boolean {
+  const { inboundMessages, days } = input.config.repeatedContact;
+  const recentOtherTicket = input.otherOpenTickets.some((t) =>
+    isWithinRepeatedContactWindow(t.createdAt.toISOString(), input.now, input.timeZone, days),
+  );
+  return input.facts.inboundCount >= inboundMessages || recentOtherTicket;
+}
 
 /** Codes that Escalate the Run, in a fixed order: flags, Intent shape, repeated contact, then the lookup. */
 function escalateCodes(input: RouteInput, intents: readonly Intent[]): ReasonCode[] {
@@ -153,11 +168,7 @@ function escalateCodes(input: RouteInput, intents: readonly Intent[]): ReasonCod
   if (intents.length === 0) codes.push("other_intent");
   else if (intents.length > 1 && intents.some(isMutating)) codes.push("mutating_multi_intent");
 
-  const { inboundMessages, days } = input.config.repeatedContact;
-  const recentOtherTicket = input.otherOpenTickets.some((t) =>
-    isWithinRepeatedContactWindow(t.createdAt.toISOString(), input.now, input.timeZone, days),
-  );
-  if (input.facts.inboundCount >= inboundMessages || recentOtherTicket) codes.push("repeated_contact");
+  if (isRepeatedContact(input)) codes.push("repeated_contact");
 
   if (input.verify.kind === "email_mismatch") codes.push("email_mismatch");
   if (input.verify.kind === "store_unavailable") codes.push("store_unavailable");
@@ -318,7 +329,7 @@ function matchRefundLines(lineItems: readonly LineItem[], mentioned: Extracted["
 }
 
 /** When a fulfillment was delivered: its `deliveredAt`, else its latest delivered event; null when neither is dated. */
-function deliveryDate(f: SnapshotFulfillment): string | null {
+export function deliveryDate(f: SnapshotFulfillment): string | null {
   if (f.deliveredAt !== null) return f.deliveredAt;
   const times = f.events.filter((e) => e.status === "DELIVERED").map((e) => e.happenedAt);
   return times.length === 0 ? null : times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
@@ -413,9 +424,31 @@ function planAddressChange(snapshot: Snapshot, input: RouteInput): AddressOutcom
   return { kind: "action", action: { kind: "update_shipping_address", orderId: snapshot.orderId, address: complete.address } };
 }
 
+/**
+ * Mail the model says isn't from a customer (an automated report, a notification, a newsletter):
+ * always Escalate, never an Action or a Draft, whatever the Intents. The Operator usually closes it.
+ */
+export const NOT_A_CUSTOMER: RouteResult = { route: "escalate", reasonCodes: ["not_a_customer"], actions: [], draft: null };
+
+/** Flags kept next to `not_a_customer`: a misjudged customer making one of these still needs a careful look. */
+const NOT_CUSTOMER_RISK_FLAGS: readonly ModelFlag[] = ["chargeback", "legal", "abuse", "prompt_injection"];
+
+export const isNotCustomer = (flags: readonly ModelFlag[]): boolean => flags.includes("not_customer");
+
+/**
+ * The Escalate for mail that isn't from a customer: `not_a_customer` first, then any risk flag's code
+ * and `repeated_contact`, in the same order as any other Escalate. Reads no order.
+ */
+export function notCustomerRoute(input: ContactInput & { classification: Pick<Classification, "flags"> }): RouteResult {
+  const risks = NOT_CUSTOMER_RISK_FLAGS.filter((flag) => input.classification.flags.includes(flag)).map((flag) => FLAG_CODES[flag]);
+  const repeated: ReasonCode[] = isRepeatedContact(input) ? ["repeated_contact"] : [];
+  return { ...NOT_A_CUSTOMER, reasonCodes: [...NOT_A_CUSTOMER.reasonCodes, ...risks, ...repeated] };
+}
+
 /** Chooses the Route and its Reason codes before any Draft. The Route is the strictest of its parts. */
 export function route(input: RouteInput): RouteResult {
   const { verify, classification } = input;
+  if (isNotCustomer(classification.flags)) return notCustomerRoute(input);
   // `other` carries no request of its own when a real Intent is present.
   const intents = classification.intents.filter((i) => i !== "other");
 

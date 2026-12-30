@@ -10,6 +10,7 @@ import { getTicketThread, listTickets } from "./queries";
 import { syncInbox } from "./sync";
 import * as recorded from "./testing/gmail-responses";
 import { encryptRefreshToken } from "./token-crypto";
+import { ignoreActivity } from "./testing/activity";
 
 const db = useTestDb();
 const connectedAt = new Date("2026-12-26T09:00:00Z");
@@ -156,7 +157,7 @@ function adapter(resyncMaxPages = 5) {
 }
 
 function sync(reader = adapter(), at = now) {
-  return syncInbox({ db: db(), adapter: reader, now: at, bodyMaxChars: 8000, log: (line) => lines.push(line) });
+  return syncInbox({ db: db(), adapter: reader, now: at, bodyMaxChars: 8000, onActivity: ignoreActivity, log: (line) => lines.push(line) });
 }
 
 const inboxRow = async () => (await db().select().from(inbox))[0]!;

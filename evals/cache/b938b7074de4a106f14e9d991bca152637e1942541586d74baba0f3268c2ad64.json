@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"factsCorrect\":true,\"noInventedPromises\":true,\"allQuestionsAnswered\":true,\"toneOk\":true,\"overall\":5,\"notes\":\"The planned $32.00 apron refund has been carried out, and the reply accurately says it was made to the original payment method. It directly addresses the customer's refund request in a polite, clear way.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0f0fa47cb2cb2ff0006b3437f04c5c87d0bcde64866658c7b0",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"factsCorrect\":true,\"noInventedPromises\":true,\"allQuestionsAnswered\":true,\"toneOk\":true,\"overall\":5,\"notes\":\"The planned $32.00 apron refund has been carried out, and the reply accurately says it was made to the original payment method. It directly addresses the customer's refund request in a polite, clear way.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1077,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1074
+    },
+    "outputTokens": {
+      "total": 79,
+      "text": 79,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1077,
+      "input_tokens_details": {
+        "cache_write_tokens": 1074,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1074
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 79,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1156
+    }
+  }
+}

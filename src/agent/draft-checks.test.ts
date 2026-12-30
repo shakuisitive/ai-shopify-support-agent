@@ -275,6 +275,7 @@ describe("claimsPolicyGap", () => {
     ["a different negative", "I can't change the address after the order has shipped."],
     ["a holding reply", "A member of the team will look at this and get back to you."],
     ["a pending approval", "Your order will be cancelled once the team has approved it."],
+    ["a done change", "Your order #5004 has been cancelled and refunded to your original payment method."],
   ])("does not flag %s", (_name, reply) => {
     expect(claimsPolicyGap(reply)).toBe(false);
   });

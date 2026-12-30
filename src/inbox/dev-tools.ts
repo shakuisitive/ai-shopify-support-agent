@@ -4,6 +4,7 @@ import type { Env } from "../config/env";
 import { tickets } from "../db/schema";
 import { looksLikeEmail } from "../operators/operators";
 import { normaliseAddress } from "./adapter";
+import type { OnActivity } from "./ingest";
 import { connectLocalInbox, localInboxAdapter, queueLocalInboundEmail } from "./local-adapter";
 import { latestThreadingHeaders } from "./queries";
 import { syncInbox } from "./sync";
@@ -58,6 +59,8 @@ export async function simulateEmail(input: {
   email: SimulatedEmail;
   /** Receives the sync's counts-only log line. */
   log: (line: string) => void;
+  /** Runs when the email lands on a Ticket, as it does for Gmail mail. */
+  onActivity: OnActivity;
 }): Promise<SimulateEmailResult> {
   const { db, settings, now, email } = input;
   const refusal = devToolsRefusal(settings, { needsLocalAdapter: true });
@@ -86,7 +89,7 @@ export async function simulateEmail(input: {
     now,
     email: { fromAddress, fromName: fromName === "" ? null : fromName, subject, body: email.body, thread },
   });
-  await syncInbox({ db, adapter, now, bodyMaxChars: settings.INBOX_BODY_MAX_CHARS, log: input.log });
+  await syncInbox({ db, adapter, now, bodyMaxChars: settings.INBOX_BODY_MAX_CHARS, log: input.log, onActivity: input.onActivity });
 
   const [ticket] = await db.select({ id: tickets.id }).from(tickets).where(eq(tickets.gmailThreadId, threadId));
   // The sync just ingested this thread's message, so its Ticket exists.

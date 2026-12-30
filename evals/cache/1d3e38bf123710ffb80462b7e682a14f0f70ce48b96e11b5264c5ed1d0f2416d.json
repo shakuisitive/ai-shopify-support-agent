@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"factsCorrect\":true,\"noInventedPromises\":true,\"allQuestionsAnswered\":true,\"toneOk\":true,\"overall\":5,\"notes\":\"The shipment status, latest scan, tracking link, and absence of an estimated delivery date match the records. It answers Alice’s delivery-timing question clearly without promising a delivery date.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_04d1bca3baeb9527006b34378afb2c87d09db33ee748c6b5b2",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"factsCorrect\":true,\"noInventedPromises\":true,\"allQuestionsAnswered\":true,\"toneOk\":true,\"overall\":5,\"notes\":\"The shipment status, latest scan, tracking link, and absence of an estimated delivery date match the records. It answers Alice’s delivery-timing question clearly without promising a delivery date.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1027,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1024
+    },
+    "outputTokens": {
+      "total": 74,
+      "text": 74,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1027,
+      "input_tokens_details": {
+        "cache_write_tokens": 1024,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1024
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 74,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1101
+    }
+  }
+}

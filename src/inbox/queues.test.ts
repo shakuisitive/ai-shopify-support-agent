@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { TicketStatus } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
 import { ingestMessage } from "./ingest";
-import { getTicketThread, listTickets, queueCounts, type Queue } from "./queries";
+import { getTicketThread, listTickets, queueCounts, shownReasonCodes, type Queue } from "./queries";
 import { closeTicket, transitionTicketStatus } from "./status";
 import { parsedMessage } from "./testing/parsed-message";
 import { createOperator } from "../operators/operators";
 import { TEST_PASSWORD_HASHING } from "../operators/testing";
+import { ignoreActivity } from "./testing/activity";
+import { cannedResult, refundResult, runWith } from "../approval/testing/canned-runs";
 
 const db = useTestDb();
 const inbox = { address: "support@demo-store.test" };
@@ -23,6 +25,7 @@ async function newTicket(input: { at: Date; subject?: string; name?: string }): 
     db: db(),
     inbox,
     bodyMaxChars: 8000,
+    onActivity: ignoreActivity,
     now: input.at,
     message: parsedMessage({
       gmailMessageId: `msg-${n}`,
@@ -53,6 +56,7 @@ async function replyFromGmail(ticketId: string, at: Date) {
     db: db(),
     inbox,
     bodyMaxChars: 8000,
+    onActivity: ignoreActivity,
     now: at,
     message: parsedMessage({
       gmailMessageId: `msg-${n}`,
@@ -157,7 +161,7 @@ describe("listTickets", () => {
     expect(rows.map((t) => t.waitingSince)).toEqual([minutesLater(5), minutesLater(10), null, null]);
   });
 
-  it("leaves the Route slot empty and carries no Run reason codes until agent runs exist", async () => {
+  it("leaves the Route slot empty and carries no Run reason codes before the Ticket's first Run", async () => {
     await ticketIn("awaiting_approval");
 
     expect(await listTickets({ db: db(), queue: "awaiting_approval" })).toMatchObject([{ route: null, reasonCodes: [] }]);
@@ -172,11 +176,40 @@ describe("listTickets", () => {
     ]);
   });
 
-  it("finds nothing for a single Route, since no Ticket has a Route before agent runs exist", async () => {
-    await ticketIn("awaiting_approval");
+  it("shows each Ticket's latest Run's Route and Reason codes", async () => {
+    const auto = await newTicket({ at: minutesLater(0) });
+    await runWith(db(), auto, () => cannedResult(), minutesLater(1));
+    const approval = await newTicket({ at: minutesLater(2) });
+    await runWith(db(), approval, (id) => refundResult(id), minutesLater(3));
+    const escalate = await newTicket({ at: minutesLater(4) });
+    await runWith(db(), escalate, () => cannedResult({ route: "escalate", reasonCodes: ["legal_threat", "upset_customer"] }), minutesLater(5));
 
-    expect(await listTickets({ db: db(), queue: "all", routeFilter: "all" })).toHaveLength(1);
-    expect(await listTickets({ db: db(), queue: "all", routeFilter: "approval" })).toEqual([]);
+    const rows = new Map((await listTickets({ db: db(), queue: "all" })).map((t) => [t.id, t]));
+
+    expect(rows.get(auto)).toMatchObject({ route: "auto", reasonCodes: [] });
+    expect(rows.get(approval)).toMatchObject({ route: "approval", reasonCodes: ["mutating_action"] });
+    expect(rows.get(escalate)).toMatchObject({ route: "escalate", reasonCodes: ["legal_threat", "upset_customer"] });
+  });
+
+  it("filters a queue by its Tickets' latest Route, keeping the queue's order", async () => {
+    const first = await newTicket({ at: minutesLater(0), subject: "First approval" });
+    await runWith(db(), first, (id) => refundResult(id), minutesLater(10));
+    const second = await newTicket({ at: minutesLater(1), subject: "Second approval" });
+    await runWith(db(), second, (id) => refundResult(id), minutesLater(11));
+    const escalated = await newTicket({ at: minutesLater(2), subject: "Escalated" });
+    await runWith(db(), escalated, () => cannedResult({ route: "escalate", reasonCodes: ["legal_threat"] }), minutesLater(12));
+    await newTicket({ at: minutesLater(3), subject: "No Run yet" });
+
+    const subjects = async (queue: Queue, routeFilter: "all" | "auto" | "approval" | "escalate") =>
+      (await listTickets({ db: db(), queue, routeFilter })).map((t) => t.subject);
+
+    expect(await subjects("all", "all")).toEqual(["First approval", "Second approval", "Escalated", "No Run yet"]);
+    expect(await subjects("all", "approval")).toEqual(["First approval", "Second approval"]);
+    expect(await subjects("all", "escalate")).toEqual(["Escalated"]);
+    expect(await subjects("all", "auto")).toEqual([]);
+    expect(await subjects("awaiting_approval", "approval")).toEqual(["First approval", "Second approval"]);
+    expect(await subjects("needs_operator", "approval")).toEqual([]);
+    expect(await subjects("needs_operator", "escalate")).toEqual(["Escalated"]);
   });
 });
 
@@ -188,6 +221,7 @@ describe("getTicketThread", () => {
       db: db(),
       inbox,
       bodyMaxChars: 40,
+      onActivity: ignoreActivity,
       now: minutesLater(30),
       message: parsedMessage({
         gmailMessageId: "late-photo",
@@ -240,5 +274,17 @@ describe("getTicketThread", () => {
     for (const ticketId of ["0190b4a0-0000-7000-8000-000000000000", "not-a-ticket", "", "1; drop table tickets"]) {
       expect(await getTicketThread({ db: db(), ticketId })).toBeNull();
     }
+  });
+});
+
+describe("shownReasonCodes", () => {
+  it.each([
+    { status: "needs_operator", own: "rejected", run: ["legal_threat"], shown: ["legal_threat", "rejected"] },
+    { status: "needs_operator", own: "legal_threat", run: ["legal_threat"], shown: ["legal_threat"] },
+    { status: "needs_operator", own: null, run: ["legal_threat"], shown: ["legal_threat"] },
+    { status: "answered", own: "rejected", run: ["mutating_action"], shown: ["mutating_action"] },
+    { status: "processing", own: null, run: [], shown: [] },
+  ] as const)("$status with its own reason $own and the Run's $run shows $shown", ({ status, own, run, shown }) => {
+    expect(shownReasonCodes({ status, statusReasonCode: own, runCodes: run })).toEqual(shown);
   });
 });

@@ -65,7 +65,7 @@ describe("judgeAgreement", () => {
     const agreement = judgeAgreement(hand, judged);
 
     expect(agreement).toEqual({ calibrated: true, withinOne: 3, of: 4, notJudged: [] });
-    expect(formatAgreement(agreement)).toBe("judge agreement 75.0% within 1 point (3/4), target ≥ 80%");
+    expect(formatAgreement(agreement)).toBe("judge agreement 75.0% within 1 point (3/4), below the target of ≥ 80%");
   });
 
   it("names hand-scored replies the judge did not score, and leaves them out of the count", () => {

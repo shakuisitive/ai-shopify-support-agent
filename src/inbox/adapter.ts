@@ -14,6 +14,12 @@ export interface ParsedMessage {
   autoSubmitted: string | null;
   /** The `Precedence` header, as sent. */
   precedence: string | null;
+  /** The `List-Id` header, as sent. */
+  listId: string | null;
+  /** The `List-Unsubscribe` header, as sent. */
+  listUnsubscribe: string | null;
+  /** Every address in `To`, `Cc` and `Delivered-To`, parsed and normalised, each once. */
+  recipients: string[];
   /** Gmail's `internalDate`: the time of record. */
   internalDate: Date;
   /** The RFC `Message-ID` header. */

@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Could you please provide your order number?\",\"citedSectionIds\":[],\"rationale\":\"The task asks only for the order number, so the reply requests it and says nothing about an order.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_023c7b60646ce5fa006b3437ccd31887d08d7f6ffeab117f0e",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Could you please provide your order number?\",\"citedSectionIds\":[],\"rationale\":\"The task asks only for the order number, so the reply requests it and says nothing about an order.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 852,
+      "noCache": 852,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 50,
+      "text": 50,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 852,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 50,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 902
+    }
+  }
+}

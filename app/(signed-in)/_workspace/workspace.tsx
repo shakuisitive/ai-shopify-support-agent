@@ -8,7 +8,7 @@ import { listTickets, QUEUES, queueCounts, type Queue } from "../../../src/inbox
 import { signOutAction } from "../actions";
 import { currentInboxStatus } from "./current-inbox-status";
 import { InboxStatusLink } from "./inbox-status-link";
-import { QUEUE_LABEL, queueHref } from "./queues";
+import { QUEUE_LABEL, queueHref, type RouteFilter } from "./queues";
 import { TicketList } from "./ticket-list";
 
 const COUNT_TONE: Record<Queue, string> = {
@@ -20,18 +20,21 @@ const COUNT_TONE: Record<Queue, string> = {
 
 /**
  * The signed-in workspace: the dark sidebar of queues with counts, the Ticket list column for the
- * active queue (left out when `queue` is null), and the page itself on the right. Rendered by each
- * page rather than the layout, so the counts and the list are read fresh on every navigation.
+ * active queue filtered by `route` (left out when `queue` is null), and the page itself on the
+ * right. Rendered by each page rather than the layout, so the counts and the list are read fresh on every navigation.
  */
 export async function Workspace({
   operatorName,
   queue,
+  route = "all",
   selectedTicketId = null,
   now,
   children,
 }: {
   operatorName: string;
   queue: Queue | null;
+  /** The Route filter over the list; every route by default. */
+  route?: RouteFilter;
   selectedTicketId?: string | null;
   now: Date;
   children: ReactNode;
@@ -40,7 +43,7 @@ export async function Workspace({
   const env = loadEnv();
   const [counts, tickets, status] = await Promise.all([
     queueCounts({ db }),
-    queue === null ? Promise.resolve([]) : listTickets({ db, queue }),
+    queue === null ? Promise.resolve([]) : listTickets({ db, queue, routeFilter: route }),
     currentInboxStatus(),
   ]);
   const simulateAvailable = devToolsRefusal(env, { needsLocalAdapter: true }) === null;
@@ -93,7 +96,7 @@ export async function Workspace({
         </div>
       </aside>
       {queue === null ? null : (
-        <TicketList queue={queue} tickets={tickets} selectedTicketId={selectedTicketId} now={now} />
+        <TicketList queue={queue} route={route} tickets={tickets} selectedTicketId={selectedTicketId} now={now} />
       )}
       <main className="scroll-pane relative flex min-w-0 flex-1 flex-col overflow-y-auto">{children}</main>
     </div>

@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Mo, I’m sorry the sticker sheet arrived smudged. I can’t say it has already been refunded: the order record shows no refund for it. The policy rule allows customers to request a refund within 30 days of delivery; approved refunds go back to the original payment method. You can reply to this email with any questions.\",\"citedSectionIds\":[\"refunds\"],\"rationale\":\"The order record shows no refunds and the sticker sheet has a refunded quantity of zero, so the requested refund cannot be declined on the stated basis that it was already refunded. The cited Refunds section says refund requests may be made within 30 days of delivery.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0333e5376d6ece80006b34381c44ac87d0b4b596c062e18571",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Mo, I’m sorry the sticker sheet arrived smudged. I can’t say it has already been refunded: the order record shows no refund for it. The policy rule allows customers to request a refund within 30 days of delivery; approved refunds go back to the original payment method. You can reply to this email with any questions.\",\"citedSectionIds\":[\"refunds\"],\"rationale\":\"The order record shows no refunds and the sticker sheet has a refunded quantity of zero, so the requested refund cannot be declined on the stated basis that it was already refunded. The cited Refunds section says refund requests may be made within 30 days of delivery.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1298,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1295
+    },
+    "outputTokens": {
+      "total": 144,
+      "text": 144,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1298,
+      "input_tokens_details": {
+        "cache_write_tokens": 1295,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1295
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 144,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1442
+    }
+  }
+}

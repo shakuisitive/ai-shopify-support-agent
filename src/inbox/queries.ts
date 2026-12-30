@@ -4,6 +4,7 @@ import type { StatusReasonCode } from "./status";
 import type { Db } from "../db/db";
 import { messages, operators, tickets, type MessageDirection, type StatusActor, type TicketStatus } from "../db/schema";
 import { looksLikeTicketId } from "./ticket-id";
+import { latestRouteForTickets } from "../ledger/runs";
 
 export interface TicketRow {
   id: string;
@@ -57,15 +58,32 @@ export async function queueCounts(input: { db: Db }): Promise<Record<Queue, numb
 export interface TicketListRow extends TicketRow {
   /** When the oldest unanswered customer Message arrived; null once the store has replied. */
   waitingSince: Date | null;
-  /** The Route of the Ticket's latest Run; null until agent runs exist. */
+  /** The Route of the Ticket's latest Run; null before its first Run or when that Run errored. */
   route: Route | null;
-  /** Why the Ticket is where it is, as Reason codes for the plain-word mapping. */
+  /** The latest Run's Reason codes, then the Ticket's own reason while it needs the Operator. */
   reasonCodes: StatusReasonCode[];
 }
 
 /**
+ * The Reason codes a Ticket shows: its latest Run's, then the Ticket's own reason (rejected,
+ * reopened, ...) while it is in `needs_operator`, unless the Run already gave that code.
+ */
+export function shownReasonCodes(input: {
+  status: TicketStatus;
+  statusReasonCode: StatusReasonCode | null;
+  runCodes: readonly ReasonCode[];
+}): StatusReasonCode[] {
+  const codes: StatusReasonCode[] = [...input.runCodes];
+  const own = input.status === "needs_operator" ? input.statusReasonCode : null;
+  if (own !== null && !codes.includes(own)) codes.push(own);
+  return codes;
+}
+
+/**
  * The Tickets in a queue, longest-waiting first, then Tickets with nothing waiting, latest Message
- * first. `routeFilter` narrows to one Route; no Ticket has a Route until agent runs exist.
+ * first, each with its latest Run's Route and Reason codes. `routeFilter` keeps only the Tickets
+ * whose latest Run took that Route, so a Ticket with no Run (or an errored one) shows only under
+ * every route.
  */
 export async function listTickets(input: {
   db: Db;
@@ -73,20 +91,28 @@ export async function listTickets(input: {
   routeFilter?: "all" | Route;
 }): Promise<TicketListRow[]> {
   const queue = input.queue ?? "all";
-  if ((input.routeFilter ?? "all") !== "all") return [];
+  const routeFilter = input.routeFilter ?? "all";
   const rows = await input.db
     .select({ ...ticketRowColumns, waitingSince: tickets.waitingSince, statusReasonCode: tickets.statusReasonCode })
     .from(tickets)
     .where(queue === "all" ? undefined : inArray(tickets.status, QUEUE_STATUSES[queue]))
     .orderBy(sql`${tickets.waitingSince} asc nulls last`, desc(tickets.lastMessageAt), desc(tickets.id));
-  return rows.map(({ statusReasonCode, ...row }) => ({
-    ...row,
-    route: null,
-    // Run-level codes join once Run data exists; until then the only reason is the Ticket's own.
-    // Only the status transition function writes this column, and it takes a typed code.
-    reasonCodes:
-      row.status === "needs_operator" && statusReasonCode !== null ? [statusReasonCode as StatusReasonCode] : [],
-  }));
+  const latest = await latestRouteForTickets({ db: input.db, ticketIds: rows.map((row) => row.id) });
+  return rows
+    .map(({ statusReasonCode, ...row }) => {
+      const run = latest.get(row.id);
+      return {
+        ...row,
+        route: run?.route ?? null,
+        reasonCodes: shownReasonCodes({
+          status: row.status,
+          // Only the status transition function writes this column, and it takes a typed code.
+          statusReasonCode: statusReasonCode as StatusReasonCode | null,
+          runCodes: run?.reasonCodes ?? [],
+        }),
+      };
+    })
+    .filter((row) => routeFilter === "all" || row.route === routeFilter);
 }
 
 export interface TicketThread {

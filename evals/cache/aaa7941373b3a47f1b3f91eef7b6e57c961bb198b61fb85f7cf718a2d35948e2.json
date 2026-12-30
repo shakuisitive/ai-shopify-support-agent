@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Bob, tracking shows your order was delivered on December 14, 2026, and left at the front door. You may want to check with your neighbour in case they brought it inside. You can also view the carrier tracking here: https://example.com/track/PW500201\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The order and tracking records show a delivered event with the carrier’s note that it was left at the front door. The shipping section explains that tracking updates come from the carrier.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_053955f632763bd7006b3437b470cc87d085ef264cda961dc6",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Bob, tracking shows your order was delivered on December 14, 2026, and left at the front door. You may want to check with your neighbour in case they brought it inside. You can also view the carrier tracking here: https://example.com/track/PW500201\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The order and tracking records show a delivered event with the carrier’s note that it was left at the front door. The shipping section explains that tracking updates come from the carrier.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1309,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1306
+    },
+    "outputTokens": {
+      "total": 117,
+      "text": 117,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1309,
+      "input_tokens_details": {
+        "cache_write_tokens": 1306,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1306
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 117,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1426
+    }
+  }
+}

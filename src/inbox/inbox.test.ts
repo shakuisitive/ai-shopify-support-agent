@@ -7,6 +7,7 @@ import { connectLocalInbox, localInboxAdapter, queueLocalInboundEmail } from "./
 import { getTicketThread, listTickets } from "./queries";
 import { parsedMessage } from "./testing/parsed-message";
 import { syncInbox } from "./sync";
+import { ignoreActivity } from "./testing/activity";
 
 const db = useTestDb();
 const now = new Date("2026-12-25T10:00:00Z");
@@ -28,6 +29,7 @@ function simulate(input: Partial<Parameters<typeof simulateEmail>[0]["email"]> =
     settings: devTools,
     now: at,
     log,
+    onActivity: ignoreActivity,
     email: {
       ...alice,
       subject: "Where is my order?",
@@ -127,6 +129,7 @@ describe("the dev tools guard on the Simulate form", () => {
       settings: { ...devTools, ...override },
       now,
       log,
+      onActivity: ignoreActivity,
       email: { ...alice, subject: "Hello", body: "Hello", replyToTicketId: null },
     });
 
@@ -143,7 +146,7 @@ function parsed(overrides: Partial<ParsedMessage> = {}): ParsedMessage {
 }
 
 function ingest(message: ParsedMessage, at = now) {
-  return ingestMessage({ db: db(), message, inbox: { address: inboxAddress }, bodyMaxChars: 8000, now: at });
+  return ingestMessage({ db: db(), message, inbox: { address: inboxAddress }, bodyMaxChars: 8000, onActivity: ignoreActivity, now: at });
 }
 
 describe("ingestMessage", () => {
@@ -216,7 +219,7 @@ describe("syncInbox with the local adapter", () => {
   it("does nothing until an Inbox is connected", async () => {
     await queue("dan@demo-store.test", now);
 
-    expect(await syncInbox({ db: db(), adapter: adapter(), now, bodyMaxChars: 8000, log })).toEqual({ outcome: "not_connected" });
+    expect(await syncInbox({ db: db(), adapter: adapter(), now, bodyMaxChars: 8000, onActivity: ignoreActivity, log })).toEqual({ outcome: "not_connected" });
     expect(await listTickets({ db: db() })).toEqual([]);
   });
 
@@ -226,7 +229,7 @@ describe("syncInbox with the local adapter", () => {
     await queue("erin@demo-store.test", minutesLater(1));
     await queue("frank@demo-store.test", minutesLater(2));
 
-    expect(await syncInbox({ db: db(), adapter: adapter(), now: minutesLater(3), bodyMaxChars: 8000, log })).toEqual({
+    expect(await syncInbox({ db: db(), adapter: adapter(), now: minutesLater(3), bodyMaxChars: 8000, onActivity: ignoreActivity, log })).toEqual({
       outcome: "synced",
       ingested: 2,
       duplicate: 0,
@@ -235,7 +238,7 @@ describe("syncInbox with the local adapter", () => {
       gone: 0,
       resync: null,
     });
-    expect(await syncInbox({ db: db(), adapter: adapter(), now: minutesLater(4), bodyMaxChars: 8000, log })).toMatchObject({
+    expect(await syncInbox({ db: db(), adapter: adapter(), now: minutesLater(4), bodyMaxChars: 8000, onActivity: ignoreActivity, log })).toMatchObject({
       outcome: "synced",
       ingested: 0,
     });

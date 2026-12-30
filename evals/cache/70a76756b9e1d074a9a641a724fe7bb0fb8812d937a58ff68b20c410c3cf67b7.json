@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Frank, your order has already been cancelled, so I can’t change its shipping address.\",\"citedSectionIds\":[],\"rationale\":\"The verified order record shows that the order is cancelled. No further action was planned; the reply makes no statement about a refund, amount, or date.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0eaf28a61826a021006b343864f6f487d081046eec407fe8c7",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Frank, your order has already been cancelled, so I can’t change its shipping address.\",\"citedSectionIds\":[],\"rationale\":\"The verified order record shows that the order is cancelled. No further action was planned; the reply makes no statement about a refund, amount, or date.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1274,
+      "noCache": 3,
+      "cacheRead": 1191,
+      "cacheWrite": 80
+    },
+    "outputTokens": {
+      "total": 70,
+      "text": 70,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1274,
+      "input_tokens_details": {
+        "cache_write_tokens": 80,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 80
+        },
+        "cached_tokens": 1191
+      },
+      "output_tokens": 70,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1344
+    }
+  }
+}

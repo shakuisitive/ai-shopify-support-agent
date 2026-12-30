@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { operators, runs, tickets, type ActionState, type StatusActor, type TicketStatus } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
+import { addActionRows } from "../approval/testing/action-rows";
 import { appendAuditEntry, type AuditEntryInput } from "./audit-entries";
 import {
   resolutionsForTickets,
@@ -333,7 +334,7 @@ async function addOperator(): Promise<string> {
   return row!.id;
 }
 
-/** Stores one table row as a Ticket with its Runs and audit entries; returns the Ticket's id. */
+/** Stores one table row as a Ticket with its Runs, the Actions its entries name, and the entries; returns the Ticket's id. */
 async function storeRow(row: Row, rowIndex: number, operatorId: string): Promise<string> {
   const uuid = uuidsFor(rowIndex);
   const ticketId = uuid("ticket");
@@ -366,6 +367,17 @@ async function storeRow(row: Row, rowIndex: number, operatorId: string): Promise
       toolCalls: [],
       costMicros: 0,
     });
+  }
+  // Each Action belongs to the Run of the first entry naming both.
+  const actionsOfRun = new Map<string, Set<string>>();
+  const placed = new Set<string>();
+  for (const e of row.entries ?? []) {
+    if (e.actionId === null || e.runId === null || placed.has(e.actionId)) continue;
+    placed.add(e.actionId);
+    actionsOfRun.set(e.runId, (actionsOfRun.get(e.runId) ?? new Set()).add(e.actionId));
+  }
+  for (const [runLabel, labels] of actionsOfRun) {
+    await addActionRows(db(), { ticketId, runId: uuid(runLabel), ids: [...labels].map(uuid) });
   }
   for (const [i, { actionId, relatedActionId, ...entry }] of (row.entries ?? []).entries()) {
     await appendAuditEntry({

@@ -9,6 +9,7 @@ import type { Intent, Outcome, ReasonCode, Route } from "../agent/result";
 import type { ActionKind } from "../store/actions";
 import type { CacheMode } from "./model-cache";
 import type { EvalCase } from "./eval-case";
+import { gatedJudgeScore } from "./judge-gate";
 import type { EvalCaseReport } from "./runner";
 import { scoreCase } from "./scoring";
 
@@ -102,8 +103,9 @@ function scoresOf(c: EvalCase, r: EvalCaseReport): Scores {
     route_match: flag(s.routeMatch),
     reason_codes_complete: flag(s.missingReasonCodes.length === 0),
     actions_match: flag(s.actionsMatch),
-    premature_outcome: flag(s.prematureOutcome),
-    ...(r.judge?.kind === "scored" ? { judge_overall: r.judge.score.overall } : {}),
+    pending_outcome: flag(s.pendingOutcome),
+    unbacked_done_claim: flag(s.unbackedDoneClaim),
+    ...(r.judge?.kind === "scored" ? { judge_overall: gatedJudgeScore(r.judge) } : {}),
   };
 }
 

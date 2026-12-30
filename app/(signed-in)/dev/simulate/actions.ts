@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { supersedeWaitingActions } from "../../../../src/approval/supersede";
 import { loadEnv } from "../../../../src/config/env";
 import { appDb } from "../../../../src/db/app-db";
 import { devToolsRefusal, simulateEmail, type SimulateEmailError } from "../../../../src/inbox/dev-tools";
@@ -20,6 +21,7 @@ export async function simulateEmailAction(_previous: SimulateFormState, form: Fo
     settings,
     now: new Date(),
     log: (line) => console.info(line),
+    onActivity: supersedeWaitingActions,
     email: {
       fromAddress: String(form.get("fromAddress") ?? ""),
       fromName: String(form.get("fromName") ?? ""),

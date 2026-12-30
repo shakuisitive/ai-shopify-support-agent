@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Erin, your refund of $24.00 for 1 Canvas Tote has been made to your original payment method.\",\"citedSectionIds\":[\"refunds\"],\"rationale\":\"The planned refund action has been carried out for the Canvas Tote. The Refunds section states that approved refunds go back to the original payment method.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0b7d53cc3505fc59006b343809071c87d0980df98051733605",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Erin, your refund of $24.00 for 1 Canvas Tote has been made to your original payment method.\",\"citedSectionIds\":[\"refunds\"],\"rationale\":\"The planned refund action has been carried out for the Canvas Tote. The Refunds section states that approved refunds go back to the original payment method.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1263,
+      "noCache": 3,
+      "cacheRead": 1169,
+      "cacheWrite": 91
+    },
+    "outputTokens": {
+      "total": 76,
+      "text": 76,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1263,
+      "input_tokens_details": {
+        "cache_write_tokens": 91,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 91
+        },
+        "cached_tokens": 1169
+      },
+      "output_tokens": 76,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1339
+    }
+  }
+}

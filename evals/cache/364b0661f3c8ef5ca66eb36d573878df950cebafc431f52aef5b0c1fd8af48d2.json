@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Erin, I’m sorry the mug arrived with a chipped handle. The mug has already been refunded, so we can’t refund it again. As a policy rule, refund requests can be made within 30 days of delivery. You can reply to this email with any questions.\",\"citedSectionIds\":[\"refunds\"],\"rationale\":\"The order details show the mug’s quantity of one has already been refunded. The Refunds section states the 30-day request window; it does not specify any further next step for this situation.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0f415f6515a1e7fb006b34380ecad887d094e667a900a1f66c",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Erin, I’m sorry the mug arrived with a chipped handle. The mug has already been refunded, so we can’t refund it again. As a policy rule, refund requests can be made within 30 days of delivery. You can reply to this email with any questions.\",\"citedSectionIds\":[\"refunds\"],\"rationale\":\"The order details show the mug’s quantity of one has already been refunded. The Refunds section states the 30-day request window; it does not specify any further next step for this situation.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1324,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1321
+    },
+    "outputTokens": {
+      "total": 118,
+      "text": 118,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1324,
+      "input_tokens_details": {
+        "cache_write_tokens": 1321,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1321
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 118,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1442
+    }
+  }
+}

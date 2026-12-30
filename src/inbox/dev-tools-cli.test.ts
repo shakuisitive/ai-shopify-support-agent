@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
+import { createActions } from "../approval/actions";
 import { useTestDb } from "../db/testing/test-db";
-import { auditEntries, inbox, messages, modelCalls, runs, tickets } from "../db/schema";
+import { actions, auditEntries, inbox, messages, modelCalls, runs, tickets } from "../db/schema";
 import { classifyCall, recordFailedRun } from "../ledger/testing/failed-run";
+import { buildSendReply, serialisePayload } from "../store/actions";
 import { runTicketsFixtures, runTicketsReset, type DevToolsCliSettings } from "./dev-tools-cli";
 import { gmailInbox } from "./gmail-inbox";
 import { localInboxAdapter } from "./local-adapter";
 import { listTickets } from "./queries";
 import * as recorded from "./testing/gmail-responses";
 import { encryptRefreshToken } from "./token-crypto";
+import { ignoreActivity } from "./testing/activity";
 
 const db = useTestDb();
 const now = new Date("2026-12-25T15:00:00Z");
@@ -40,6 +43,7 @@ async function fixtures(args: string[] = [], overrides: Partial<DevToolsCliSetti
     settings: { ...settings, ...overrides },
     out: out.stream,
     err: err.stream,
+    onActivity: ignoreActivity,
   });
   return { code, out: out.text(), err: err.text() };
 }
@@ -265,14 +269,25 @@ describe("tickets:reset", () => {
   it.each([
     ["without DEV_TOOLS", { DEV_TOOLS: false }, /DEV_TOOLS=true/],
     ["in production", { NODE_ENV: "production" }, /production/],
-  ])("refuses %s and deletes nothing, Runs, model calls and audit entries included", async (_case, override, message) => {
+  ])("refuses %s and deletes nothing, Actions, Runs, model calls and audit entries included", async (_case, override, message) => {
     await fixtures();
     const [ticket] = await listTickets({ db: db() });
-    await recordFailedRun({ db: db(), runId: "0193f9c0-0000-7000-8000-000000000005", ticketId: ticket!.id, at: now, modelCalls: [classifyCall] });
+    const runId = "0193f9c0-0000-7000-8000-000000000005";
+    await recordFailedRun({ db: db(), runId, ticketId: ticket!.id, at: now, modelCalls: [classifyCall] });
+    const actionId = "0193f9c0-0000-7000-8000-0000000000c5";
+    await createActions({
+      db: db(),
+      runId,
+      state: "awaiting_approval",
+      actor: { by: "routing_rules" },
+      now,
+      actions: [{ id: actionId, ticketId: ticket!.id, kind: "send_reply", seq: 1, payload: serialisePayload(buildSendReply({ actionId, ticketId: ticket!.id, text: "It ships today." })) }],
+    });
     const counts = async () => ({
       tickets: await db().$count(tickets),
       messages: await db().$count(messages),
       runs: await db().$count(runs),
+      actions: await db().$count(actions),
       modelCalls: await db().$count(modelCalls),
       auditEntries: await db().$count(auditEntries),
     });

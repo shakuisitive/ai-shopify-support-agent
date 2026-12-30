@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Dan, the pins and tote have shipped and are out for delivery today, December 18. You can follow the carrier’s updates here: https://example.com/track/PW500901.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The order data shows both items were fulfilled, and the tracking history says the shipment is out for delivery today. The shipping section notes that delivery timing depends on the carrier and location.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0252a16b995c7eb6006b3437d6638c87d0b3eab66b623497eb",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Dan, the pins and tote have shipped and are out for delivery today, December 18. You can follow the carrier’s updates here: https://example.com/track/PW500901.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The order data shows both items were fulfilled, and the tracking history says the shipment is out for delivery today. The shipping section notes that delivery timing depends on the carrier and location.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1305,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1302
+    },
+    "outputTokens": {
+      "total": 98,
+      "text": 98,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1305,
+      "input_tokens_details": {
+        "cache_write_tokens": 1302,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1302
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 98,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1403
+    }
+  }
+}

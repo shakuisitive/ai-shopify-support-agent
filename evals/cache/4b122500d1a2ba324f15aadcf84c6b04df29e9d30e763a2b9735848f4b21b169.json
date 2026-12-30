@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Kai, I’m sorry the Enamel Pin Set arrived with bent clasps. A refund of $12.00 for 1 Enamel Pin Set has been made to your original payment method.\",\"citedSectionIds\":[\"refunds\"],\"rationale\":\"The planned action confirms the $12.00 refund was completed for one Enamel Pin Set to the original payment method. The refund method is consistent with the Refunds section.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0edb34d99bbf83bc006b3438035d4087d09b4ee98891b9634e",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Kai, I’m sorry the Enamel Pin Set arrived with bent clasps. A refund of $12.00 for 1 Enamel Pin Set has been made to your original payment method.\",\"citedSectionIds\":[\"refunds\"],\"rationale\":\"The planned action confirms the $12.00 refund was completed for one Enamel Pin Set to the original payment method. The refund method is consistent with the Refunds section.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1321,
+      "noCache": 3,
+      "cacheRead": 1114,
+      "cacheWrite": 204
+    },
+    "outputTokens": {
+      "total": 98,
+      "text": 98,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1321,
+      "input_tokens_details": {
+        "cache_write_tokens": 204,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 204
+        },
+        "cached_tokens": 1114
+      },
+      "output_tokens": 98,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1419
+    }
+  }
+}

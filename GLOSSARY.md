@@ -67,3 +67,27 @@ _Avoid_: Reason (as free text), error code, tag
 **Queue**:
 A view of **Tickets** by status in the sidebar: **Awaiting approval**, **Needs you**, **Answered** (answered, or approved and sending) and **All tickets**. Each lists its Tickets longest-waiting first.
 _Avoid_: Folder, view, bucket
+
+**Sweep**:
+The worker's periodic check, run on a fixed interval, that starts approved **Actions**, picks up customer **Messages** no **Run** has handled and **Tickets** owed a fresh Run after a **Stale** plan, turns an Action left running too long into one whose outcome is unclear, and checks such outcomes again in the store or the **Inbox**. It is the only way an **Operator**'s approval reaches execution.
+_Avoid_: Cron, scheduler, poller
+
+**Stale**:
+An approved **Action** withdrawn before it ran because the order no longer matched the **Run**'s **Snapshot**, or the refund window closed. A Run whose plan went stale gets one fresh Run on the new facts, the stale re-run; if that Run's plan goes stale too, the **Ticket** goes to the **Operator**.
+_Avoid_: Expired, outdated, invalid
+
+**Reject reason**:
+Why the **Operator** rejected a **Run**'s **Actions**, from a closed list: wrong amount or items, the **Store policy** doesn't allow it, the Operator will reply themselves, or other, with an optional short note.
+_Avoid_: Rejection comment, feedback
+
+**Settle**:
+The **Operator**'s answer for an **Action** whose outcome is still unclear after the app checked the store or the **Inbox**: "It happened" or "It didn't happen". It records what happened and runs nothing.
+_Avoid_: Resolve (taken by **Resolution**), mark done, override
+
+**Retry send**:
+The **Operator** sending a failed reply again. The retry is a new **Action** with its own id, so every Action still runs at most once.
+_Avoid_: Resend, retry (on its own)
+
+**Deferred reply**:
+An approved reply waiting for a disconnected **Inbox**. It goes out once the Inbox is connected again, is withdrawn if the customer writes again first, and fails, handing the **Ticket** to the **Operator**, if the Inbox stays disconnected too long.
+_Avoid_: Queued reply, pending reply

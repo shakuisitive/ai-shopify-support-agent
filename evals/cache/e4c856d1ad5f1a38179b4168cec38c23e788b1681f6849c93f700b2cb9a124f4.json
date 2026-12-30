@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Carol, the delivery address for your order has been changed to 410 Maple Avenue, Apt 2, Oak Park, IL, 60302, US.\",\"citedSectionIds\":[\"address-changes\"],\"rationale\":\"The verified order was unfulfilled, and the address change was carried out to the address provided. The address change policy allows changes before fulfillment to an address in the same country.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_06569c3a778cb309006b343854620c87d094c1af9f9716af82",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Carol, the delivery address for your order has been changed to 410 Maple Avenue, Apt 2, Oak Park, IL, 60302, US.\",\"citedSectionIds\":[\"address-changes\"],\"rationale\":\"The verified order was unfulfilled, and the address change was carried out to the address provided. The address change policy allows changes before fulfillment to an address in the same country.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1192,
+      "noCache": 3,
+      "cacheRead": 1055,
+      "cacheWrite": 134
+    },
+    "outputTokens": {
+      "total": 92,
+      "text": 92,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1192,
+      "input_tokens_details": {
+        "cache_write_tokens": 134,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 134
+        },
+        "cached_tokens": 1055
+      },
+      "output_tokens": 92,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1284
+    }
+  }
+}

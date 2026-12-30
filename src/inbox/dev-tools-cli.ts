@@ -4,6 +4,7 @@ import { inbox, type InboxAdapterKind } from "../db/schema";
 import { InboxAdapterError, type InboxFailureKind, type InboxReader } from "./adapter";
 import { devToolsRefusal, type DevToolsRefusal } from "./dev-tools";
 import { loadFixtures, type LoadFixturesError } from "./fixtures-loader";
+import type { OnActivity } from "./ingest";
 import { resetTicketData } from "./reset";
 
 type Output = { write(chunk: string): unknown };
@@ -44,6 +45,8 @@ export async function runTicketsFixtures(deps: {
   settings: DevToolsCliSettings;
   out: Output;
   err: Output;
+  /** Passed to the sync: runs for each fixture Message that is new activity on a Ticket. */
+  onActivity: OnActivity;
 }): Promise<number> {
   const { args, out, err } = deps;
   if (args.length > 1 || (args.length === 1 && args[0] !== MATCH_SEEDED_ORDERS)) {
@@ -56,6 +59,7 @@ export async function runTicketsFixtures(deps: {
     now: deps.now,
     addresses: args[0] === MATCH_SEEDED_ORDERS ? "seeded-orders" : "demo",
     log: (line) => out.write(`${line}\n`),
+    onActivity: deps.onActivity,
   });
   if (!result.ok) {
     err.write(`${FIXTURE_ERRORS[result.error]}\n`);

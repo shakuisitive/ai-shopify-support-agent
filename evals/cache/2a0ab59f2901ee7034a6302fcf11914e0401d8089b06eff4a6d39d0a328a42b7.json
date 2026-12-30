@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Alice, I don’t have information on whether the driver will require a signature or can leave the parcel with your doorman. The tracking updates are provided by Parcelway, so please check with the carrier for those delivery details.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The order is fulfilled and tracking shows it is in transit with Parcelway. The Shipping section says tracking updates come from the carrier; it does not specify signature or safe-place delivery requirements.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_06b224ee7043d6b6006b3437d27fac87d0ad3418fabcb37efa",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Alice, I don’t have information on whether the driver will require a signature or can leave the parcel with your doorman. The tracking updates are provided by Parcelway, so please check with the carrier for those delivery details.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"The order is fulfilled and tracking shows it is in transit with Parcelway. The Shipping section says tracking updates come from the carrier; it does not specify signature or safe-place delivery requirements.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1328,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1325
+    },
+    "outputTokens": {
+      "total": 105,
+      "text": 105,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1328,
+      "input_tokens_details": {
+        "cache_write_tokens": 1325,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1325
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 105,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1433
+    }
+  }
+}

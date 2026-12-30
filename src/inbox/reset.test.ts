@@ -1,9 +1,10 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, uuid } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
+import { createActions } from "../approval/actions";
 import { useTestDb } from "../db/testing/test-db";
-import { auditEntries, inbox, localInboxMessages, messages, modelCalls, operators, runs, tickets } from "../db/schema";
-import { appendAuditEntry, auditTrailForTicket } from "../ledger/audit-entries";
+import { actions, auditEntries, inbox, localInboxMessages, messages, modelCalls, operators, runs, tickets } from "../db/schema";
+import { auditTrailForTicket } from "../ledger/audit-entries";
+import { buildSendReply, serialisePayload } from "../store/actions";
 import { getRun } from "../ledger/runs";
 import { classifyCall, recordFailedRun } from "../ledger/testing/failed-run";
 import { transitionTicketStatus } from "./status";
@@ -11,8 +12,9 @@ import { simulateEmail, type DevToolsSettings } from "./dev-tools";
 import { markMessagesProcessed } from "./hand-off";
 import { localInboxAdapter } from "./local-adapter";
 import { getTicketThread, listTickets } from "./queries";
-import { registerTicketDataTable, resetTicketData } from "./reset";
+import { resetTicketData } from "./reset";
 import { syncInbox } from "./sync";
+import { ignoreActivity } from "./testing/activity";
 
 const db = useTestDb();
 const now = new Date("2026-12-25T10:00:00Z");
@@ -29,12 +31,25 @@ const settings: DevToolsSettings = {
 
 const adapter = () => localInboxAdapter({ db: db(), address: settings.LOCAL_INBOX_ADDRESS });
 
+/** Stores one reply Action of the Run, waiting for approval, with its creation audit entry. */
+async function addReplyAction(ticketId: string, runId: string, actionId: string) {
+  await createActions({
+    db: db(),
+    runId,
+    state: "awaiting_approval",
+    actor: { by: "routing_rules" },
+    now,
+    actions: [{ id: actionId, ticketId, kind: "send_reply", seq: 1, payload: serialisePayload(buildSendReply({ actionId, ticketId, text: "It ships today." })) }],
+  });
+}
+
 async function simulate(subject: string, replyToTicketId: string | null = null) {
   const result = await simulateEmail({
     db: db(),
     settings,
     now,
     log,
+    onActivity: ignoreActivity,
     email: { fromAddress: "alice@demo-store.test", fromName: "Alice Morgan", subject, body: "Hello", replyToTicketId },
   });
   if (!result.ok) throw new Error(result.error);
@@ -43,7 +58,7 @@ async function simulate(subject: string, replyToTicketId: string | null = null) 
 
 /**
  * Fills every kind of Ticket data: a Ticket with a reply, a Run with a model call that handled its
- * Messages, and its audit trail. Also adds an Operator, recorded as having connected the Inbox, and
+ * Messages, an Action of that Run, and its audit trail. Also adds an Operator, recorded as having connected the Inbox, and
  * a token on the Inbox: settings a reset keeps.
  */
 async function seedTicketData() {
@@ -53,6 +68,7 @@ async function seedTicketData() {
   await recordFailedRun({ db: db(), runId, ticketId, at: now, modelCalls: [classifyCall] });
   const thread = await getTicketThread({ db: db(), ticketId });
   await markMessagesProcessed({ db: db(), messageIds: thread!.messages.map((m) => m.id), runId, now });
+  await addReplyAction(ticketId, runId, "0193f9c0-0000-7000-8000-0000000000c4");
   await transitionTicketStatus({
     db: db(),
     ticketId,
@@ -78,6 +94,7 @@ async function rowCounts() {
     tickets: await db().$count(tickets),
     messages: await db().$count(messages),
     runs: await db().$count(runs),
+    actions: await db().$count(actions),
     modelCalls: await db().$count(modelCalls),
     auditEntries: await db().$count(auditEntries),
     localInboxMessages: await db().$count(localInboxMessages),
@@ -86,15 +103,15 @@ async function rowCounts() {
 }
 
 describe("resetTicketData", () => {
-  it("leaves no Runs, model calls, audit entries, Messages or Tickets, and keeps Operators and the Inbox connection", async () => {
+  it("leaves no Actions, Runs, model calls, audit entries, Messages or Tickets, and keeps Operators and the Inbox connection", async () => {
     const { operator } = await seedTicketData();
     const before = await rowCounts();
-    expect(before).toEqual({ tickets: 1, messages: 2, runs: 1, modelCalls: 1, auditEntries: 2, localInboxMessages: 2, operators: 1 });
+    expect(before).toEqual({ tickets: 1, messages: 2, runs: 1, actions: 1, modelCalls: 1, auditEntries: 3, localInboxMessages: 2, operators: 1 });
     const [inboxBefore] = await db().select().from(inbox);
 
     await resetTicketData({ db: db(), adapter: { currentHistoryPoint: async () => "4242" }, now: later });
 
-    expect(await rowCounts()).toEqual({ tickets: 0, messages: 0, runs: 0, modelCalls: 0, auditEntries: 0, localInboxMessages: 0, operators: 1 });
+    expect(await rowCounts()).toEqual({ tickets: 0, messages: 0, runs: 0, actions: 0, modelCalls: 0, auditEntries: 0, localInboxMessages: 0, operators: 1 });
     expect(await db().select().from(operators)).toEqual([operator]);
     const [inboxAfter] = await db().select().from(inbox);
     expect(inboxAfter).toEqual({ ...inboxBefore, historyPoint: "4242", lastIngestedInternalDate: later });
@@ -141,7 +158,7 @@ describe("resetTicketData", () => {
     await simulate("Where is my order?");
 
     await resetTicketData({ db: db(), adapter: adapter(), now: later });
-    const result = await syncInbox({ db: db(), adapter: adapter(), now: later, bodyMaxChars: 8000, log });
+    const result = await syncInbox({ db: db(), adapter: adapter(), now: later, bodyMaxChars: 8000, onActivity: ignoreActivity, log });
 
     expect(result).toMatchObject({ outcome: "synced", ingested: 0, duplicate: 0 });
     expect(await listTickets({ db: db() })).toEqual([]);
@@ -160,7 +177,7 @@ describe("resetTicketData", () => {
     expect(await getRun({ db: db(), runId })).toBeNull();
   });
 
-  it("deletes the audit trail, including entries that name a Run", async () => {
+  it("deletes the audit trail and Actions, including entries that name a Run and an Action", async () => {
     const ticketId = await simulate("Where is my order?");
     const runId = "0193f9c0-0000-7000-8000-000000000003";
     await recordFailedRun({ db: db(), runId, ticketId, at: now, modelCalls: [] });
@@ -173,16 +190,14 @@ describe("resetTicketData", () => {
       actor: { by: "routing_rules" },
       now,
     });
-    await appendAuditEntry({
-      db: db(),
-      entry: { kind: "action_state", at: now, ticketId, runId, actionId: "0193f9c0-0000-7000-8000-0000000000c1", actor: "routing_rules", fromState: null, toState: "awaiting_approval" },
-    });
+    await addReplyAction(ticketId, runId, "0193f9c0-0000-7000-8000-0000000000c1");
     expect(await auditTrailForTicket({ db: db(), ticketId })).toHaveLength(3);
 
     await resetTicketData({ db: db(), adapter: adapter(), now: later });
 
     expect(await listTickets({ db: db() })).toEqual([]);
     expect(await db().select().from(auditEntries)).toEqual([]);
+    expect(await db().select().from(actions)).toEqual([]);
   });
 
   it("works with no Inbox recorded", async () => {
@@ -192,26 +207,7 @@ describe("resetTicketData", () => {
     expect(await db().select().from(tickets)).toEqual([]);
   });
 
-  it("deletes a later module's registered tables first, so rows that point at Tickets don't block it", async () => {
-    await db().execute(
-      sql.raw("create table test_runs (id uuid primary key, ticket_id uuid not null references tickets(id), note text)"),
-    );
-    const testRuns = pgTable("test_runs", { id: uuid("id").primaryKey(), ticketId: uuid("ticket_id").notNull(), note: text("note") });
-    const ticketId = await simulate("Where is my order?");
-    await db().insert(testRuns).values({ id: "0193f9c0-0000-7000-8000-000000000001", ticketId, note: "a Run" });
-
-    const unregister = registerTicketDataTable(testRuns);
-    try {
-      await resetTicketData({ db: db(), adapter: adapter(), now: later });
-    } finally {
-      unregister();
-      await db().execute(sql.raw("drop table test_runs"));
-    }
-
-    expect(await listTickets({ db: db() })).toEqual([]);
-  });
-
-  it("changes nothing when a delete fails part-way, after audit entries, model calls, Messages and Runs were already deleted", async () => {
+  it("changes nothing when a delete fails part-way, after audit entries, Actions, model calls, Messages and Runs were already deleted", async () => {
     await db().execute(sql.raw("create table test_blockers (ticket_id uuid not null references tickets(id))"));
     const { ticketId, runId } = await seedTicketData();
     // Only the Tickets delete is blocked, so the deletes before it have already run when it fails.

@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Dan, your order has shipped and the carrier’s latest update shows it is out for delivery. You can follow its progress with Parcelway here: https://example.com/track/PW500901. Delivery timing depends on the carrier and your location, so I can’t confirm whether it will arrive before your event this weekend.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data show the items are fulfilled and the latest carrier event is out for delivery. The shipping section says delivery times depend on the carrier and location.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0b2e16e2432eb325006b3437ac2aa087d0a8de86adec986558",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Dan, your order has shipped and the carrier’s latest update shows it is out for delivery. You can follow its progress with Parcelway here: https://example.com/track/PW500901. Delivery timing depends on the carrier and your location, so I can’t confirm whether it will arrive before your event this weekend.\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data show the items are fulfilled and the latest carrier event is out for delivery. The shipping section says delivery times depend on the carrier and location.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1305,
+      "noCache": 3,
+      "cacheRead": 1086,
+      "cacheWrite": 216
+    },
+    "outputTokens": {
+      "total": 120,
+      "text": 120,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1305,
+      "input_tokens_details": {
+        "cache_write_tokens": 216,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 216
+        },
+        "cached_tokens": 1086
+      },
+      "output_tokens": 120,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1425
+    }
+  }
+}

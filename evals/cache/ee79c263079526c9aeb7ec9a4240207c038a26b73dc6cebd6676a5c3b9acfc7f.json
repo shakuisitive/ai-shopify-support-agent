@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Alice, your Canvas Tote has shipped and is currently in transit; the latest tracking update says it departed a regional hub. I can’t confirm that it will arrive by Monday because there’s no estimated delivery date available. You can check the carrier’s tracking for updates: https://example.com/track/PW500101\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data show the tote has shipped and is in transit, with no estimated delivery date. The Shipping section says delivery times depend on the carrier and location.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0c1ca33238b8068d006b34378eef1c87d0bd31f96c6d7b6203",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Alice, your Canvas Tote has shipped and is currently in transit; the latest tracking update says it departed a regional hub. I can’t confirm that it will arrive by Monday because there’s no estimated delivery date available. You can check the carrier’s tracking for updates: https://example.com/track/PW500101\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order and tracking data show the tote has shipped and is in transit, with no estimated delivery date. The Shipping section says delivery times depend on the carrier and location.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1282,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1279
+    },
+    "outputTokens": {
+      "total": 120,
+      "text": 120,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1282,
+      "input_tokens_details": {
+        "cache_write_tokens": 1279,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1279
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 120,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1402
+    }
+  }
+}

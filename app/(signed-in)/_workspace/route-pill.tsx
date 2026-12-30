@@ -1,10 +1,11 @@
 import { cn } from "cn";
 import type { Route } from "../../../src/agent/result";
+import { ROUTE_LABEL } from "./queues";
 
 export const ROUTE_STYLE: Record<Route, { label: string; pill: string; dot: string }> = {
-  auto: { label: "Auto", pill: "border-sky-200 bg-sky-50 text-sky-700", dot: "bg-sky-500" },
-  approval: { label: "Approval", pill: "border-amber-200 bg-amber-50 text-amber-800", dot: "bg-amber-500" },
-  escalate: { label: "Escalate", pill: "border-rose-200 bg-rose-50 text-rose-700", dot: "bg-rose-500" },
+  auto: { label: ROUTE_LABEL.auto, pill: "border-sky-200 bg-sky-50 text-sky-700", dot: "bg-sky-500" },
+  approval: { label: ROUTE_LABEL.approval, pill: "border-amber-200 bg-amber-50 text-amber-800", dot: "bg-amber-500" },
+  escalate: { label: ROUTE_LABEL.escalate, pill: "border-rose-200 bg-rose-50 text-rose-700", dot: "bg-rose-500" },
 };
 
 /** The Route of the Ticket's latest Run as a dot and a label. */

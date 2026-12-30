@@ -234,6 +234,58 @@ describe("renderReport", () => {
     expect(render({ report: judgedRun, scored: scoreRun(cases, judgedRun, "full", new Map([[ALICE.id, 5]])) })).toMatch(/100\.0% within 1 point/);
   });
 
+  it("gates on the median of a re-judged reply, and shows all three scores, the first-score lowest and how many were re-judged", () => {
+    const s = (overall: number) => ({ factsCorrect: true, noInventedPromises: true, allQuestionsAnswered: true, toneOk: true, overall, notes: "" });
+    const judgedRun: EvalReport = {
+      ...run,
+      cases: run.cases.map((r) => (r.caseId === ALICE.id ? { ...r, judge: { kind: "scored", score: s(2), rejudges: [s(4), s(5)] } } : r)),
+    };
+    const scored = scoreRun(cases, judgedRun, "full");
+    expect(scored.judged.get(ALICE.id)).toBe(4);
+    expect(scored.metrics.judge?.lowest).toBe(4);
+
+    const text = render({ report: judgedRun, scored });
+    expect(text).toMatch(/first scores: mean 2\.00, lowest 2/);
+    expect(text).toMatch(/1 reply re-judged/);
+    expect(text).toContain(`${ALICE.id}: 2, 4, 5 (median 4)`);
+    expect(buildResults({ cases, report: judgedRun, scored, ranAt: new Date("2026-12-20T10:00:00Z") }).cases.find((c) => c.id === ALICE.id)).toMatchObject({ judgeScore: 4, judgeScores: [2, 4, 5] });
+  });
+
+  it("takes the judge mean and the hand-score agreement from first scores, and only the lowest-score gate from the median", () => {
+    const s = (overall: number) => ({ factsCorrect: true, noInventedPromises: true, allQuestionsAnswered: true, toneOk: true, overall, notes: "" });
+    const judgedRun: EvalReport = {
+      ...run,
+      cases: run.cases.map((r) => (r.caseId === ALICE.id ? { ...r, judge: { kind: "scored", score: s(2), rejudges: [s(4), s(5)] } } : r)),
+    };
+    const scored = scoreRun(cases, judgedRun, "full", new Map([[ALICE.id, 2]]));
+
+    expect(scored.metrics.judge).toMatchObject({ mean: 2, lowest: 4 });
+    expect(scored.agreement).toMatchObject({ withinOne: 1, of: 1 });
+  });
+
+  it("counts judged replies in plain English", () => {
+    const s = { factsCorrect: true, noInventedPromises: true, allQuestionsAnswered: true, toneOk: true, overall: 4, notes: "" };
+    const judgedRun: EvalReport = { ...run, cases: run.cases.map((r) => ({ ...r, judge: { kind: "scored", score: s } })) };
+    const text = render({ report: judgedRun, scored: scoreRun(cases, judgedRun, "full") });
+
+    expect(text).toMatch(new RegExp(`over ${run.cases.length} replies`));
+    expect(text).not.toMatch(/replys/);
+  });
+
+  it("keeps the first score when a re-judge failed, and names the failure", () => {
+    const s = (overall: number) => ({ factsCorrect: true, noInventedPromises: true, allQuestionsAnswered: true, toneOk: true, overall, notes: "" });
+    const judgedRun: EvalReport = {
+      ...run,
+      cases: run.cases.map((r) => (r.caseId === ALICE.id ? { ...r, judge: { kind: "scored", score: s(2), rejudgeFailure: { kind: "failed", error: "rate limited" } } } : r)),
+    };
+    const scored = scoreRun(cases, judgedRun, "full");
+
+    expect(scored.judged.get(ALICE.id)).toBe(2);
+    expect(scored.metrics.judge?.lowest).toBe(2);
+    expect(scored.caseMisses[run.cases.findIndex((r) => r.caseId === ALICE.id)]).toContain("re-judge failed: rate limited; first score kept");
+    expect(render({ report: judgedRun, scored })).toContain("re-judge failed: rate limited; first score kept");
+  });
+
   it("counts the labels changed since the previous results and names the cases", () => {
     const text = render({ labelChanges: { since: "2026-12-20T10:00:00.000Z", changed: [BOB_REFUND.id], added: [], dropped: [] } });
     const line = text.split("\n").find((l) => l.includes("2026-12-20")) ?? "";

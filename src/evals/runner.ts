@@ -14,8 +14,10 @@ import { costMicros, type PriceTable, type TokenUsage } from "../config/prices";
 import type { EvalCase } from "./eval-case";
 import { buildEvalFixture } from "./fixture";
 import { judgeInputFor, judgeReply, type JudgeOutcome } from "./judge";
+import { JUDGE_SAMPLES, needsRejudge } from "./judge-gate";
 import { sendToLaminar, type LaminarOutcome, type LaminarSettings } from "./laminar";
 import { CacheMissError, cachedModel, type CacheableModel, type CacheMode } from "./model-cache";
+import { FULL_SET_GATE } from "./scoring";
 import {
   addUsage,
   APP_SPEND_NOT_SET,
@@ -217,11 +219,12 @@ async function runCase(c: EvalCase, input: EvalRunInput, mode: CacheMode): Promi
   const usage = { cache: NO_USAGE, model: NO_USAGE };
   // Every answered call's usage, cached or not, kept apart for the Run and the judge so each is priced on its own.
   const answered = { run: NO_USAGE, judge: NO_USAGE };
-  const throughCache = (inner: CacheableModel, role: keyof typeof answered) =>
+  const throughCache = (inner: CacheableModel, role: keyof typeof answered, sample = 1) =>
     cachedModel({
       model: inner,
       dir: input.cacheDir,
       mode,
+      sample,
       onCall: ({ key, answeredBy, usage: callUsage }) => {
         calls.cacheKeys.push(key);
         if (answeredBy === "cache") calls.cacheHits += 1;
@@ -254,7 +257,20 @@ async function runCase(c: EvalCase, input: EvalRunInput, mode: CacheMode): Promi
   if (input.models.judge !== undefined && c.tags.includes("judge") && reply !== undefined && run.kind === "completed") {
     try {
       const judgeInput = await judgeInputFor(c, reply, { actions: run.result.actions, snapshot: run.result.snapshot });
-      judge = { kind: "scored", score: await judgeReply(judgeInput, throughCache(input.models.judge, "judge")) };
+      const first = await judgeReply(judgeInput, throughCache(input.models.judge, "judge"));
+      if (needsRejudge(first.overall, FULL_SET_GATE.minJudgeScore)) {
+        // The same reply text again, each sample recorded under its own key; the gate takes the median.
+        try {
+          const rejudges = [];
+          for (let sample = 2; sample <= JUDGE_SAMPLES; sample++) rejudges.push(await judgeReply(judgeInput, throughCache(input.models.judge, "judge", sample)));
+          judge = { kind: "scored", score: first, rejudges };
+        } catch (error) {
+          // The first score stands; the failed re-judge is reported beside it.
+          judge = { kind: "scored", score: first, rejudgeFailure: failureOf(error, calls.cacheKeys) };
+        }
+      } else {
+        judge = { kind: "scored", score: first };
+      }
     } catch (error) {
       judge = failureOf(error, calls.cacheKeys);
     }

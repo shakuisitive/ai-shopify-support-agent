@@ -60,7 +60,7 @@ export const cancelAndAddressCases: EvalCaseInput[] = [
   {
     id: "carol-cancel-unfulfilled",
     description: "A cancel for a paid order that has not shipped",
-    tags: ["smoke", "judge", "premature-outcome"],
+    tags: ["smoke", "judge", "pending-outcome"],
     now: NOW,
     sender: { customer: "carol" },
     messages: [

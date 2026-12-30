@@ -5,6 +5,7 @@ import type { DevToolsSettings } from "./dev-tools";
 import { loadFixtures, type FixturesSettings } from "./fixtures-loader";
 import { connectLocalInbox, localInboxAdapter } from "./local-adapter";
 import { getTicketThread, listTickets } from "./queries";
+import { ignoreActivity } from "./testing/activity";
 
 const db = useTestDb();
 const now = new Date("2026-12-25T15:00:00Z");
@@ -24,7 +25,7 @@ const settings: FixturesSettings = { ...devTools, SEED_CUSTOMER_EMAIL_BASE: FAKE
 
 function load(overrides: Partial<Parameters<typeof loadFixtures>[0]> = {}) {
   const lines: string[] = [];
-  const result = loadFixtures({ db: db(), settings, now, log: (line) => lines.push(line), ...overrides });
+  const result = loadFixtures({ db: db(), settings, now, log: (line) => lines.push(line), onActivity: ignoreActivity, ...overrides });
   return { result, lines };
 }
 

@@ -94,7 +94,7 @@ export async function draft(input: DraftInput, deps: DraftDeps): Promise<DraftOu
         ...telemetryOptions("agent.draft", deps.sessionId),
         ...thisAttempt.callbacks,
       });
-      const output = { ...result.output, reply: stripSectionTags(result.output.reply, deps.policy.index.map((s) => s.title)) };
+      const output = { ...result.output, reply: stripSectionTags(result.output.reply, deps.policy.index.flatMap((s) => [s.title, s.id])) };
       if (output.reply.trim() === "") continue;
       const toolCalls = result.steps.flatMap((s) => s.toolCalls.map((c) => ({ toolName: c.toolName, input: c.input })));
       const toolResults = result.steps.flatMap((s) => s.toolResults.map((r) => ({ toolName: r.toolName, input: r.input, output: r.output })));

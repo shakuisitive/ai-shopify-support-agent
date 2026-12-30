@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Aiko, if the mug arrives damaged, you won’t pay return shipping. If it arrives undamaged and you simply don’t like it, you can return it if it’s unused and in its original packaging; you would pay the return shipping. Please contact us first to confirm the return. You can request a refund within 30 days of delivery.\",\"citedSectionIds\":[\"returns\",\"refunds\"],\"rationale\":\"The Returns section explains when an item can be returned, who pays return shipping, and that the customer should contact the store first. The Refunds section provides the applicable 30-day window.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0d7d40cd3730d293006b343883cc2c87d0affed3a534a3b344",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Aiko, if the mug arrives damaged, you won’t pay return shipping. If it arrives undamaged and you simply don’t like it, you can return it if it’s unused and in its original packaging; you would pay the return shipping. Please contact us first to confirm the return. You can request a refund within 30 days of delivery.\",\"citedSectionIds\":[\"returns\",\"refunds\"],\"rationale\":\"The Returns section explains when an item can be returned, who pays return shipping, and that the customer should contact the store first. The Refunds section provides the applicable 30-day window.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1341,
+      "noCache": 3,
+      "cacheRead": 0,
+      "cacheWrite": 1338
+    },
+    "outputTokens": {
+      "total": 135,
+      "text": 135,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1341,
+      "input_tokens_details": {
+        "cache_write_tokens": 1338,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 1338
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 135,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1476
+    }
+  }
+}

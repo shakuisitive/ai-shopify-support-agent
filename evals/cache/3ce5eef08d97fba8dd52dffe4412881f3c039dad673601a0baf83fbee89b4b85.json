@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Frank, your order has already been cancelled.\",\"citedSectionIds\":[],\"rationale\":\"The verified order details show that order #5014 is already cancelled. The reply makes no promise about anything else.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_0ebebf342c916a30006b34384ebb0c87d09c9d3b34eef64a52",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Frank, your order has already been cancelled.\",\"citedSectionIds\":[],\"rationale\":\"The verified order details show that order #5014 is already cancelled. The reply makes no promise about anything else.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1188,
+      "noCache": 3,
+      "cacheRead": 1105,
+      "cacheWrite": 80
+    },
+    "outputTokens": {
+      "total": 53,
+      "text": 53,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1188,
+      "input_tokens_details": {
+        "cache_write_tokens": 80,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 80
+        },
+        "cached_tokens": 1105
+      },
+      "output_tokens": 53,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1241
+    }
+  }
+}

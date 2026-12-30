@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"reply\":\"Hi Carol, your order hasn’t shipped yet; both totes are still unfulfilled. Orders are packed within 2 business days, and you’ll receive a tracking link once it ships. Thanks for checking in!\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order data shows the order is unfulfilled, with none of the two totes shipped. The shipping section says orders are packed within 2 business days and a tracking link is sent once an order ships.\"}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_017c3240a8754932006b3437c0291087d083447c73eec0ba5e",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"reply\":\"Hi Carol, your order hasn’t shipped yet; both totes are still unfulfilled. Orders are packed within 2 business days, and you’ll receive a tracking link once it ships. Thanks for checking in!\",\"citedSectionIds\":[\"shipping\"],\"rationale\":\"Order data shows the order is unfulfilled, with none of the two totes shipped. The shipping section says orders are packed within 2 business days and a tracking link is sent once an order ships.\"}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 1145,
+      "noCache": 3,
+      "cacheRead": 1062,
+      "cacheWrite": 80
+    },
+    "outputTokens": {
+      "total": 105,
+      "text": 105,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 1145,
+      "input_tokens_details": {
+        "cache_write_tokens": 80,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 80
+        },
+        "cached_tokens": 1062
+      },
+      "output_tokens": 105,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 1250
+    }
+  }
+}

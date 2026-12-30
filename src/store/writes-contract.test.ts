@@ -338,4 +338,17 @@ describe("fake write behaviour", () => {
     expect(err).toMatchObject({ detail: { kind: "unreachable" } });
     expect(await store.readShippingAddress(ORDER_ID)).toEqual(currentAddress);
   });
+
+  it("makes a write unclear on request, with or without the change applied", async () => {
+    const unclear = (applied: boolean) =>
+      createFakeStore({ now: new Date(), extraOrders: [order], unclear: { updateShippingAddress: { applied } } });
+
+    const applied = unclear(true);
+    await expect(applied.updateShippingAddress(payload)).rejects.toMatchObject({ detail: { kind: "unclear" } });
+    expect(await applied.readShippingAddress(ORDER_ID)).toMatchObject({ address1: "22 New Road", zip: "00001" });
+
+    const notApplied = unclear(false);
+    await expect(notApplied.updateShippingAddress(payload)).rejects.toBeInstanceOf(StoreError);
+    expect(await notApplied.readShippingAddress(ORDER_ID)).toEqual(currentAddress);
+  });
 });

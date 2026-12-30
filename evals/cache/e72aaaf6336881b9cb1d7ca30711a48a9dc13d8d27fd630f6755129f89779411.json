@@ -1,0 +1,49 @@
+{
+  "provider": "openai.responses",
+  "modelId": "gpt-6-luna",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"intents\":[\"refund_request\"],\"confidence\":1,\"extracted\":{\"orderNumbers\":[\"#5012\"],\"lineItems\":[{\"title\":\"canvas tote\",\"quantity\":null}],\"newAddress\":null},\"flags\":[]}",
+      "providerMetadata": {
+        "openai": {
+          "itemId": "msg_06c061c5a4b9f941006b33b7f9a87487d0b18ad62b345d9843",
+          "phase": "final_answer"
+        }
+      }
+    }
+  ],
+  "structuredOutputText": "{\"intents\":[\"refund_request\"],\"confidence\":1,\"extracted\":{\"orderNumbers\":[\"#5012\"],\"lineItems\":[{\"title\":\"canvas tote\",\"quantity\":null}],\"newAddress\":null},\"flags\":[]}",
+  "finishReason": {
+    "unified": "stop"
+  },
+  "usage": {
+    "inputTokens": {
+      "total": 808,
+      "noCache": 808,
+      "cacheRead": 0,
+      "cacheWrite": 0
+    },
+    "outputTokens": {
+      "total": 52,
+      "text": 52,
+      "reasoning": 0
+    },
+    "raw": {
+      "input_tokens": 808,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 52,
+      "output_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "total_tokens": 860
+    }
+  }
+}

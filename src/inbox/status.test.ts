@@ -8,6 +8,7 @@ import { closeTicket, reopenTicket, transitionTicketStatus } from "./status";
 import { createOperator } from "../operators/operators";
 import { TEST_PASSWORD_HASHING } from "../operators/testing";
 import { auditTrailForTicket } from "../ledger/audit-entries";
+import { ignoreActivity } from "./testing/activity";
 
 const db = useTestDb();
 const now = new Date("2026-12-26T09:00:00Z");
@@ -23,6 +24,7 @@ async function newTicket(): Promise<string> {
     db: db(),
     inbox: { address: "support@demo-store.test" },
     bodyMaxChars: 8000,
+    onActivity: ignoreActivity,
     now,
     message: parsedMessage({
       gmailMessageId: `msg-${messageCount}`,
@@ -47,6 +49,7 @@ async function customerWrites(ticketId: string, text: string): Promise<void> {
     db: db(),
     inbox: { address: "support@demo-store.test" },
     bodyMaxChars: 8000,
+    onActivity: ignoreActivity,
     now: at,
     message: parsedMessage({
       gmailMessageId: `msg-${messageCount}`,
@@ -435,6 +438,7 @@ describe("a new customer Message", () => {
       db: db(),
       inbox: { address: "support@demo-store.test" },
       bodyMaxChars: 8000,
+      onActivity: ignoreActivity,
       now: later,
       message: parsedMessage({
         gmailMessageId: `follow-up-${ticketId}`,
@@ -621,6 +625,7 @@ describe("the audit trail of ingestion's status changes", () => {
       db: db(),
       inbox: { address: "support@demo-store.test" },
       bodyMaxChars: 8000,
+      onActivity: ignoreActivity,
       now: later,
       message: parsedMessage({
         gmailMessageId: `msg-${messageCount}`,
