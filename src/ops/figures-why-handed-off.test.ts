@@ -169,13 +169,18 @@ describe("opsFigures: Why handed off", () => {
   });
 
   it("leaves out a reopened Ticket's reopening, Auto-resolved Tickets and Tickets still open", async () => {
-    // Auto-resolved after its first plan was withdrawn: its codes count for nothing.
+    // Came to the Operator as order_changed (both plans went stale), then the customer wrote again
+    // and the agent answered on its own: Auto-resolved, so even its order_changed counts for nothing.
     const auto = await ticketPlannedWith("auto", refundResult);
     await decide(auto.runId, { kind: "approve" });
     const moved = snapshotOf({ financialStatus: "REFUNDED" });
     await executeRun({ runId: auto.runId, deps: await executor(moved) });
-    const autoRerun = await runWith(db(), auto.ticketId, () => cannedResult(), at(70));
+    const autoRerun = await runWith(db(), auto.ticketId, refundResult, at(70));
+    await decide(autoRerun, { kind: "approve" }, at(80));
     await executeRun({ runId: autoRerun, deps: await executor(moved, at(90)) });
+    await customerWrites(db(), "auto", at(100));
+    const answered = await runWith(db(), auto.ticketId, () => cannedResult(), at(110));
+    await executeRun({ runId: answered, deps: await executor(moved, at(130)) });
 
     // Still waiting for the Operator: not handed off yet.
     await ticketPlannedWith("open", escalated("legal_threat"));
@@ -190,6 +195,15 @@ describe("opsFigures: Why handed off", () => {
     const { resolution, whyHandedOff } = await figuresFor("2026-12-27");
     expect(resolution).toMatchObject({ auto_resolved: 1, operator_handled: 1, still_open: 1 });
     expect(whyHandedOff).toEqual([{ code: "low_confidence", tickets: 1 }]);
+  });
+
+  it("has no codes on a day whose Tickets the agent handled on its own", async () => {
+    const { runId } = await ticketPlannedWith("auto-only", () => cannedResult());
+    await executeRun({ runId, deps: await executor() });
+
+    const { resolution, whyHandedOff } = await figuresFor("2026-12-27");
+    expect(resolution.auto_resolved).toBe(1);
+    expect(whyHandedOff).toEqual([]);
   });
 
   it("has no codes on a day with no Tickets", async () => {
