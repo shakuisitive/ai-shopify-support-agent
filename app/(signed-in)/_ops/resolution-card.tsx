@@ -1,4 +1,5 @@
 import type { ResolutionRow } from "../../../src/ops/figures";
+import { countText } from "../../../src/ops/count-text";
 import { RESOLUTION_LABELS, resolutionBlock } from "../../../src/ops/resolution-text";
 import { ReportCard } from "./report-card";
 
@@ -21,14 +22,12 @@ export function ResolutionCard({ resolution }: { resolution: Record<ResolutionRo
         <div>
           <span className="text-2xl font-semibold tracking-tight tabular-nums">{block.autoResolved.percent}</span>{" "}
           <span className="text-sm text-slate-600">{RESOLUTION_LABELS.autoResolved}</span>{" "}
-          <span className="text-sm text-slate-500 tabular-nums">
-            ({block.autoResolved.count}) · {block.stillOpen} {RESOLUTION_LABELS.stillOpen}
-          </span>
+          <span className="text-sm text-slate-500 tabular-nums">{block.autoResolvedNote}</span>
         </div>
         <div>
           <span className="text-lg font-semibold tabular-nums">{block.handedOff.percent}</span>{" "}
           <span className="text-sm text-slate-600">{RESOLUTION_LABELS.handedOff}</span>{" "}
-          <span className="text-sm text-slate-500 tabular-nums">({block.handedOff.count})</span>
+          <span className="text-sm text-slate-500 tabular-nums">{block.handedOffNote}</span>
         </div>
       </div>
       <table className="mt-4 w-full text-sm">
@@ -46,7 +45,7 @@ export function ResolutionCard({ resolution }: { resolution: Record<ResolutionRo
                 <span aria-hidden className={`mr-2 inline-block size-2 rounded-full ${DOT[r.row]}`} />
                 {r.label}
               </th>
-              <td className="py-1.5 text-right tabular-nums">{r.count.toLocaleString("en-US")}</td>
+              <td className="py-1.5 text-right tabular-nums">{countText(r.count)}</td>
               <td className="w-16 py-1.5 text-right text-slate-500 tabular-nums">{r.percent}</td>
             </tr>
           ))}

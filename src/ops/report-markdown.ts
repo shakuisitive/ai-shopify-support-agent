@@ -45,8 +45,8 @@ function resolution(figures: OpsFigures): string {
   return section(
     "Resolution",
     [
-      `**${block.autoResolved.percent} ${l.autoResolved}** (${countText(block.autoResolved.count)}) · ${countText(block.stillOpen)} ${l.stillOpen}`,
-      `**${block.handedOff.percent} ${l.handedOff}** (${countText(block.handedOff.count)})`,
+      `**${block.autoResolved.percent} ${l.autoResolved}** ${block.autoResolvedNote}`,
+      `**${block.handedOff.percent} ${l.handedOff}** ${block.handedOffNote}`,
     ].join("\n"),
     table(
       [l.rowHeader, l.countHeader, l.shareHeader],

@@ -40,6 +40,13 @@ describe("resolutionBlock", () => {
     expect(block.handedOff).toEqual({ count: 5, percent: "50%" });
   });
 
+  it("writes the counts beside the headline shares with thousands separators, as the page and the copied report print them", () => {
+    const block = resolutionBlock(counts({ auto_resolved: 1200, approved: 1500, still_open: 2300 }));
+
+    expect(block.autoResolvedNote).toBe("(1,200) · 2,300 still open");
+    expect(block.handedOffNote).toBe("(1,500)");
+  });
+
   it("shows a dash for every share when no Tickets came in, the counts still zero", () => {
     const block = resolutionBlock(counts());
 

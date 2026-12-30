@@ -1,4 +1,5 @@
 import { RESOLUTION_TEXT } from "../approval/resolution-words";
+import { countText } from "./count-text";
 import { HANDED_OFF, type ResolutionRow } from "./figures";
 import { percentText } from "./percent";
 
@@ -22,6 +23,10 @@ export interface ResolutionBlock {
   stillOpen: number;
   /** Approved, Edited or Operator-handled: a person was needed. */
   handedOff: Share;
+  /** What follows the headline share: its count and the Tickets still open, "(1,200) · 3 still open". */
+  autoResolvedNote: string;
+  /** What follows the handed-off share: its count, "(5)". */
+  handedOffNote: string;
 }
 
 /** The words around the block's headline figures, shared by the page and the copied Markdown. */
@@ -60,5 +65,7 @@ export function resolutionBlock(counts: Record<ResolutionRow, number>): Resoluti
     autoResolved: share(counts.auto_resolved),
     stillOpen: counts.still_open,
     handedOff: share(handedOff),
+    autoResolvedNote: `(${countText(counts.auto_resolved)}) · ${countText(counts.still_open)} ${RESOLUTION_LABELS.stillOpen}`,
+    handedOffNote: `(${countText(handedOff)})`,
   };
 }
