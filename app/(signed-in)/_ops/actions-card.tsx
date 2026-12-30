@@ -20,7 +20,7 @@ export function ActionsCard({ actions }: { actions: Actions }) {
             const unclear = r.row === "unknown" && actions.byState.unknown > 0;
             return (
               <tr key={r.row} className={unclear ? "font-semibold text-rose-700" : undefined}>
-                <th scope="row" className={`py-1.5 text-left font-normal ${unclear ? "font-semibold" : "text-slate-700"}`}>
+                <th scope="row" className={`py-1.5 text-left ${unclear ? "" : "font-normal text-slate-700"}`}>
                   {r.label}
                 </th>
                 <td className="py-1.5 text-right tabular-nums">{r.count}</td>

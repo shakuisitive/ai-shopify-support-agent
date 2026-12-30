@@ -50,9 +50,11 @@ export interface Speed {
 
 /**
  * Where an Action of the cohort stands: one of the six states it can end in, or in progress
- * (awaiting approval, approved or executing), so the rows add up to every Action.
+ * (awaiting approval, approved or executing), so the rows add up to every Action. In the order the
+ * report lists them: the end states as the Action state mapping orders them, then in progress.
  */
-export type ActionRow = Extract<ActionState, "succeeded" | "failed" | "unknown" | "rejected" | "superseded" | "stale"> | "in_progress";
+export const ACTION_ROWS = ["succeeded", "failed", "unknown", "rejected", "superseded", "stale", "in_progress"] as const satisfies readonly (ActionState | "in_progress")[];
+export type ActionRow = (typeof ACTION_ROWS)[number];
 
 /** What the cohort's Actions came to. */
 export interface Actions {
@@ -100,7 +102,7 @@ export async function opsFigures(input: {
   saasFeeMicros: number | null;
 }): Promise<OpsFigures> {
   const { db, cohort } = input;
-  const [ticketIds, inboundMessages, runs, spendIncurredMicros, firstReplies, actionStates, edits] = await Promise.all([
+  const [ticketIds, inboundMessages, runs, spendIncurredMicros, firstReplies, actionStates, runEdits] = await Promise.all([
     ticketIdsCreatedIn({ db, cohort }),
     inboundMessageCount({ db, cohort }),
     runCountForTicketsCreatedIn({ db, cohort }),
@@ -115,7 +117,7 @@ export async function opsFigures(input: {
     resolution: countByRow(ticketIds, standings),
     whyHandedOff: rankHandoffReasons(ticketIds, standings),
     speed: timeFirstReplies(firstReplies),
-    actions: { byState: byActionRow(actionStates), approvedRuns: edits.approved, editedRuns: edits.edited },
+    actions: { byState: byActionRow(actionStates), approvedRuns: runEdits.approved, editedRuns: runEdits.edited },
     spendIncurredMicros,
   };
 }

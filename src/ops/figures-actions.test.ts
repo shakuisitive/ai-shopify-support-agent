@@ -205,6 +205,28 @@ describe("opsFigures: edit rate", () => {
     expect((await figuresFor("2026-12-27")).actions).toMatchObject({ approvedRuns: 1, editedRuns: 1 });
   });
 
+  it("counts an Auto Run held for approval behind a failed reply once the Operator approves it", async () => {
+    const thread = nextThread();
+    const ticketId = await customerWrites(db(), thread, at(0));
+    const firstRun = await runWith(db(), ticketId, () => cannedResult(), at(1));
+    await executeRun({ runId: firstRun, deps: await executor({ send: "clear" }) });
+    await customerWrites(db(), thread, at(20));
+    const heldRun = await runWith(db(), ticketId, () => cannedResult(), at(21));
+    await decide(heldRun, { kind: "approve_edited", text: "Your order #5002 shipped yesterday; here is the tracking link." });
+
+    expect((await figuresFor("2026-12-27")).actions).toMatchObject({ approvedRuns: 1, editedRuns: 1 });
+  });
+
+  it("agrees with the Resolution block on which approved Tickets were edited", async () => {
+    await approvedAndRun();
+    await approvedAndRun();
+    await approvedAndRun(EDITED);
+
+    const figures = await figuresFor("2026-12-27");
+    expect(figures.resolution).toMatchObject({ approved: 2, edited: 1 });
+    expect(figures.actions).toMatchObject({ approvedRuns: 3, editedRuns: 1 });
+  });
+
   it("counts only the Runs of Tickets that arrived on the day", async () => {
     const yesterday = await refundPlan(at(-DAY));
     await decide(yesterday.runId, EDITED);

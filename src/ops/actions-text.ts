@@ -1,9 +1,6 @@
 import { ACTION_STATE_TEXT } from "../approval/words";
-import type { ActionRow, Actions } from "./figures";
+import { ACTION_ROWS, type ActionRow, type Actions } from "./figures";
 import { percentText } from "./percent";
-
-/** The rows in the order the report lists them: the end states as the Action state mapping orders them, then in progress. */
-const ROWS: readonly ActionRow[] = ["succeeded", "failed", "unknown", "rejected", "superseded", "stale", "in_progress"];
 
 /** The end states in the words Operators already see on Tickets; in progress stands for the three waiting states. */
 const ROW_TEXT: Record<ActionRow, string> = {
@@ -29,9 +26,9 @@ const plural = (n: number, one: string, many: string) => `${countText(n)} ${n ==
 
 /** Where the cohort's Actions stand and how often the Operator edited a reply they approved, in the report's words. */
 export function actionsBlock(actions: Actions): ActionsBlock {
-  const total = ROWS.reduce((sum, row) => sum + actions.byState[row], 0);
+  const total = ACTION_ROWS.reduce((sum, row) => sum + actions.byState[row], 0);
   return {
-    rows: ROWS.map((row) => ({ row, label: ROW_TEXT[row], count: countText(actions.byState[row]) })),
+    rows: ACTION_ROWS.map((row) => ({ row, label: ROW_TEXT[row], count: countText(actions.byState[row]) })),
     total: plural(total, "Action", "Actions"),
     editRate:
       actions.approvedRuns === 0
