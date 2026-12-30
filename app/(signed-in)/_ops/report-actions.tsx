@@ -10,7 +10,7 @@ const COPIED_FOR_MS = 2000;
 /**
  * The report's Print and Copy as Markdown buttons. `markdown` is built on the server from the same
  * figures as the page. When the browser refuses the clipboard, the text opens in a read-only box,
- * already selected, to copy by hand. Neither button prints.
+ * already selected, to copy by hand. The buttons and the box are hidden when the page is printed.
  */
 export function ReportActions({ markdown }: { markdown: string }) {
   const [copied, setCopied] = useState(false);
