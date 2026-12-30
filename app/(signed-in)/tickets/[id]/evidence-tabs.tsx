@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import { CostText } from "@/components/cost-text";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { statusWords } from "../../../../src/approval/card-text";
 import type { CostBreakdown, TraceCell } from "../../../../src/approval/cost-breakdown";
@@ -6,7 +7,6 @@ import { orderFacts } from "../../../../src/approval/order-facts";
 import type { RunCard } from "../../../../src/approval/run-card";
 import type { ActionFate, FateTone } from "../../../../src/approval/run-history";
 import { loadEnv } from "../../../../src/config/env";
-import type { Cost } from "../../../../src/shared/cost";
 import { formatStoreTime } from "../../format-time";
 
 /**
@@ -289,15 +289,6 @@ function ActionFates({ fates }: { fates: ActionFate[] }) {
         </li>
       ))}
     </ul>
-  );
-}
-
-/** A printed cost with its exact micro-dollar amount on hover. */
-function CostText({ cost, className }: { cost: Cost; className?: string }) {
-  return (
-    <span title={cost.title} className={className}>
-      {cost.text}
-    </span>
   );
 }
 
