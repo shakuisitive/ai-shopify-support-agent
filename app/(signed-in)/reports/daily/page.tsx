@@ -8,6 +8,7 @@ import { opsFigures } from "../../../../src/ops/figures";
 import { asOfText, dailyReportHref, reportDayLinks, reportHeading } from "../../../../src/ops/report-text";
 import { requireOperator } from "../../../../src/operators/require-operator";
 import { Workspace } from "../../_workspace/workspace";
+import { ResolutionCard } from "../../_ops/resolution-card";
 import { SpendIncurredLine } from "../../_ops/spend-incurred-line";
 import { VolumeCard } from "../../_ops/volume-card";
 
@@ -96,7 +97,10 @@ async function DayReport({ date, today, now, timeZone }: { date: string; today: 
           No Tickets arrived on this day.
         </p>
       ) : (
-        <VolumeCard volume={figures.volume} />
+        <>
+          <VolumeCard volume={figures.volume} />
+          <ResolutionCard resolution={figures.resolution} />
+        </>
       )}
       <SpendIncurredLine micros={figures.spendIncurredMicros} period="this day" />
     </>
