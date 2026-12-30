@@ -1,6 +1,7 @@
 import type { Db } from "../db/db";
 import type { TimeRange } from "../db/time-range";
 import { inboundMessageCount, ticketIdsCreatedIn } from "../inbox/cohort";
+import { REASON_TEXT } from "../inbox/reason-text";
 import { standingsForTickets, type Resolution, type TicketStanding } from "../ledger/resolution";
 import { runCountForTicketsCreatedIn } from "../ledger/runs";
 import { appSpendMicros } from "../ledger/spend";
@@ -21,6 +22,15 @@ export interface Volume {
  */
 export type ResolutionRow = Resolution | "still_open" | "no_resolution";
 
+/** A Reason code and how many handed-off Tickets it touched. */
+export interface HandoffReason {
+  code: string;
+  tickets: number;
+}
+
+/** The Resolutions that mean a person was needed. */
+const HANDED_OFF: readonly Resolution[] = ["approved", "edited", "operator_handled"];
+
 /**
  * Every figure the daily report and the dashboard show, as one plain object: the pages and the
  * Markdown render only this.
@@ -29,6 +39,11 @@ export interface OpsFigures {
   volume: Volume;
   /** Tickets in each Resolution row, Resolution read from the Run ledger as the Ticket view reads it. */
   resolution: Record<ResolutionRow, number>;
+  /**
+   * The Reason codes behind the handed-off Tickets (Approved, Edited, Operator-handled), each counted
+   * once per Ticket, most Tickets first, ties in the wording mapping's order. Empty when none was handed off.
+   */
+  whyHandedOff: HandoffReason[];
   /** Model spend by model-call time in the range, whichever day each call's Ticket arrived. */
   spendIncurredMicros: number;
 }
@@ -57,6 +72,7 @@ export async function opsFigures(input: {
   return {
     volume: { tickets: ticketIds.length, inboundMessages, runs },
     resolution: countByRow(ticketIds, standings),
+    whyHandedOff: rankHandoffReasons(ticketIds, standings),
     spendIncurredMicros,
   };
 }
@@ -81,4 +97,21 @@ function countByRow(ticketIds: readonly string[], standings: ReadonlyMap<string,
     else counts.still_open += 1;
   }
   return counts;
+}
+
+/** Where each code sits in the wording mapping; a code with no words goes after every one that has. */
+const MAPPING_ORDER = new Map(Object.keys(REASON_TEXT).map((code, index) => [code, index]));
+const mappingOrder = (code: string) => MAPPING_ORDER.get(code) ?? MAPPING_ORDER.size;
+
+/** Counts each handed-off Ticket's codes once and ranks them by Tickets touched, ties in the mapping's order. */
+function rankHandoffReasons(ticketIds: readonly string[], standings: ReadonlyMap<string, TicketStanding>): HandoffReason[] {
+  const tickets = new Map<string, number>();
+  for (const id of ticketIds) {
+    const standing = standings.get(id);
+    if (!standing?.resolution || !HANDED_OFF.includes(standing.resolution)) continue;
+    for (const code of standing.handoffReasonCodes) tickets.set(code, (tickets.get(code) ?? 0) + 1);
+  }
+  return [...tickets]
+    .map(([code, count]) => ({ code, tickets: count }))
+    .sort((a, b) => b.tickets - a.tickets || mappingOrder(a.code) - mappingOrder(b.code) || a.code.localeCompare(b.code));
 }

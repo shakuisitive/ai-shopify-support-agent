@@ -1,7 +1,7 @@
 import { asc, inArray } from "drizzle-orm";
 import type { Route } from "../agent/result";
 import type { Db } from "../db/db";
-import { auditEntries, runs, tickets, WITHDRAWN_STATES, type ActionState, type AuditEntryKind, type StatusActor, type TicketStatus } from "../db/schema";
+import { auditEntries, runs, TICKET_REASON_CODES, tickets, WITHDRAWN_STATES, type ActionState, type AuditEntryKind, type StatusActor, type TicketStatus } from "../db/schema";
 import { looksLikeUuid } from "../inbox/ticket-id";
 import { parseRoute } from "./runs";
 
@@ -148,6 +148,40 @@ export async function resolutionsForTickets(input: {
 export interface TicketStanding {
   status: TicketStatus;
   resolution: Resolution | null;
+  /** Why a person was needed, from the same read: see {@link handoffReasonCodes}. */
+  handoffReasonCodes: string[];
+}
+
+/** The Ticket-level codes that say why a person was needed; `reopened` is the Operator's own doing, so it isn't one. */
+const HANDOFF_TICKET_CODES: readonly string[] = TICKET_REASON_CODES.filter((code) => code !== "reopened");
+
+/** A Ticket's Run as {@link handoffReasonCodes} reads it. */
+export interface HandoffRun extends ResolutionRun {
+  reasonCodes: readonly string[];
+}
+
+/** An audit entry as {@link handoffReasonCodes} reads it. */
+export type HandoffEntry = WithdrawalEntry & { reasonCode: string | null };
+
+/**
+ * The Reason codes that say why a Ticket needed a person, each once, in the order first met: the
+ * codes of its Runs that routed Approval or Escalate and were not withdrawn, then the Ticket-level
+ * codes on its moves to `needs_operator` (`rejected`, `action_failed`, `order_changed`).
+ * `entries` are the Ticket's audit entries, oldest first.
+ */
+export function handoffReasonCodes(input: { runs: readonly HandoffRun[]; entries: readonly HandoffEntry[] }): string[] {
+  const withdrawn = withdrawnRunIds(input.entries);
+  const codes = new Set<string>();
+  for (const run of input.runs) {
+    if (withdrawn.has(run.id) || (run.route !== "approval" && run.route !== "escalate")) continue;
+    for (const code of run.reasonCodes) codes.add(code);
+  }
+  for (const e of input.entries) {
+    if (e.kind === "ticket_status" && e.toState === "needs_operator" && e.reasonCode !== null && HANDOFF_TICKET_CODES.includes(e.reasonCode)) {
+      codes.add(e.reasonCode);
+    }
+  }
+  return [...codes];
 }
 
 /**
@@ -163,7 +197,7 @@ export async function standingsForTickets(input: {
   const [ticketRows, runRows, entryRows] = await Promise.all([
     input.db.select({ id: tickets.id, status: tickets.status }).from(tickets).where(inArray(tickets.id, ticketIds)),
     input.db
-      .select({ ticketId: runs.ticketId, id: runs.id, route: runs.route })
+      .select({ ticketId: runs.ticketId, id: runs.id, route: runs.route, reasonCodes: runs.reasonCodes })
       .from(runs)
       .where(inArray(runs.ticketId, ticketIds)),
     input.db
@@ -175,13 +209,14 @@ export async function standingsForTickets(input: {
         actionId: auditEntries.actionId,
         fromState: auditEntries.fromState,
         toState: auditEntries.toState,
+        reasonCode: auditEntries.reasonCode,
       })
       .from(auditEntries)
       .where(inArray(auditEntries.ticketId, ticketIds))
       .orderBy(asc(auditEntries.at), asc(auditEntries.id)),
   ]);
   const runsByTicket = groupByTicket(
-    runRows.map((row) => ({ ticketId: row.ticketId, item: { id: row.id, route: parseRoute(row.route) } })),
+    runRows.map((row) => ({ ticketId: row.ticketId, item: { id: row.id, route: parseRoute(row.route), reasonCodes: row.reasonCodes } })),
   );
   const entriesByTicket = groupByTicket(
     entryRows.map(({ ticketId, ...entry }) => ({
@@ -194,17 +229,17 @@ export async function standingsForTickets(input: {
     })),
   );
   return new Map(
-    ticketRows.map((ticket) => [
-      ticket.id,
-      {
-        status: ticket.status,
-        resolution: ticketResolution({
+    ticketRows.map((ticket) => {
+      const history = { runs: runsByTicket.get(ticket.id) ?? [], entries: entriesByTicket.get(ticket.id) ?? [] };
+      return [
+        ticket.id,
+        {
           status: ticket.status,
-          runs: runsByTicket.get(ticket.id) ?? [],
-          entries: entriesByTicket.get(ticket.id) ?? [],
-        }),
-      },
-    ]),
+          resolution: ticketResolution({ status: ticket.status, ...history }),
+          handoffReasonCodes: handoffReasonCodes(history),
+        },
+      ];
+    }),
   );
 }
 
