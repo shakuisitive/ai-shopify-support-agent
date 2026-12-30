@@ -46,9 +46,6 @@ export function statusWords(status: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** A Run's cost in whole micro-dollars, in dollars to four places: "$0.0012". */
-export const formatCostMicros = (micros: number) => `$${(micros / 1_000_000).toFixed(4)}`;
-
 /** First and last name joined, either left out when missing. */
 export const fullName = (first: string | null | undefined, last: string | null | undefined) =>
   [first, last].filter(Boolean).join(" ");

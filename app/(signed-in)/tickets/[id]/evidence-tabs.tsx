@@ -1,6 +1,7 @@
+import { Fragment } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { statusWords } from "../../../../src/approval/card-text";
-import type { CostBreakdown, TraceCell } from "../../../../src/approval/cost-breakdown";
+import type { Cost, CostBreakdown, TraceCell } from "../../../../src/approval/cost-breakdown";
 import { orderFacts } from "../../../../src/approval/order-facts";
 import type { RunCard } from "../../../../src/approval/run-card";
 import type { ActionFate, FateTone } from "../../../../src/approval/run-history";
@@ -227,7 +228,9 @@ function CostSection({ costs, sessionUrl }: { costs: CostBreakdown; sessionUrl: 
   return (
     <div className="border-t border-slate-100 pt-3">
       <div className="flex items-baseline justify-between gap-2">
-        <h3 className={sectionTitle}>Ticket cost · {costs.total}</h3>
+        <h3 className={sectionTitle}>
+          Ticket cost · <CostText cost={costs.total} />
+        </h3>
         {sessionUrl ? (
           <a href={sessionUrl} target="_blank" rel="noreferrer" className={`shrink-0 text-xs ${link}`}>
             All traces
@@ -239,10 +242,19 @@ function CostSection({ costs, sessionUrl }: { costs: CostBreakdown; sessionUrl: 
           <li key={run.id}>
             <div className="flex items-baseline justify-between gap-2">
               <span className="font-medium text-slate-800">{run.heading}</span>
-              <span className="tabular-nums">{run.cost}</span>
+              <CostText cost={run.cost} className="tabular-nums" />
             </div>
             <div className="text-slate-500">{run.when}</div>
-            {run.roles.length > 0 ? <div className="tabular-nums">{run.roles.join(" · ")}</div> : null}
+            {run.roles.length > 0 ? (
+              <div className="tabular-nums">
+                {run.roles.map((role, i) => (
+                  <Fragment key={role.label}>
+                    {i > 0 ? " · " : null}
+                    {role.label} <CostText cost={role.cost} />
+                  </Fragment>
+                ))}
+              </div>
+            ) : null}
             <div className="tabular-nums">{run.tokens} tokens</div>
             <TraceLink trace={run.trace} />
             <ActionFates fates={run.actions} />
@@ -276,6 +288,15 @@ function ActionFates({ fates }: { fates: ActionFate[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** A printed cost with its exact micro-dollar amount on hover. */
+function CostText({ cost, className }: { cost: Cost; className?: string }) {
+  return (
+    <span title={cost.title} className={className}>
+      {cost.text}
+    </span>
   );
 }
 

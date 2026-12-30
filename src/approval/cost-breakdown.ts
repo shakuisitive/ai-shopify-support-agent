@@ -1,7 +1,7 @@
 import type { Route } from "../agent/result";
 import type { ModelCallRole } from "../db/schema";
 import type { TicketRun } from "../ledger/runs";
-import { formatCostMicros } from "./card-text";
+import { costTitle, formatCost } from "../shared/cost";
 import type { FormatTime } from "./decision-words";
 import type { ActionFate } from "./run-history";
 
@@ -19,22 +19,30 @@ export type TraceCell =
   | { kind: "expired"; url: string; text: string; note: string }
   | { kind: "none"; text: string };
 
+/** A stored cost as printed, with the exact micro-dollar amount for its hover title. */
+export interface Cost {
+  text: string;
+  title: string;
+}
+
+const cost = (micros: number): Cost => ({ text: formatCost(micros), title: costTitle(micros) });
+
 export interface CostRow {
   id: string;
   heading: string;
   route: Route | null;
   when: string;
   /** What each model-call role cost, in call-role order. */
-  roles: string[];
+  roles: { label: string; cost: Cost }[];
   tokens: string;
-  cost: string;
+  cost: Cost;
   trace: TraceCell;
   /** What became of the Run's Actions, in `seq` order; empty for a Run that made none. */
   actions: ActionFate[];
 }
 
 export interface CostBreakdown {
-  total: string;
+  total: Cost;
   /** Oldest first. */
   runs: CostRow[];
 }
@@ -55,7 +63,7 @@ export function costBreakdown(
   },
 ): CostBreakdown {
   return {
-    total: formatCostMicros(input.totalCostMicros),
+    total: cost(input.totalCostMicros),
     runs: input.runs.map((run, i) => {
       const heading = [`Run ${i + 1}`, run.route ? ROUTE_TEXT[run.route] : "Didn't route"];
       if (run.attempt > 1) heading.push(`attempt ${run.attempt}`);
@@ -66,13 +74,14 @@ export function costBreakdown(
         heading: heading.join(" · "),
         route: run.route,
         when: view.formatTime(run.startedAt),
-        roles: run.roles.map(
-          (r) => `${ROLE_TEXT[r.role]}${r.calls > 1 ? ` ×${r.calls}` : ""} ${formatCostMicros(r.costMicros)}`,
-        ),
+        roles: run.roles.map((r) => ({
+          label: `${ROLE_TEXT[r.role]}${r.calls > 1 ? ` ×${r.calls}` : ""}`,
+          cost: cost(r.costMicros),
+        })),
         tokens:
           `${count(t.inputUncached + t.inputCacheRead + t.inputCacheWrite)} in (${count(t.inputCacheRead)} cached) · ` +
           `${count(t.outputText + t.outputReasoning)} out`,
-        cost: formatCostMicros(run.costMicros),
+        cost: cost(run.costMicros),
         trace: traceCell(run, view.retentionDays),
         actions: view.history?.get(run.id) ?? [],
       };

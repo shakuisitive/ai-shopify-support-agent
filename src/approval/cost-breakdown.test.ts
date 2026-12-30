@@ -33,7 +33,7 @@ function run(over: Partial<TicketRun> = {}): TicketRun {
 }
 
 describe("costBreakdown", () => {
-  it("shows the Ticket's total and each Run's Route, roles, tokens and cost, from the stored figures", () => {
+  it("shows the Ticket's total and each Run's Route, roles, tokens and cost, from the stored figures, each cost exact on hover", () => {
     const view = costBreakdown(
       {
         totalCostMicros: 12_345,
@@ -52,16 +52,20 @@ describe("costBreakdown", () => {
       { formatTime, retentionDays: 7 },
     );
 
-    expect(view.total).toBe("$0.0123");
+    expect(view.total).toEqual({ text: "$0.0123", title: "12,345 micro-dollars" });
     expect(view.runs).toEqual([
       {
         id: "run-1",
         heading: "Run 1 · Approval",
         route: "approval",
         when: "2026-12-20T09:00",
-        roles: ["Classify $0.0020", "Classify retry $0.0003", "Draft ×3 $0.0100"],
+        roles: [
+          { label: "Classify", cost: { text: "$0.0020", title: "2,000 micro-dollars" } },
+          { label: "Classify retry", cost: { text: "$0.00035", title: "345 micro-dollars" } },
+          { label: "Draft ×3", cost: { text: "$0.0100", title: "10,000 micro-dollars" } },
+        ],
         tokens: "1,234 in (200 cached) · 56 out",
-        cost: "$0.0123",
+        cost: { text: "$0.0123", title: "12,345 micro-dollars" },
         trace: { kind: "none", text: "No trace recorded" },
         actions: [],
       },
@@ -83,7 +87,7 @@ describe("costBreakdown", () => {
 
     expect(view.runs.map((r) => r.heading)).toEqual(["Run 1 · Didn't route", "Run 2 · Escalate · attempt 2", "Run 3 · Auto · re-run"]);
     expect(view.runs[0]?.roles).toEqual([]);
-    expect(view.total).toBe("$0.0000");
+    expect(view.total).toEqual({ text: "$0", title: "0 micro-dollars" });
   });
 
   it("links a fresh trace and greys one that Laminar has probably deleted, saying why", () => {
