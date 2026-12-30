@@ -89,6 +89,20 @@ export interface CostFigures {
   inputTokenTotal: number;
 }
 
+/**
+ * What a support SaaS tool charging per resolution would have billed for the cohort, beside what
+ * the model cost. Amounts are whole micro-dollars.
+ */
+export interface SaasComparison {
+  /** The assumed fee per resolution, from config. */
+  feeMicros: number;
+  autoResolved: number;
+  /** The auto-resolved Tickets times the fee. */
+  saasMicros: number;
+  /** Model spend on every Ticket of the cohort, handed-off ones included, so the comparison is conservative. */
+  ourMicros: number;
+}
+
 /** The Resolutions that mean a person was needed: a Ticket with one of them was handed off. */
 export const HANDED_OFF: readonly Resolution[] = ["approved", "edited", "operator_handled"];
 
@@ -110,6 +124,8 @@ export interface OpsFigures {
   cost: CostFigures;
   /** Model spend by model-call time in the range, whichever day each call's Ticket arrived. */
   spendIncurredMicros: number;
+  /** Present only when a fee is set, so the pages never show a made-up default. */
+  saas?: SaasComparison;
 }
 
 /**
@@ -138,9 +154,10 @@ export async function opsFigures(input: {
     cachedInputShare({ db, cohort }),
   ]);
   const standings = await standingsForTickets({ db, ticketIds });
+  const resolution = countByRow(ticketIds, standings);
   return {
     volume: { tickets: ticketIds.length, inboundMessages, runs: cohortCost.runs },
-    resolution: countByRow(ticketIds, standings),
+    resolution,
     whyHandedOff: rankHandoffReasons(ticketIds, standings),
     speed: timeFirstReplies(firstReplies),
     actions: { byState: byActionRow(actionStates), approvedRuns: runEdits.approved, editedRuns: runEdits.edited },
@@ -154,6 +171,16 @@ export async function opsFigures(input: {
       inputTokenTotal: cohortCost.inputTokens.cacheRead + cohortCost.inputTokens.uncached + cohortCost.inputTokens.cacheWrite,
     },
     spendIncurredMicros,
+    ...(input.saasFeeMicros === null
+      ? {}
+      : {
+          saas: {
+            feeMicros: input.saasFeeMicros,
+            autoResolved: resolution.auto_resolved,
+            saasMicros: resolution.auto_resolved * input.saasFeeMicros,
+            ourMicros: cohortCost.costMicros,
+          },
+        }),
   };
 }
 
