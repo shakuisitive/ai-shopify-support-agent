@@ -1,4 +1,6 @@
+import { actionStateCounts } from "../approval/cohort-actions";
 import type { Db } from "../db/db";
+import type { ActionState } from "../db/schema";
 import type { TimeRange } from "../db/time-range";
 import { firstReplyTimes, inboundMessageCount, ticketIdsCreatedIn, type FirstReply } from "../inbox/cohort";
 import { REASON_TEXT } from "../inbox/reason-text";
@@ -46,6 +48,18 @@ export interface Speed {
   closedWithoutReply: number;
 }
 
+/**
+ * Where an Action of the cohort stands: one of the six states it can end in, or in progress
+ * (awaiting approval, approved or executing), so the rows add up to every Action.
+ */
+export type ActionRow = Extract<ActionState, "succeeded" | "failed" | "unknown" | "rejected" | "superseded" | "stale"> | "in_progress";
+
+/** What the cohort's Actions came to. */
+export interface Actions {
+  /** The cohort's Actions by where they stand now, a retried reply counted as an Action of its own. */
+  byState: Record<ActionRow, number>;
+}
+
 /** The Resolutions that mean a person was needed: a Ticket with one of them was handed off. */
 export const HANDED_OFF: readonly Resolution[] = ["approved", "edited", "operator_handled"];
 
@@ -63,6 +77,7 @@ export interface OpsFigures {
    */
   whyHandedOff: HandoffReason[];
   speed: Speed;
+  actions: Actions;
   /** Model spend by model-call time in the range, whichever day each call's Ticket arrived. */
   spendIncurredMicros: number;
 }
@@ -81,12 +96,13 @@ export async function opsFigures(input: {
   saasFeeMicros: number | null;
 }): Promise<OpsFigures> {
   const { db, cohort } = input;
-  const [ticketIds, inboundMessages, runs, spendIncurredMicros, firstReplies] = await Promise.all([
+  const [ticketIds, inboundMessages, runs, spendIncurredMicros, firstReplies, actionStates] = await Promise.all([
     ticketIdsCreatedIn({ db, cohort }),
     inboundMessageCount({ db, cohort }),
     runCountForTicketsCreatedIn({ db, cohort }),
     appSpendMicros({ db, ...cohort }),
     firstReplyTimes({ db, cohort }),
+    actionStateCounts({ db, cohort }),
   ]);
   const standings = await standingsForTickets({ db, ticketIds });
   return {
@@ -94,6 +110,7 @@ export async function opsFigures(input: {
     resolution: countByRow(ticketIds, standings),
     whyHandedOff: rankHandoffReasons(ticketIds, standings),
     speed: timeFirstReplies(firstReplies),
+    actions: { byState: byActionRow(actionStates) },
     spendIncurredMicros,
   };
 }
@@ -153,5 +170,18 @@ function timeFirstReplies(firstReplies: readonly FirstReply[]): Speed {
     p90Ms: nearestRank(waits, 90),
     awaitingFirstReply,
     closedWithoutReply,
+  };
+}
+
+/** Folds the three states an Action passes through on its way to an end into one in-progress row. */
+function byActionRow(states: Record<ActionState, number>): Record<ActionRow, number> {
+  return {
+    succeeded: states.succeeded,
+    failed: states.failed,
+    unknown: states.unknown,
+    rejected: states.rejected,
+    superseded: states.superseded,
+    stale: states.stale,
+    in_progress: states.awaiting_approval + states.approved + states.executing,
   };
 }
