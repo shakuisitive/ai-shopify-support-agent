@@ -49,7 +49,7 @@ export default async function DailyReportPage({
             </Link>
           </div>
         ) : (
-          <DayReport date={date} today={today} now={now} timeZone={timeZone} saasFee={saasFeeMicros(env)} />
+          <DayReport date={date} today={today} now={now} timeZone={timeZone} saasFeeMicros={saasFeeMicros(env)} />
         )}
       </div>
     </Workspace>
@@ -61,16 +61,16 @@ async function DayReport({
   today,
   now,
   timeZone,
-  saasFee,
+  saasFeeMicros,
 }: {
   date: string;
   today: string;
   now: Date;
   timeZone: string;
   /** The assumed per-resolution fee in micro-dollars; null hides the comparison. */
-  saasFee: number | null;
+  saasFeeMicros: number | null;
 }) {
-  const figures = await opsFigures({ db: appDb(), cohort: dayRange(date, timeZone), now, timeZone, saasFeeMicros: saasFee });
+  const figures = await opsFigures({ db: appDb(), cohort: dayRange(date, timeZone), now, timeZone, saasFeeMicros });
   const days = reportDayLinks({ date, today });
 
   return (

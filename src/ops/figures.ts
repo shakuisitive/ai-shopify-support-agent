@@ -171,18 +171,17 @@ export async function opsFigures(input: {
       inputTokenTotal: cohortCost.inputTokens.cacheRead + cohortCost.inputTokens.uncached + cohortCost.inputTokens.cacheWrite,
     },
     spendIncurredMicros,
-    ...(input.saasFeeMicros === null
-      ? {}
-      : {
-          saas: {
-            feeMicros: input.saasFeeMicros,
-            autoResolved: resolution.auto_resolved,
-            saasMicros: resolution.auto_resolved * input.saasFeeMicros,
-            ourMicros: cohortCost.costMicros,
-          },
-        }),
+    ...(input.saasFeeMicros === null ? {} : { saas: saasComparison(input.saasFeeMicros, resolution.auto_resolved, cohortCost.costMicros) }),
   };
 }
+
+/** The auto-resolved Tickets times the fee, against the model spend on every Ticket of the cohort. */
+const saasComparison = (feeMicros: number, autoResolved: number, ourMicros: number): SaasComparison => ({
+  feeMicros,
+  autoResolved,
+  saasMicros: autoResolved * feeMicros,
+  ourMicros,
+});
 
 /**
  * Places each Ticket by the status its Resolution was derived from, so a Ticket that moves while the

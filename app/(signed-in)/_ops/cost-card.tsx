@@ -1,21 +1,8 @@
 import { CostText } from "@/components/cost-text";
-import type { Cost } from "../../../src/shared/cost";
 import { costBlock } from "../../../src/ops/cost-text";
 import type { CostFigures } from "../../../src/ops/figures";
+import { Amount } from "./amount";
 import { ReportCard } from "./report-card";
-
-const figureClass = "text-2xl font-semibold tracking-tight tabular-nums";
-
-/** One amount with its label underneath, "—" when there is nothing to divide by. */
-function Amount({ cost, label, note }: { cost: Cost | null; label: string; note?: string }) {
-  return (
-    <div>
-      <div className={figureClass}>{cost ? <CostText cost={cost} /> : "—"}</div>
-      <div className="text-xs text-slate-500">{label}</div>
-      {note ? <div className="text-xs text-slate-400 tabular-nums">{note}</div> : null}
-    </div>
-  );
-}
 
 /** What the Tickets cost the model, from the cost stored with each call, whenever their Runs ran. */
 export function CostCard({ cost }: { cost: CostFigures }) {
