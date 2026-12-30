@@ -1,3 +1,4 @@
+import { countText, plural } from "./count-text";
 import { durationText } from "./duration";
 import type { Speed } from "./figures";
 
@@ -22,8 +23,8 @@ export function speedBlock(speed: Speed): SpeedBlock {
     repliedLine:
       speed.replied === 0
         ? "no Ticket has a reply yet"
-        : `over ${speed.replied.toLocaleString("en-US")} ${speed.replied === 1 ? "Ticket" : "Tickets"} with a reply`,
-    awaitingLine: `${speed.awaitingFirstReply.toLocaleString("en-US")} awaiting first reply`,
-    closedLine: `${speed.closedWithoutReply.toLocaleString("en-US")} closed without a reply`,
+        : `over ${plural(speed.replied, "Ticket", "Tickets")} with a reply`,
+    awaitingLine: `${countText(speed.awaitingFirstReply)} awaiting first reply`,
+    closedLine: `${countText(speed.closedWithoutReply)} closed without a reply`,
   };
 }

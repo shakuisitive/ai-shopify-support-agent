@@ -1,4 +1,5 @@
 import { ACTION_STATE_TEXT } from "../approval/words";
+import { countText, plural } from "./count-text";
 import { ACTION_ROWS, type ActionRow, type Actions } from "./figures";
 import { percentText } from "./percent";
 
@@ -20,9 +21,6 @@ export interface ActionsBlock {
   /** "N of M approved Runs (x%)", or "no approved Runs". */
   editRate: string;
 }
-
-const countText = (n: number) => n.toLocaleString("en-US");
-const plural = (n: number, one: string, many: string) => `${countText(n)} ${n === 1 ? one : many}`;
 
 /** Where the cohort's Actions stand and how often the Operator edited a reply they approved, in the report's words. */
 export function actionsBlock(actions: Actions): ActionsBlock {
