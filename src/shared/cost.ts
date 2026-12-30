@@ -4,6 +4,8 @@ const DOLLAR = 1_000_000;
 /** Rounds whole micro-dollars half up to a multiple of `step`, in integers so no float error decides a half. */
 const roundTo = (micros: number, step: number) => Math.round(micros / step) * step;
 
+const digitCount = (micros: number) => String(micros).length;
+
 /**
  * A stored cost in whole micro-dollars ($0.000001 each), printed for the app's pages: "$0" for
  * nothing, two significant digits under one cent ("$0.00039"), four decimals from one cent to
@@ -13,11 +15,11 @@ const roundTo = (micros: number, step: number) => Math.round(micros / step) * st
 export function formatCost(micros: number): string {
   if (micros === 0) return "$0";
   if (micros < CENT) {
-    const step = 10 ** Math.max(0, String(micros).length - 2);
-    const rounded = roundTo(micros, step);
+    // Keep the two leading micro-dollar digits; rounding can add a digit (995 → 1,000).
+    const rounded = roundTo(micros, 10 ** Math.max(0, digitCount(micros) - 2));
     if (rounded < CENT) {
-      // Two significant digits of a value with `digits` micro-dollar digits need 8 - digits decimals.
-      return `$${(rounded / DOLLAR).toFixed(8 - String(rounded).length)}`;
+      // A micro-dollar is the sixth decimal, so a value of n digits shows its second digit at decimal 8 - n.
+      return `$${(rounded / DOLLAR).toFixed(8 - digitCount(rounded))}`;
     }
   }
   if (micros < DOLLAR) {
@@ -31,3 +33,12 @@ export function formatCost(micros: number): string {
 /** The exact stored amount, for the hover title on every cost `formatCost` prints: "386 micro-dollars". */
 export const costTitle = (micros: number): string =>
   `${micros.toLocaleString("en-US")} micro-dollar${micros === 1 ? "" : "s"}`;
+
+/** A stored cost as printed, with the exact micro-dollar amount for its hover title. */
+export interface Cost {
+  text: string;
+  title: string;
+}
+
+/** A stored cost ready for a page: its printed text and its hover title. */
+export const printedCost = (micros: number): Cost => ({ text: formatCost(micros), title: costTitle(micros) });

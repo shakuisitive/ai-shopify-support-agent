@@ -1,11 +1,12 @@
 import { Fragment } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { statusWords } from "../../../../src/approval/card-text";
-import type { Cost, CostBreakdown, TraceCell } from "../../../../src/approval/cost-breakdown";
+import type { CostBreakdown, TraceCell } from "../../../../src/approval/cost-breakdown";
 import { orderFacts } from "../../../../src/approval/order-facts";
 import type { RunCard } from "../../../../src/approval/run-card";
 import type { ActionFate, FateTone } from "../../../../src/approval/run-history";
 import { loadEnv } from "../../../../src/config/env";
+import type { Cost } from "../../../../src/shared/cost";
 import { formatStoreTime } from "../../format-time";
 
 /**

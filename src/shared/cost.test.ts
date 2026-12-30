@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { costTitle, formatCost } from "./cost";
+import { costTitle, formatCost, printedCost } from "./cost";
 
 describe("formatCost", () => {
   it.each([
@@ -48,5 +48,11 @@ describe("costTitle", () => {
     [1_234_567, "1,234,567 micro-dollars"],
   ])("gives the exact amount for %i micro-dollars as %s", (micros, text) => {
     expect(costTitle(micros)).toBe(text);
+  });
+});
+
+describe("printedCost", () => {
+  it("pairs the printed cost with its exact amount for the hover title", () => {
+    expect(printedCost(386)).toEqual({ text: "$0.00039", title: "386 micro-dollars" });
   });
 });
