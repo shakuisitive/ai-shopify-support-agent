@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EnvError, loadEnv, spendCapMicros } from "./env";
+import { EnvError, loadEnv, saasFeeMicros, spendCapMicros } from "./env";
 
 const valid = {
   DATABASE_URL: "postgres://user:pw-secret-1@localhost:5432/app",
@@ -329,4 +329,26 @@ describe("loadEnv model, spend cap and tracing settings", () => {
     expect(err.variables).toEqual(["TRACE_RETENTION_DAYS"]);
     expect(err.message).not.toContain(bad);
   });
+});
+
+describe("loadEnv assumed per-resolution fee", () => {
+  it("has no fee when the setting is unset or empty, so no comparison is shown", () => {
+    expect(saasFeeMicros(loadEnv(valid))).toBeNull();
+    expect(saasFeeMicros(loadEnv({ ...valid, SAAS_FEE_PER_RESOLUTION_USD: "" }))).toBeNull();
+  });
+
+  it("gives the fee in whole micro-dollars", () => {
+    expect(saasFeeMicros(loadEnv({ ...valid, SAAS_FEE_PER_RESOLUTION_USD: "0.99" }))).toBe(990_000);
+    expect(saasFeeMicros(loadEnv({ ...valid, SAAS_FEE_PER_RESOLUTION_USD: "2" }))).toBe(2_000_000);
+    expect(saasFeeMicros(loadEnv({ ...valid, SAAS_FEE_PER_RESOLUTION_USD: "0" }))).toBe(0);
+  });
+
+  it.each(["about-a-dollar", "-0.99", "0,99", "$0.99", "0.99 "])(
+    "names SAAS_FEE_PER_RESOLUTION_USD, never its value, when it is %j",
+    (bad) => {
+      const err = errorFor({ ...valid, SAAS_FEE_PER_RESOLUTION_USD: bad });
+      expect(err.variables).toEqual(["SAAS_FEE_PER_RESOLUTION_USD"]);
+      expect(err.message).not.toContain(bad.trim());
+    },
+  );
 });

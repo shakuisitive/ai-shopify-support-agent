@@ -116,6 +116,12 @@ function gmailSettingsForGmailAdapter(
   }
 }
 
+/** A non-negative amount in USD, written as plain digits with an optional decimal part: "5", "0.99". */
+const usdAmount = z
+  .string()
+  .regex(/^\d+(\.\d+)?$/, "must be a non-negative USD amount")
+  .transform(Number);
+
 /** The model used when `MODEL_ID` is unset. */
 export const DEFAULT_MODEL_ID = "gpt-6-luna";
 
@@ -123,11 +129,7 @@ export const DEFAULT_MODEL_ID = "gpt-6-luna";
 export const modelSettings = {
   MODEL_ID: nonEmpty.default(DEFAULT_MODEL_ID),
   /** In USD. Unset means no cap. */
-  MODEL_SPEND_CAP_USD: z
-    .string()
-    .regex(/^\d+(\.\d+)?$/, "must be a non-negative USD amount")
-    .transform(Number)
-    .optional(),
+  MODEL_SPEND_CAP_USD: usdAmount.optional(),
   /** Laminar is used only when this is set. */
   LMNR_PROJECT_API_KEY: nonEmpty.optional(),
 };
@@ -167,13 +169,27 @@ export function appSettingsRules(settings: z.output<z.ZodObject<typeof appSettin
   gmailSettingsForGmailAdapter(settings, ctx);
 }
 
-const envSchema = z.object(appSettings).superRefine(appSettingsRules);
+const envSchema = z
+  .object({
+    ...appSettings,
+    /**
+     * The per-resolution fee assumed for a support SaaS tool, in USD, for the daily report's
+     * comparison: an assumption to look up and cite. Unset means no comparison. Only the web app reads it.
+     */
+    SAAS_FEE_PER_RESOLUTION_USD: usdAmount.optional(),
+  })
+  .superRefine(appSettingsRules);
 
 export type Env = z.infer<typeof envSchema>;
 
 /** The spend cap in whole micro-dollars, or null when there is no cap. */
 export function spendCapMicros(env: { MODEL_SPEND_CAP_USD?: number }): number | null {
   return env.MODEL_SPEND_CAP_USD === undefined ? null : usdToMicros(env.MODEL_SPEND_CAP_USD);
+}
+
+/** The assumed per-resolution fee in whole micro-dollars, or null when none is set. */
+export function saasFeeMicros(env: { SAAS_FEE_PER_RESOLUTION_USD?: number }): number | null {
+  return env.SAAS_FEE_PER_RESOLUTION_USD === undefined ? null : usdToMicros(env.SAAS_FEE_PER_RESOLUTION_USD);
 }
 
 export class EnvError extends Error {
