@@ -9,6 +9,7 @@ import { asOfText, dailyReportHref, reportDayLinks, reportHeading } from "../../
 import { requireOperator } from "../../../../src/operators/require-operator";
 import { Workspace } from "../../_workspace/workspace";
 import { ActionsCard } from "../../_ops/actions-card";
+import { CostCard } from "../../_ops/cost-card";
 import { ResolutionCard } from "../../_ops/resolution-card";
 import { SpeedCard } from "../../_ops/speed-card";
 import { SpendIncurredLine } from "../../_ops/spend-incurred-line";
@@ -106,6 +107,7 @@ async function DayReport({ date, today, now, timeZone }: { date: string; today: 
           <WhyHandedOffCard reasons={figures.whyHandedOff} />
           <SpeedCard speed={figures.speed} />
           <ActionsCard actions={figures.actions} />
+          <CostCard cost={figures.cost} />
         </>
       )}
       <SpendIncurredLine micros={figures.spendIncurredMicros} period="this day" />
