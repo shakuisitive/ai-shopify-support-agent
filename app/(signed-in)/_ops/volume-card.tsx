@@ -7,8 +7,8 @@ export function VolumeCard({ volume }: { volume: Volume }) {
   return (
     <ReportCard title={VOLUME_LABELS.title}>
       <div className="mt-3 grid grid-cols-3 gap-4">
-        {VOLUME_LABELS.figures.map((l) => (
-          <Stat key={l.key} value={volume[l.key]} one={l.one} many={l.many} />
+        {VOLUME_LABELS.figures.map((figure) => (
+          <Stat key={figure.key} value={volume[figure.key]} one={figure.one} many={figure.many} />
         ))}
       </div>
       <p className="mt-3 text-xs text-slate-500">

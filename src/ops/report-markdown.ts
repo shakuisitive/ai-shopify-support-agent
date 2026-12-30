@@ -31,12 +31,12 @@ function table(header: readonly string[], rows: readonly (readonly string[])[], 
 const section = (title: string, ...parts: string[]) => [`## ${title}`, ...parts].join("\n\n");
 
 function volume(figures: OpsFigures): string {
-  const v = figures.volume;
+  const volume = figures.volume;
   return section(
     VOLUME_LABELS.title,
     table(
-      VOLUME_LABELS.figures.map((l) => capitalized(v[l.key] === 1 ? l.one : l.many)),
-      [VOLUME_LABELS.figures.map((l) => countText(v[l.key]))],
+      VOLUME_LABELS.figures.map((figure) => capitalized(volume[figure.key] === 1 ? figure.one : figure.many)),
+      [VOLUME_LABELS.figures.map((figure) => countText(volume[figure.key]))],
       VOLUME_LABELS.figures.map(() => "right"),
     ),
   );
@@ -44,15 +44,15 @@ function volume(figures: OpsFigures): string {
 
 function resolution(figures: OpsFigures): string {
   const block = resolutionBlock(figures.resolution);
-  const l = RESOLUTION_LABELS;
+  const labels = RESOLUTION_LABELS;
   return section(
-    l.title,
+    labels.title,
     [
-      `**${block.autoResolved.percent} ${l.autoResolved}** ${block.autoResolvedNote}`,
-      `**${block.handedOff.percent} ${l.handedOff}** ${block.handedOffNote}`,
+      `**${block.autoResolved.percent} ${labels.autoResolved}** ${block.autoResolvedNote}`,
+      `**${block.handedOff.percent} ${labels.handedOff}** ${block.handedOffNote}`,
     ].join("\n"),
     table(
-      [l.rowHeader, l.countHeader, l.shareHeader],
+      [labels.rowHeader, labels.countHeader, labels.shareHeader],
       block.rows.map((r) => [r.label, countText(r.count), r.percent]),
       ["left", "right", "right"],
     ),
@@ -61,12 +61,12 @@ function resolution(figures: OpsFigures): string {
 
 function whyHandedOff(figures: OpsFigures): string {
   const rows = whyHandedOffRows(figures.whyHandedOff);
-  const l = WHY_HANDED_OFF_LABELS;
-  if (rows.length === 0) return section(l.title, l.none);
+  const labels = WHY_HANDED_OFF_LABELS;
+  if (rows.length === 0) return section(labels.title, labels.none);
   return section(
-    l.title,
+    labels.title,
     table(
-      [l.rowHeader, l.countHeader],
+      [labels.rowHeader, labels.countHeader],
       rows.map((r) => [r.label, countText(r.tickets)]),
       ["left", "right"],
     ),
@@ -84,44 +84,44 @@ function speed(figures: OpsFigures): string {
 
 function actions(figures: OpsFigures): string {
   const block = actionsBlock(figures.actions);
-  const l = ACTIONS_LABELS;
+  const labels = ACTIONS_LABELS;
   return section(
-    l.title,
+    labels.title,
     table(
-      [l.rowHeader, l.countHeader],
-      [...block.rows.map((r) => [r.label, r.count]), [l.total, block.total]],
+      [labels.rowHeader, labels.countHeader],
+      [...block.rows.map((r) => [r.label, r.count]), [labels.total, block.total]],
       ["left", "right"],
     ),
-    `${l.editRate}: ${block.editRate}`,
+    `${labels.editRate}: ${block.editRate}`,
   );
 }
 
 function cost(figures: OpsFigures): string {
   const block = costBlock(figures.cost);
-  const l = COST_LABELS;
+  const labels = COST_LABELS;
   return section(
-    l.title,
+    labels.title,
     table(
-      [l.total, l.perTicket, l.perRun].map(capitalized),
+      [labels.total, labels.perTicket, labels.perRun].map(capitalized),
       [[amountCell(block.total), amountCell(block.perTicket), amountCell(block.perRun, block.perRunBase)]],
       ["right", "right", "right"],
     ),
     [
       `- ${block.withdrawnLabel}: ${block.withdrawn.text}`,
-      `- ${l.cachedShare}: ${block.cachedShare} ${block.cachedBase}`,
+      `- ${labels.cachedShare}: ${block.cachedShare} ${block.cachedBase}`,
     ].join("\n"),
   );
 }
 
 function saas(block: SaasBlock): string {
-  const l = SAAS_LABELS;
+  const labels = SAAS_LABELS;
   if (block.kind === "nothing_to_compare") {
-    return section(l.title, block.message, `${block.fee.text} ${l.perTicket} · ${SAAS_FEE_LABEL}`);
+    return section(labels.title, block.message, `${block.fee.text} ${labels.perTicket} · ${SAAS_FEE_LABEL}`);
   }
   return section(
-    l.title,
+    labels.title,
     table(
-      [l.saas, l.ours].map(capitalized),
+      [labels.saas, labels.ours].map(capitalized),
       [[amountCell(block.saas, `${block.saasBase} · ${SAAS_FEE_LABEL}`), amountCell(block.ours, SAAS_OUR_LABEL)]],
       ["right", "right"],
     ),
