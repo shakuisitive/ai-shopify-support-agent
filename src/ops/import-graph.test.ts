@@ -15,16 +15,19 @@ function filesUnder(dir: string): string[] {
 
 const isSource = (f: string) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f);
 
-/** The pages that show the ops figures: the only code outside the module allowed to use it. */
-const REPORT_PAGES = join(root, "app/(signed-in)/reports");
+/**
+ * The module's own pages and the cards they share: the only code outside `src/ops` allowed to use
+ * it. Each ops page's folder is listed here as it is added.
+ */
+const OPS_PAGES = ["_ops", "reports"].map((dir) => join(root, "app/(signed-in)", dir));
 
 describe("the ops module sits on top", () => {
-  it("is imported by no other module and by no page but the reports", () => {
+  it("is imported by no other module and by no page but its own", () => {
     const opsDir = join(root, "src/ops");
     const opsFiles = filesUnder(opsDir).filter(isSource);
     const others = [
       ...filesUnder(join(root, "src")).filter((f) => !f.startsWith(opsDir)),
-      ...filesUnder(join(root, "app")).filter((f) => !f.startsWith(REPORT_PAGES)),
+      ...filesUnder(join(root, "app")).filter((f) => !OPS_PAGES.some((dir) => f.startsWith(dir))),
       ...filesUnder(join(root, "components")),
       ...filesUnder(join(root, "scripts")),
     ].filter(isSource);

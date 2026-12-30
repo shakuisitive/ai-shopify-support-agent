@@ -1,13 +1,12 @@
+import type { TimeRange } from "../db/time-range";
+
 /**
  * Calendar days in the store timezone, for the reports. Days are measured on zoned values and
  * never as 86,400,000 ms, so a DST day runs its real 23 or 25 hours. The clock is passed in.
  */
 
-/** A half-open instant range: `from` inclusive, `to` exclusive. */
-export interface DayRange {
-  from: Date;
-  to: Date;
-}
+/** A half-open instant range with both ends set: `from` inclusive, `to` exclusive. */
+export type DayRange = Required<TimeRange>;
 
 const startOf = (date: Temporal.PlainDate, timeZone: string): Date =>
   new Date(date.toZonedDateTime({ timeZone }).epochMilliseconds);

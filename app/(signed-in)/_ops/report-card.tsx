@@ -10,12 +10,12 @@ export function ReportCard({ title, children }: { title: string; children: React
   );
 }
 
-/** A count with its label underneath. */
-export function Stat({ value, label }: { value: number; label: string }) {
+/** A count with its label underneath, singular for exactly one. */
+export function Stat({ value, one, many }: { value: number; one: string; many: string }) {
   return (
     <div>
       <div className="text-2xl font-semibold tracking-tight tabular-nums">{value.toLocaleString("en-US")}</div>
-      <div className="text-xs text-slate-500">{label}</div>
+      <div className="text-xs text-slate-500">{value === 1 ? one : many}</div>
     </div>
   );
 }

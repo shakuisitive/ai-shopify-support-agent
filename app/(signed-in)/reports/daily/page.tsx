@@ -8,10 +8,10 @@ import { opsFigures } from "../../../../src/ops/figures";
 import { asOfText, dailyReportHref, reportDayLinks, reportHeading } from "../../../../src/ops/report-text";
 import { requireOperator } from "../../../../src/operators/require-operator";
 import { Workspace } from "../../_workspace/workspace";
-import { SpendIncurredLine } from "../_report/spend-incurred-line";
-import { VolumeCard } from "../_report/volume-card";
+import { SpendIncurredLine } from "../../_ops/spend-incurred-line";
+import { VolumeCard } from "../../_ops/volume-card";
 
-const link = "text-indigo-700 hover:underline";
+const linkClass = "text-indigo-700 hover:underline";
 
 /**
  * The daily report: every figure about the Tickets whose first customer Message arrived on one
@@ -37,7 +37,7 @@ export default async function DailyReportPage({
           <div role="alert" className="rounded-lg border border-slate-200 p-6">
             <h1 className="text-lg font-semibold">That isn&apos;t a day we can report on</h1>
             <p className="mt-1 text-sm text-slate-500">Pick a past day or today, written as year-month-day.</p>
-            <Link href={dailyReportHref()} className={`mt-3 inline-block text-sm ${link}`}>
+            <Link href={dailyReportHref()} className={`mt-3 inline-block text-sm ${linkClass}`}>
               Open today&apos;s report
             </Link>
           </div>
@@ -62,15 +62,15 @@ async function DayReport({ date, today, now, timeZone }: { date: string; today: 
           Every figure is as of when you opened this page, so a past day can change when one of its Tickets is handled later.
         </p>
         <nav aria-label="Days" className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-          <Link href={days.previous} className={link}>
+          <Link href={days.previous} className={linkClass}>
             ← Previous day
           </Link>
           {days.next ? (
-            <Link href={days.next} className={link}>
+            <Link href={days.next} className={linkClass}>
               Next day →
             </Link>
           ) : null}
-          <Form action="/reports/daily" className="flex items-center gap-2">
+          <Form action={dailyReportHref()} className="flex items-center gap-2">
             <label htmlFor="report-date" className="text-slate-500">
               Day
             </label>

@@ -1,5 +1,5 @@
 import { CostText } from "@/components/cost-text";
-import { printedCost } from "../../../../src/shared/cost";
+import { printedCost } from "../../../src/shared/cost";
 
 /**
  * Model spend by when the calls were made, whichever day their Tickets arrived: it can be more
