@@ -9,7 +9,7 @@ const cost = (over: Partial<CostFigures> = {}): CostFigures => ({
   runsWithModelCalls: 0,
   withdrawnMicros: 0,
   cachedInputShare: 0,
-  inputTokens: 0,
+  inputTokenTotal: 0,
   ...over,
 });
 
@@ -40,11 +40,11 @@ describe("costBlock", () => {
   });
 
   it("gives the cached share of input as a whole percentage with the tokens it is over", () => {
-    const block = costBlock(cost({ cachedInputShare: 0.25, inputTokens: 12_000 }));
+    const block = costBlock(cost({ cachedInputShare: 0.25, inputTokenTotal: 12_000 }));
 
     expect(block.cachedShare).toBe("25%");
     expect(block.cachedBase).toBe("of 12,000 input tokens");
-    expect(costBlock(cost({ cachedInputShare: 1, inputTokens: 1 })).cachedBase).toBe("of 1 input token");
+    expect(costBlock(cost({ cachedInputShare: 1, inputTokenTotal: 1 })).cachedBase).toBe("of 1 input token");
   });
 
   it("shows no cached share when the Tickets used no input tokens", () => {

@@ -86,7 +86,7 @@ export interface CostFigures {
   /** Cache reads over all input tokens, from 0 to 1; 0 with no input. */
   cachedInputShare: number;
   /** Every input token: uncached, cache reads and cache writes. */
-  inputTokens: number;
+  inputTokenTotal: number;
 }
 
 /** The Resolutions that mean a person was needed: a Ticket with one of them was handed off. */
@@ -151,7 +151,7 @@ export async function opsFigures(input: {
       runsWithModelCalls: cohortCost.runsWithModelCalls,
       withdrawnMicros,
       cachedInputShare: cachedShare,
-      inputTokens: cohortCost.inputTokens.cacheRead + cohortCost.inputTokens.uncached + cohortCost.inputTokens.cacheWrite,
+      inputTokenTotal: cohortCost.inputTokens.cacheRead + cohortCost.inputTokens.uncached + cohortCost.inputTokens.cacheWrite,
     },
     spendIncurredMicros,
   };

@@ -22,14 +22,14 @@ export interface CostBlock {
  * formatter, with the exact stored micro-dollars for its hover; nothing is priced here.
  */
 export function costBlock(cost: CostFigures): CostBlock {
-  const runs = cost.runsWithModelCalls;
+  const called = cost.runsWithModelCalls;
   return {
     total: printedCost(cost.totalMicros),
     perTicket: cost.perTicketMicros === null ? null : printedCost(cost.perTicketMicros),
     perRun: cost.perRunMicros === null ? null : printedCost(cost.perRunMicros),
-    perRunBase: runs === 0 ? "no Run called the model" : `over ${plural(runs, "Run", "Runs")} that called the model`,
+    perRunBase: called === 0 ? "no Run called the model" : `over ${plural(called, "Run", "Runs")} that called the model`,
     withdrawn: printedCost(cost.withdrawnMicros),
-    cachedShare: cost.inputTokens === 0 ? "—" : `${Math.round(cost.cachedInputShare * 100)}%`,
-    cachedBase: cost.inputTokens === 0 ? "no input tokens" : `of ${plural(cost.inputTokens, "input token", "input tokens")}`,
+    cachedShare: cost.inputTokenTotal === 0 ? "—" : `${Math.round(cost.cachedInputShare * 100)}%`,
+    cachedBase: cost.inputTokenTotal === 0 ? "no input tokens" : `of ${plural(cost.inputTokenTotal, "input token", "input tokens")}`,
   };
 }

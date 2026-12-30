@@ -77,7 +77,7 @@ describe("opsFigures: Cost", () => {
       runsWithModelCalls: 0,
       withdrawnMicros: 0,
       cachedInputShare: 0,
-      inputTokens: 0,
+      inputTokenTotal: 0,
     });
   });
 
@@ -152,7 +152,7 @@ describe("opsFigures: Cost", () => {
     const { cost } = await figuresFor("2026-12-30");
 
     expect(cost.cachedInputShare).toBe(0.25);
-    expect(cost.inputTokens).toBe(2000);
+    expect(cost.inputTokenTotal).toBe(2000);
   });
 
   it("differs from the spend incurred this day when an older Ticket gets a Run today", async () => {
