@@ -1,15 +1,29 @@
+import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { operators, runs, tickets, type ActionState, type StatusActor, type TicketStatus } from "../db/schema";
+import {
+  actions,
+  auditEntries,
+  modelCalls,
+  operators,
+  runs,
+  tickets,
+  type ActionState,
+  type StatusActor,
+  type TicketStatus,
+} from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
 import { addActionRows } from "../approval/testing/action-rows";
 import { appendAuditEntry, type AuditEntryInput } from "./audit-entries";
 import {
   resolutionsForTickets,
   ticketResolution,
+  withdrawnRunIds,
   type Resolution,
   type ResolutionEntry,
   type ResolutionRun,
+  type WithdrawalEntry,
 } from "./resolution";
+import { withdrawnRunSpendMicros } from "./spend";
 
 const db = useTestDb();
 
@@ -334,7 +348,11 @@ async function addOperator(): Promise<string> {
   return row!.id;
 }
 
-/** Stores one table row as a Ticket with its Runs, the Actions its entries name, and the entries; returns the Ticket's id. */
+/**
+ * Stores one table row as a Ticket with its Runs, the Actions its entries name, and the entries;
+ * returns the Ticket's id. Each Action is left in the state its last move named, as the real moves
+ * would leave it.
+ */
 async function storeRow(row: Row, rowIndex: number, operatorId: string): Promise<string> {
   const uuid = uuidsFor(rowIndex);
   const ticketId = uuid("ticket");
@@ -393,6 +411,13 @@ async function storeRow(row: Row, rowIndex: number, operatorId: string): Promise
       } as AuditEntryInput,
     });
   }
+  const lastState = new Map<string, ActionState>();
+  for (const e of row.entries ?? []) {
+    if (e.actionId !== null && (e.kind === "action_state" || e.kind === "send_retried")) lastState.set(e.actionId, e.toState as ActionState);
+  }
+  for (const [label, state] of lastState) {
+    await db().update(actions).set({ state, stateChangedAt: at(100), claimedAt: at(100) }).where(eq(actions.id, uuid(label)));
+  }
   return ticketId;
 }
 
@@ -414,5 +439,56 @@ describe("resolutionsForTickets", () => {
     });
 
     expect(resolutions.size).toBe(0);
+  });
+});
+
+describe("withdrawn Runs", () => {
+  it("are the same Runs in the withdrawn spend as in Resolution, on every table row", async () => {
+    const operatorId = await addOperator();
+    const ticketIds: string[] = [];
+    for (const [i, row] of rows.entries()) ticketIds.push(await storeRow(row, i, operatorId));
+    // One model call per Run, each at its own instant, so a one-millisecond range picks out one Run.
+    const storedRuns = await db().select({ id: runs.id }).from(runs).orderBy(asc(runs.id));
+    const callAt = (i: number) => at(1000 + i);
+    for (const [i, run] of storedRuns.entries()) {
+      await db()
+        .insert(modelCalls)
+        .values({
+          id: `01900000-0000-7000-8000-${(0xc000 + i).toString(16).padStart(12, "0")}`,
+          runId: run.id,
+          seq: 1,
+          role: "classify",
+          attempt: 1,
+          step: null,
+          modelId: "model-a",
+          inputUncached: 1000,
+          inputCacheRead: 0,
+          inputCacheWrite: 0,
+          outputText: 100,
+          outputReasoning: 0,
+          usageMissing: false,
+          costMicros: 3000,
+          priceTableVersion: "test-1",
+          rawUsage: null,
+          latencyMs: 800,
+          at: callAt(i),
+        });
+    }
+
+    const entries = await db()
+      .select({ kind: auditEntries.kind, runId: auditEntries.runId, actionId: auditEntries.actionId, toState: auditEntries.toState })
+      .from(auditEntries)
+      .where(and(inArray(auditEntries.ticketId, ticketIds), isNotNull(auditEntries.actionId)))
+      .orderBy(asc(auditEntries.at), asc(auditEntries.id));
+    const fromAuditTrail = withdrawnRunIds(entries.map((e) => ({ ...e, toState: e.toState as WithdrawalEntry["toState"] })));
+    const inWithdrawnSpend: string[] = [];
+    for (const [i, run] of storedRuns.entries()) {
+      const spend = await withdrawnRunSpendMicros({ db: db(), from: callAt(i), to: new Date(callAt(i).getTime() + 1) });
+      if (spend > 0) inWithdrawnSpend.push(run.id);
+    }
+
+    // The table withdraws a Run on each of four rows; a Run with no Actions or one Action left standing is not among them.
+    expect(fromAuditTrail.size).toBe(4);
+    expect(inWithdrawnSpend).toEqual([...fromAuditTrail].sort());
   });
 });
