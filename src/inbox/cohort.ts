@@ -1,6 +1,6 @@
 import { and, count, eq } from "drizzle-orm";
 import type { Db } from "../db/db";
-import { messages, tickets } from "../db/schema";
+import { messages, tickets, type TicketStatus } from "../db/schema";
 import { inTimeRange, type TimeRange } from "../db/time-range";
 
 /**
@@ -9,13 +9,12 @@ import { inTimeRange, type TimeRange } from "../db/time-range";
  * of the day it first arrived.
  */
 
-/** The ids of the Tickets created in the range. */
-export async function ticketIdsCreatedIn(input: { db: Db; cohort: TimeRange }): Promise<string[]> {
-  const rows = await input.db
-    .select({ id: tickets.id })
+/** The Tickets created in the range: each one's id and current status. */
+export async function ticketsCreatedIn(input: { db: Db; cohort: TimeRange }): Promise<{ id: string; status: TicketStatus }[]> {
+  return input.db
+    .select({ id: tickets.id, status: tickets.status })
     .from(tickets)
     .where(inTimeRange(tickets.createdAt, input.cohort));
-  return rows.map((row) => row.id);
 }
 
 /** How many customer Messages the cohort's Tickets hold, whenever each arrived. */

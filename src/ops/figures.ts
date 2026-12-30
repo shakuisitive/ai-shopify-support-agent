@@ -1,6 +1,8 @@
 import type { Db } from "../db/db";
+import type { TicketStatus } from "../db/schema";
 import type { TimeRange } from "../db/time-range";
-import { inboundMessageCount, ticketIdsCreatedIn } from "../inbox/cohort";
+import { inboundMessageCount, ticketsCreatedIn } from "../inbox/cohort";
+import { resolutionsForTickets, type Resolution } from "../ledger/resolution";
 import { runCountForTicketsCreatedIn } from "../ledger/runs";
 import { appSpendMicros } from "../ledger/spend";
 
@@ -14,11 +16,20 @@ export interface Volume {
 }
 
 /**
+ * Where each cohort Ticket stands, one place per Ticket, so the counts add up to the Tickets in:
+ * its Resolution; Still open (no Resolution and not answered or closed); or No Resolution
+ * (answered or closed with nothing sent and no decision).
+ */
+export type ResolutionRow = Resolution | "still_open" | "no_resolution";
+
+/**
  * Every figure the daily report and the dashboard show, as one plain object: the pages and the
  * Markdown render only this.
  */
 export interface OpsFigures {
   volume: Volume;
+  /** Tickets in each Resolution row, Resolution read from the Run ledger as the Ticket view reads it. */
+  resolution: Record<ResolutionRow, number>;
   /** Model spend by model-call time in the range, whichever day each call's Ticket arrived. */
   spendIncurredMicros: number;
 }
@@ -37,14 +48,37 @@ export async function opsFigures(input: {
   saasFeeMicros: number | null;
 }): Promise<OpsFigures> {
   const { db, cohort } = input;
-  const [ticketIds, inboundMessages, runs, spendIncurredMicros] = await Promise.all([
-    ticketIdsCreatedIn({ db, cohort }),
+  const [cohortTickets, inboundMessages, runs, spendIncurredMicros] = await Promise.all([
+    ticketsCreatedIn({ db, cohort }),
     inboundMessageCount({ db, cohort }),
     runCountForTicketsCreatedIn({ db, cohort }),
     appSpendMicros({ db, ...cohort }),
   ]);
+  const resolutions = await resolutionsForTickets({ db, ticketIds: cohortTickets.map((t) => t.id) });
   return {
-    volume: { tickets: ticketIds.length, inboundMessages, runs },
+    volume: { tickets: cohortTickets.length, inboundMessages, runs },
+    resolution: countByRow(cohortTickets, resolutions),
     spendIncurredMicros,
   };
+}
+
+function countByRow(
+  cohortTickets: readonly { id: string; status: TicketStatus }[],
+  resolutions: ReadonlyMap<string, Resolution | null>,
+): Record<ResolutionRow, number> {
+  const counts: Record<ResolutionRow, number> = {
+    auto_resolved: 0,
+    approved: 0,
+    edited: 0,
+    operator_handled: 0,
+    still_open: 0,
+    no_resolution: 0,
+  };
+  for (const ticket of cohortTickets) {
+    const resolution = resolutions.get(ticket.id) ?? null;
+    if (resolution !== null) counts[resolution] += 1;
+    else if (ticket.status === "answered" || ticket.status === "closed") counts.no_resolution += 1;
+    else counts.still_open += 1;
+  }
+  return counts;
 }
