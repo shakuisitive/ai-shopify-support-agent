@@ -14,7 +14,7 @@ export default async function SignedInLayout({ children }: { children: ReactNode
   await requireOperator();
   const status = await currentInboxStatus();
   return (
-    <div className="flex h-screen flex-col">
+    <div className="flex h-screen flex-col print:block print:h-auto">
       <AutoRefreshRoute />
       {status.kind === "disconnected" ? <DisconnectedBanner neverConnected={status.address === null} /> : null}
       <div className="min-h-0 flex-1">{children}</div>

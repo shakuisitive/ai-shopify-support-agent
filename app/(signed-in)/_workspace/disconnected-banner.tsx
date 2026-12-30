@@ -6,7 +6,7 @@ import Link from "next/link";
  */
 export function DisconnectedBanner({ neverConnected }: { neverConnected: boolean }) {
   return (
-    <div role="alert" className="flex shrink-0 items-center justify-between gap-4 bg-rose-600 px-4 py-2 text-sm text-white">
+    <div role="alert" className="flex shrink-0 items-center justify-between gap-4 bg-rose-600 px-4 py-2 text-sm text-white print:hidden">
       <p>
         {neverConnected
           ? "Gmail isn't connected yet, so no customer mail is arriving."

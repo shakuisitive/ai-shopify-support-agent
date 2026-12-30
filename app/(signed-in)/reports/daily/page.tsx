@@ -41,7 +41,7 @@ export default async function DailyReportPage({
 
   return (
     <Workspace operatorName={operator.name} queue={null} report="daily_report" now={now}>
-      <div className="mx-auto w-full max-w-4xl space-y-6 p-6">
+      <div className="mx-auto w-full max-w-4xl space-y-6 p-6 print:max-w-none print:p-0">
         {date === null ? (
           <div role="alert" className="rounded-lg border border-slate-200 p-6">
             <h1 className="text-lg font-semibold">That isn&apos;t a day we can report on</h1>

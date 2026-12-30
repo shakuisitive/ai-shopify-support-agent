@@ -57,8 +57,8 @@ export async function Workspace({
   const simulateAvailable = devToolsRefusal(env, { needsLocalAdapter: true }) === null;
 
   return (
-    <div className="flex h-full overflow-hidden bg-white text-slate-900">
-      <aside className="flex w-52 shrink-0 flex-col bg-slate-900 text-slate-300">
+    <div className="flex h-full overflow-hidden bg-white text-slate-900 print:block print:h-auto print:overflow-visible">
+      <aside className="flex w-52 shrink-0 flex-col bg-slate-900 text-slate-300 print:hidden">
         <Link href="/" className="flex h-14 items-center gap-2 px-4 font-semibold text-white">
           <span className="flex size-7 items-center justify-center rounded-md bg-indigo-500 text-sm">S</span>
           Support inbox
@@ -121,7 +121,7 @@ export async function Workspace({
       {queue === null ? null : (
         <TicketList queue={queue} route={route} tickets={tickets} selectedTicketId={selectedTicketId} now={now} />
       )}
-      <main className="scroll-pane relative flex min-w-0 flex-1 flex-col overflow-y-auto">{children}</main>
+      <main className="scroll-pane relative flex min-w-0 flex-1 flex-col overflow-y-auto print:block print:overflow-visible">{children}</main>
     </div>
   );
 }
