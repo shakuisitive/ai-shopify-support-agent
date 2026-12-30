@@ -5,11 +5,13 @@ import { loadEnv, saasFeeMicros } from "../../../../src/config/env";
 import { appDb } from "../../../../src/db/app-db";
 import { dayRange, parseReportDate, todayIn } from "../../../../src/ops/day-range";
 import { opsFigures } from "../../../../src/ops/figures";
-import { asOfText, dailyReportHref, reportDayLinks, reportHeading } from "../../../../src/ops/report-text";
+import { reportMarkdown } from "../../../../src/ops/report-markdown";
+import { asOfText, dailyReportHref, EMPTY_DAY_TEXT, reportDayLinks, reportHeading } from "../../../../src/ops/report-text";
 import { requireOperator } from "../../../../src/operators/require-operator";
 import { Workspace } from "../../_workspace/workspace";
 import { ActionsCard } from "../../_ops/actions-card";
 import { CostCard } from "../../_ops/cost-card";
+import { ReportActions } from "../../_ops/report-actions";
 import { ResolutionCard } from "../../_ops/resolution-card";
 import { SaasCard } from "../../_ops/saas-card";
 import { SpeedCard } from "../../_ops/speed-card";
@@ -72,16 +74,23 @@ async function DayReport({
 }) {
   const figures = await opsFigures({ db: appDb(), cohort: dayRange(date, timeZone), now, timeZone, saasFeeMicros });
   const days = reportDayLinks({ date, today });
+  const heading = reportHeading(date, timeZone);
+  const asOf = asOfText({ date, now, timeZone });
 
   return (
     <>
       <header>
-        <h1 className="text-lg font-semibold">{reportHeading(date, timeZone)}</h1>
-        <p className="mt-1 text-sm text-slate-600">{asOfText({ date, now, timeZone })}</p>
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+          <div>
+            <h1 className="text-lg font-semibold">{heading}</h1>
+            <p className="mt-1 text-sm text-slate-600">{asOf}</p>
+          </div>
+          <ReportActions markdown={reportMarkdown(figures, { heading, asOf })} />
+        </div>
         <p className="mt-1 text-xs text-slate-500">
           Every figure is as of when you opened this page, so a past day can change when one of its Tickets is handled later.
         </p>
-        <nav aria-label="Days" className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+        <nav aria-label="Days" className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm print:hidden">
           <Link href={days.previous} className={linkClass}>
             ← Previous day
           </Link>
@@ -113,7 +122,7 @@ async function DayReport({
 
       {figures.volume.tickets === 0 ? (
         <p className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">
-          No Tickets arrived on this day.
+          {EMPTY_DAY_TEXT}
         </p>
       ) : (
         <>
