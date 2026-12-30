@@ -34,7 +34,8 @@ const ROW_ORDER: readonly ResolutionRow[] = ["auto_resolved", "approved", "edite
 
 /**
  * How the cohort's Tickets were handled, for the report: every share is over all Tickets in, so the
- * rows add up to 100% and the headline sits on the same base as the handed-off share.
+ * rows' counts add up to the Tickets in (their rounded shares can miss 100% by a point or so) and the
+ * headline sits on the same base as the handed-off share.
  */
 export function resolutionBlock(counts: Record<ResolutionRow, number>): ResolutionBlock {
   const total = ROW_ORDER.reduce((sum, row) => sum + counts[row], 0);
