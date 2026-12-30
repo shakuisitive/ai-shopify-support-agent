@@ -1,6 +1,7 @@
-import { and, gte, inArray, lt, sql, type SQL } from "drizzle-orm";
+import { and, inArray, sql, type SQL } from "drizzle-orm";
 import type { Db } from "../db/db";
 import { actions, modelCalls, WITHDRAWN_STATES } from "../db/schema";
+import { inTimeRange, type TimeRange } from "../db/time-range";
 import { summed } from "./runs";
 
 /**
@@ -8,17 +9,9 @@ import { summed } from "./runs";
  * left open. A model call's time is its Run's start, so a Run that starts just before midnight
  * counts on the day it started.
  */
-export interface SpendRange {
-  from?: Date;
-  to?: Date;
-}
+export type SpendRange = TimeRange;
 
-function inRange(range: SpendRange): SQL | undefined {
-  return and(
-    range.from === undefined ? undefined : gte(modelCalls.at, range.from),
-    range.to === undefined ? undefined : lt(modelCalls.at, range.to),
-  );
-}
+const inRange = (range: SpendRange): SQL | undefined => inTimeRange(modelCalls.at, range);
 
 /** The cost of the model calls that match `where`. */
 async function costOfCalls(db: Db, where: SQL | undefined): Promise<number> {

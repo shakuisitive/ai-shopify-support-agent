@@ -23,9 +23,11 @@ import {
   RUN_OUTCOMES,
   runs,
   SNAPSHOT_OUTCOMES,
+  tickets,
   type ModelCallRole,
   type RunOutcome,
 } from "../db/schema";
+import { inTimeRange, type TimeRange } from "../db/time-range";
 import { looksLikeUuid } from "../inbox/ticket-id";
 import { snapshotSchema, type Snapshot } from "../store/snapshot";
 import { modelCallRow, type TokenSplit } from "./model-call-row";
@@ -403,4 +405,14 @@ export async function costForTickets(input: { db: Db; ticketIds: readonly string
     .from(runs)
     .where(inArray(runs.ticketId, ticketIds));
   return row?.costMicros ?? 0;
+}
+
+/** How many Runs, of every outcome, were made on the Tickets created in the range, whenever they ran. */
+export async function runCountForTicketsCreatedIn(input: { db: Db; cohort: TimeRange }): Promise<number> {
+  const [row] = await input.db
+    .select({ n: count() })
+    .from(runs)
+    .innerJoin(tickets, eq(tickets.id, runs.ticketId))
+    .where(inTimeRange(tickets.createdAt, input.cohort));
+  return row?.n ?? 0;
 }
