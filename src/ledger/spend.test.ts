@@ -274,6 +274,24 @@ describe("withdrawnRunSpendMicros", () => {
     expect(await appSpendMicros({ db: db() })).toBe(18800);
   });
 
+  it("counts a withdrawn Run's calls by model-call time, from inclusive and to exclusive", async () => {
+    await addTicket();
+    // Withdrawn, its calls a second before midnight: 4900µ on day 1, though its Action was withdrawn on day 2.
+    await record(run(1), at(DAY_1, 23, 59, 59));
+    await createdActions(run(1), [action(1)], "awaiting_approval", at(DAY_2, 0, 0, 4));
+    await moved(action(1), "awaiting_approval", "superseded", "ingestion", at(DAY_2, 9, 0));
+    // Withdrawn, its calls exactly at midnight: 3000µ on day 2.
+    await record(run(2), DAY_2, { modelCalls: [classifyCall()] });
+    await createdActions(run(2), [action(2)], "approved", at(DAY_2, 0, 0, 5));
+    await moved(action(2), "approved", "stale", "executor", at(DAY_2, 0, 1));
+
+    expect(await withdrawnRunSpendMicros({ db: db(), from: DAY_2 })).toBe(3000);
+    expect(await withdrawnRunSpendMicros({ db: db(), from: DAY_2, to: DAY_3 })).toBe(3000);
+    expect(await withdrawnRunSpendMicros({ db: db(), to: DAY_2 })).toBe(4900);
+    expect(await withdrawnRunSpendMicros({ db: db(), from: DAY_1, to: DAY_2 })).toBe(4900);
+    expect(await withdrawnRunSpendMicros({ db: db(), from: DAY_2, to: DAY_2 })).toBe(0);
+  });
+
   it("finds withdrawn Runs on every Ticket", async () => {
     const OTHER = "01900000-0000-7000-8000-0000000000a2";
     await addTicket();
