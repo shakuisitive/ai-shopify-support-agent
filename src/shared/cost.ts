@@ -27,3 +27,7 @@ export function formatCost(micros: number): string {
   const dollars = roundTo(micros, CENT) / DOLLAR;
   return `$${dollars.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
+
+/** The exact stored amount, for the hover title on every cost `formatCost` prints: "386 micro-dollars". */
+export const costTitle = (micros: number): string =>
+  `${micros.toLocaleString("en-US")} micro-dollar${micros === 1 ? "" : "s"}`;

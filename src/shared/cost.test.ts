@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCost } from "./cost";
+import { costTitle, formatCost } from "./cost";
 
 describe("formatCost", () => {
   it.each([
@@ -37,5 +37,16 @@ describe("formatCost", () => {
 
   it("groups thousands of dollars", () => {
     expect(formatCost(1_234_560_000)).toBe("$1,234.56");
+  });
+});
+
+describe("costTitle", () => {
+  it.each([
+    [0, "0 micro-dollars"],
+    [1, "1 micro-dollar"],
+    [386, "386 micro-dollars"],
+    [1_234_567, "1,234,567 micro-dollars"],
+  ])("gives the exact amount for %i micro-dollars as %s", (micros, text) => {
+    expect(costTitle(micros)).toBe(text);
   });
 });
