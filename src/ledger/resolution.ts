@@ -1,7 +1,7 @@
 import { asc, inArray } from "drizzle-orm";
 import type { Route } from "../agent/result";
 import type { Db } from "../db/db";
-import { auditEntries, runs, tickets, type ActionState, type AuditEntryKind, type StatusActor, type TicketStatus } from "../db/schema";
+import { auditEntries, runs, tickets, WITHDRAWN_STATES, type ActionState, type AuditEntryKind, type StatusActor, type TicketStatus } from "../db/schema";
 import { looksLikeUuid } from "../inbox/ticket-id";
 import { parseRoute } from "./runs";
 
@@ -26,7 +26,7 @@ export interface ResolutionEntry {
 }
 
 /** The end states that withdraw an Action without it ever acting. */
-const WITHDRAWN_STATES: readonly (ActionState | TicketStatus)[] = ["superseded", "stale"];
+const WITHDRAWN: readonly (ActionState | TicketStatus)[] = WITHDRAWN_STATES;
 
 /**
  * A Ticket's Resolution, derived from its status, its Runs' Routes and its audit entries (oldest
@@ -102,7 +102,7 @@ export function withdrawnRunIds(entries: readonly WithdrawalEntry[]): Set<string
     const runId = runOfAction.get(actionId);
     if (runId === undefined) continue;
     madeActions.add(runId);
-    if (!WITHDRAWN_STATES.includes(state)) standing.add(runId);
+    if (!WITHDRAWN.includes(state)) standing.add(runId);
   }
   return new Set([...madeActions].filter((runId) => !standing.has(runId)));
 }

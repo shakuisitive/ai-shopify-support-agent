@@ -1,7 +1,6 @@
-import { and, asc, gte, inArray, isNotNull, lt, type SQL } from "drizzle-orm";
+import { and, gte, inArray, lt, sql, type SQL } from "drizzle-orm";
 import type { Db } from "../db/db";
-import { auditEntries, modelCalls } from "../db/schema";
-import { withdrawnRunIds, type WithdrawalEntry } from "./resolution";
+import { actions, modelCalls, WITHDRAWN_STATES } from "../db/schema";
 import { summed } from "./runs";
 
 /**
@@ -39,29 +38,18 @@ export async function appSpendMicros(input: { db: Db } & SpendRange): Promise<nu
 }
 
 /**
- * The spend of withdrawn Runs in the range, by model-call time: Runs whose Actions all ended
- * `superseded` or `stale`, as Resolution defines them. Read from every audit entry about an Action,
- * so the answer stands whichever Tickets the Runs belong to.
+ * The spend of withdrawn Runs in the range, by model-call time: Runs that made at least one Action
+ * and whose Actions all ended `superseded` or `stale`, as Resolution defines them. One query, read
+ * from the Actions' current state, so the answer stands whichever Tickets the Runs belong to and
+ * whatever order their audit entries share a millisecond in.
  */
 export async function withdrawnRunSpendMicros(input: { db: Db } & SpendRange): Promise<number> {
-  const entries = await input.db
-    .select({
-      kind: auditEntries.kind,
-      runId: auditEntries.runId,
-      actionId: auditEntries.actionId,
-      toState: auditEntries.toState,
-    })
-    .from(auditEntries)
-    .where(isNotNull(auditEntries.actionId))
-    .orderBy(asc(auditEntries.at), asc(auditEntries.id));
-  const withdrawn = withdrawnRunIds(
-    entries.map((e) => ({
-      ...e,
-      toState: e.toState as WithdrawalEntry["toState"],
-    })),
-  );
-  if (withdrawn.size === 0) return 0;
-  return costOfCalls(input.db, and(inArray(modelCalls.runId, [...withdrawn]), inRange(input)));
+  const withdrawnRuns = input.db
+    .select({ runId: actions.runId })
+    .from(actions)
+    .groupBy(actions.runId)
+    .having(sql`bool_and(${inArray(actions.state, [...WITHDRAWN_STATES])})`);
+  return costOfCalls(input.db, and(inArray(modelCalls.runId, withdrawnRuns), inRange(input)));
 }
 
 /**

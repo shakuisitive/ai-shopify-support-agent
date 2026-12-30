@@ -408,7 +408,7 @@ export const ACTION_FAILURE_REASONS = ["store_unavailable", "inbox_disconnected"
 export type ActionFailureReason = (typeof ACTION_FAILURE_REASONS)[number];
 
 /** The states of an Action withdrawn without ever running. */
-const WITHDRAWN_STATES = ["superseded", "stale"] as const satisfies readonly ActionState[];
+export const WITHDRAWN_STATES = ["superseded", "stale"] as const satisfies readonly ActionState[];
 
 /** States an Action can only reach through its claim, so it has a claim time. */
 const CLAIMED_STATES = ["executing", "succeeded", "unknown"] as const satisfies readonly ActionState[];
