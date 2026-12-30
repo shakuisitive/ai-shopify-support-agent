@@ -1,0 +1,46 @@
+import { shiftDay, todayIn } from "./day-range";
+
+/** The daily report's address: today's with no date, so a bookmark keeps showing today. */
+export const dailyReportHref = (date?: string): string =>
+  date === undefined ? "/reports/daily" : `/reports/daily?date=${date}`;
+
+/** "America/New_York" as "America/New York". */
+const zoneName = (timeZone: string) => timeZone.replaceAll("_", " ");
+
+/** ICU puts a narrow no-break space before AM/PM; a plain space reads and copies the same everywhere. */
+const plainSpaces = (text: string) => text.replace(/[\u202f\u00a0]/g, " ");
+
+/** The report's heading, stating the cohort rule: "Tickets that arrived on Wednesday, December 30, 2026 (America/New York)". */
+export function reportHeading(date: string, timeZone: string): string {
+  // A calendar date has no instant; read at noon UTC and printed in UTC, it names the same day.
+  const day = new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC",
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  }).format(new Date(`${date}T12:00:00Z`));
+  return `Tickets that arrived on ${day} (${zoneName(timeZone)})`;
+}
+
+/**
+ * When the figures were read, in store time. Today's report is still filling, so it says "So far";
+ * a past day's gives the date too, since it can change after a reopened Ticket is handled.
+ */
+export function asOfText(input: { date: string; now: Date; timeZone: string }): string {
+  const { now, timeZone } = input;
+  const today = todayIn(now, timeZone) === input.date;
+  const format = today
+    ? new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" })
+    : new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const time = plainSpaces(format.format(now));
+  return today ? `So far, as of ${time}` : `As of ${time}`;
+}
+
+/** Links to the day before and the day after; no day after today. */
+export function reportDayLinks(input: { date: string; today: string }): { previous: string; next: string | null } {
+  return {
+    previous: dailyReportHref(shiftDay(input.date, -1)),
+    next: input.date === input.today ? null : dailyReportHref(shiftDay(input.date, 1)),
+  };
+}
