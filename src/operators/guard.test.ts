@@ -27,6 +27,17 @@ describe("every page, route handler and server action in the app is guarded", ()
     expect(findGuardGaps({ appDir: dir, publicFiles: [] })).not.toEqual([]);
   });
 
+  it.each(["reports/daily/page.tsx"])("checks the report page %s", (file) => {
+    // The real page with its guard taken out must show up as a gap, so the scan reads it.
+    const source = readFileSync(join(root, "app/(signed-in)", file), "utf8");
+    const unguarded = source.replace(/await requireOperator\(\)/g, "await Promise.resolve({ operator: { name: \"x\" } })");
+    expect(unguarded).not.toBe(source);
+    const dir = mkdtempSync(join(tmpdir(), "guard-scan-"));
+    mkdirSync(join(dir, file, ".."), { recursive: true });
+    writeFileSync(join(dir, file), unguarded);
+    expect(findGuardGaps({ appDir: dir, publicFiles: [] })).toEqual([`${file}: page does not call requireOperator()`]);
+  });
+
   it("defines no server actions outside the app directory, where the scan can't see them", () => {
     expect(findServerActionsOutside(join(root, "src"))).toEqual([]);
   });

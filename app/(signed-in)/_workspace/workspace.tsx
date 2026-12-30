@@ -18,14 +18,20 @@ const COUNT_TONE: Record<Queue, string> = {
   all: "bg-white/10 text-white/70",
 };
 
+/** The report pages linked below the queues, in the order they're shown. */
+const REPORTS = [{ key: "daily_report", label: "Daily report", href: "/reports/daily" }] as const;
+export type ReportPage = (typeof REPORTS)[number]["key"];
+
 /**
- * The signed-in workspace: the dark sidebar of queues with counts, the Ticket list column for the
- * active queue filtered by `route` (left out when `queue` is null), and the page itself on the
- * right. Rendered by each page rather than the layout, so the counts and the list are read fresh on every navigation.
+ * The signed-in workspace: the dark sidebar of queues with counts and the report links, the Ticket
+ * list column for the active queue filtered by `route` (left out when `queue` is null), and the page
+ * itself on the right. Rendered by each page rather than the layout, so the counts and the list are
+ * read fresh on every navigation.
  */
 export async function Workspace({
   operatorName,
   queue,
+  report = null,
   route = "all",
   selectedTicketId = null,
   now,
@@ -33,6 +39,8 @@ export async function Workspace({
 }: {
   operatorName: string;
   queue: Queue | null;
+  /** The report page being shown, marked as current in the sidebar. */
+  report?: ReportPage | null;
   /** The Route filter over the list; every route by default. */
   route?: RouteFilter;
   selectedTicketId?: string | null;
@@ -70,6 +78,21 @@ export async function Workspace({
               <span className={cn("rounded-full px-2 text-xs font-semibold tabular-nums", COUNT_TONE[q])}>
                 {counts[q]}
               </span>
+            </Link>
+          ))}
+        </nav>
+        <nav aria-label="Reports" className="mt-4 space-y-0.5 border-t border-white/10 px-2 pt-4 text-sm">
+          {REPORTS.map((r) => (
+            <Link
+              key={r.key}
+              href={r.href}
+              aria-current={r.key === report ? "page" : undefined}
+              className={cn(
+                "flex items-center rounded-md px-3 py-2",
+                r.key === report ? "bg-white/10 text-white" : "hover:bg-white/5 hover:text-white",
+              )}
+            >
+              {r.label}
             </Link>
           ))}
         </nav>

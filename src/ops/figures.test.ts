@@ -177,3 +177,16 @@ describe("opsFigures: model spend incurred in the range", () => {
     expect((await figuresFor("2026-12-30")).spendIncurredMicros).toBe(0);
   });
 });
+
+describe("opsFigures: nothing that identifies a customer", () => {
+  it("holds no customer name, address, subject or message text, so a report can be pasted anywhere", async () => {
+    const ticketId = await customerWrites("private", "2026-12-30T15:00:00Z");
+    await agentRuns(ticketId, "2026-12-30T15:01:00Z");
+
+    const printed = JSON.stringify(await figuresFor("2026-12-30"));
+
+    for (const secret of ["Dana", "private@demo-store.test", "Refund please", "I'd like a refund", ticketId]) {
+      expect(printed).not.toContain(secret);
+    }
+  });
+});

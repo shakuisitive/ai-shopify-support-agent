@@ -1,0 +1,104 @@
+import Form from "next/form";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { loadEnv } from "../../../../src/config/env";
+import { appDb } from "../../../../src/db/app-db";
+import { dayRange, parseReportDate, todayIn } from "../../../../src/ops/day-range";
+import { opsFigures } from "../../../../src/ops/figures";
+import { asOfText, dailyReportHref, reportDayLinks, reportHeading } from "../../../../src/ops/report-text";
+import { requireOperator } from "../../../../src/operators/require-operator";
+import { Workspace } from "../../_workspace/workspace";
+import { SpendIncurredLine } from "../_report/spend-incurred-line";
+import { VolumeCard } from "../_report/volume-card";
+
+const link = "text-indigo-700 hover:underline";
+
+/**
+ * The daily report: every figure about the Tickets whose first customer Message arrived on one
+ * calendar day in the store timezone, as of the moment the page is viewed. Read fresh on each
+ * request; nothing is cached or stored.
+ */
+export default async function DailyReportPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { operator } = await requireOperator();
+  const params = await searchParams;
+  const now = new Date();
+  const timeZone = loadEnv().STORE_TIMEZONE;
+  const today = todayIn(now, timeZone);
+  const date = parseReportDate(params.date, now, timeZone);
+
+  return (
+    <Workspace operatorName={operator.name} queue={null} report="daily_report" now={now}>
+      <div className="mx-auto w-full max-w-4xl space-y-6 p-6">
+        {date === null ? (
+          <div role="alert" className="rounded-lg border border-slate-200 p-6">
+            <h1 className="text-lg font-semibold">That isn&apos;t a day we can report on</h1>
+            <p className="mt-1 text-sm text-slate-500">Pick a past day or today, written as year-month-day.</p>
+            <Link href={dailyReportHref()} className={`mt-3 inline-block text-sm ${link}`}>
+              Open today&apos;s report
+            </Link>
+          </div>
+        ) : (
+          <DayReport date={date} today={today} now={now} timeZone={timeZone} />
+        )}
+      </div>
+    </Workspace>
+  );
+}
+
+async function DayReport({ date, today, now, timeZone }: { date: string; today: string; now: Date; timeZone: string }) {
+  const figures = await opsFigures({ db: appDb(), cohort: dayRange(date, timeZone), now, timeZone, saasFeeMicros: null });
+  const days = reportDayLinks({ date, today });
+
+  return (
+    <>
+      <header>
+        <h1 className="text-lg font-semibold">{reportHeading(date, timeZone)}</h1>
+        <p className="mt-1 text-sm text-slate-600">{asOfText({ date, now, timeZone })}</p>
+        <p className="mt-1 text-xs text-slate-500">
+          Every figure is as of when you opened this page, so a past day can change when one of its Tickets is handled later.
+        </p>
+        <nav aria-label="Days" className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+          <Link href={days.previous} className={link}>
+            ← Previous day
+          </Link>
+          {days.next ? (
+            <Link href={days.next} className={link}>
+              Next day →
+            </Link>
+          ) : null}
+          <Form action="/reports/daily" className="flex items-center gap-2">
+            <label htmlFor="report-date" className="text-slate-500">
+              Day
+            </label>
+            <input
+              key={date}
+              id="report-date"
+              type="date"
+              name="date"
+              defaultValue={date}
+              max={today}
+              required
+              className="h-8 rounded-md border border-slate-300 px-2 text-sm tabular-nums"
+            />
+            <Button type="submit" variant="outline" size="sm">
+              Show
+            </Button>
+          </Form>
+        </nav>
+      </header>
+
+      {figures.volume.tickets === 0 ? (
+        <p className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">
+          No Tickets arrived on this day.
+        </p>
+      ) : (
+        <VolumeCard volume={figures.volume} />
+      )}
+      <SpendIncurredLine micros={figures.spendIncurredMicros} period="this day" />
+    </>
+  );
+}
