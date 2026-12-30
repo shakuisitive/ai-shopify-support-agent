@@ -25,8 +25,8 @@ export interface ResolutionEntry {
   toState: ActionState | TicketStatus;
 }
 
-/** The end states that withdraw an Action without it ever acting. */
-const WITHDRAWN: readonly (ActionState | TicketStatus)[] = WITHDRAWN_STATES;
+/** Whether a state is one of the end states that withdraw an Action without it ever acting. */
+const isWithdrawnState = (state: ActionState | TicketStatus) => (WITHDRAWN_STATES as readonly string[]).includes(state);
 
 /**
  * A Ticket's Resolution, derived from its status, its Runs' Routes and its audit entries (oldest
@@ -102,7 +102,7 @@ export function withdrawnRunIds(entries: readonly WithdrawalEntry[]): Set<string
     const runId = runOfAction.get(actionId);
     if (runId === undefined) continue;
     madeActions.add(runId);
-    if (!WITHDRAWN.includes(state)) standing.add(runId);
+    if (!isWithdrawnState(state)) standing.add(runId);
   }
   return new Set([...madeActions].filter((runId) => !standing.has(runId)));
 }

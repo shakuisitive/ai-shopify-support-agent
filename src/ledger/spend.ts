@@ -39,8 +39,8 @@ export async function appSpendMicros(input: { db: Db } & SpendRange): Promise<nu
 
 /**
  * The spend of withdrawn Runs in the range, by model-call time: Runs that made at least one Action
- * and whose Actions all ended `superseded` or `stale`, as Resolution defines them. One query, read
- * from the Actions' current state, so the answer stands whichever Tickets the Runs belong to and
+ * and whose Actions all ended `superseded` or `stale`, as Resolution defines them. Read from the
+ * Actions' current state, so the answer stands whichever Tickets the Runs belong to and
  * whatever order their audit entries share a millisecond in.
  */
 export async function withdrawnRunSpendMicros(input: { db: Db } & SpendRange): Promise<number> {

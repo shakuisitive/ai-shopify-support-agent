@@ -325,6 +325,9 @@ describe("ticketResolution", () => {
   });
 });
 
+/** States an Action reaches only through its claim, which the table requires a claim time for. */
+const CLAIMED: readonly ActionState[] = ["executing", "succeeded", "unknown"];
+
 const T0 = new Date("2026-12-26T09:00:00.000Z");
 const at = (seconds: number) => new Date(T0.getTime() + seconds * 1000);
 
@@ -350,8 +353,8 @@ async function addOperator(): Promise<string> {
 
 /**
  * Stores one table row as a Ticket with its Runs, the Actions its entries name, and the entries;
- * returns the Ticket's id. Each Action is left in the state its last move named, as the real moves
- * would leave it.
+ * returns the Ticket's id. Each Action's row ends in the state its last entry named, with a claim time
+ * where that state needs one, so the Actions table agrees with the entries.
  */
 async function storeRow(row: Row, rowIndex: number, operatorId: string): Promise<string> {
   const uuid = uuidsFor(rowIndex);
@@ -416,7 +419,7 @@ async function storeRow(row: Row, rowIndex: number, operatorId: string): Promise
     if (e.actionId !== null && (e.kind === "action_state" || e.kind === "send_retried")) lastState.set(e.actionId, e.toState as ActionState);
   }
   for (const [label, state] of lastState) {
-    await db().update(actions).set({ state, stateChangedAt: at(100), claimedAt: at(100) }).where(eq(actions.id, uuid(label)));
+    await db().update(actions).set({ state, stateChangedAt: at(100), claimedAt: CLAIMED.includes(state) ? at(100) : null }).where(eq(actions.id, uuid(label)));
   }
   return ticketId;
 }
