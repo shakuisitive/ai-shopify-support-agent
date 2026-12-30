@@ -1,4 +1,4 @@
-import { formatCost } from "../shared/cost";
+import { formatCost, type Cost } from "../shared/cost";
 import { ACTIONS_LABELS, actionsBlock } from "./actions-text";
 import { countText } from "./count-text";
 import { COST_LABELS, costBlock } from "./cost-text";
@@ -18,6 +18,9 @@ export interface ReportLabels {
 
 /** A label that opens a line or a table column, with its first letter raised. */
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** An amount as a table cell, with the note the page prints under it. */
+const amountCell = (cost: Cost | null, note?: string) => [cost?.text ?? "—", ...(note ? [`(${note})`] : [])].join(" ");
 
 /** A Markdown table: a header row, an alignment row (`right` columns hold figures) and the rows. */
 function table(header: readonly string[], rows: readonly (readonly string[])[], align: readonly ("left" | "right")[]): string {
@@ -100,13 +103,12 @@ function cost(figures: OpsFigures): string {
     "Cost",
     table(
       [l.total, l.perTicket, l.perRun].map(capitalized),
-      [[block.total.text, block.perTicket?.text ?? "—", block.perRun?.text ?? "—"]],
+      [[amountCell(block.total), amountCell(block.perTicket), amountCell(block.perRun, block.perRunBase)]],
       ["right", "right", "right"],
     ),
     [
-      `- Per Run: ${block.perRunBase}`,
       `- ${block.withdrawnLabel}: ${block.withdrawn.text}`,
-      `- ${l.cachedShare}: ${block.cachedShare} ${block.cachedShare === "—" ? `(${block.cachedBase})` : block.cachedBase}`,
+      `- ${l.cachedShare}: ${block.cachedShare} ${block.cachedBase}`,
     ].join("\n"),
   );
 }
@@ -114,12 +116,15 @@ function cost(figures: OpsFigures): string {
 function saas(block: SaasBlock): string {
   const l = SAAS_LABELS;
   if (block.kind === "nothing_to_compare") {
-    return section(l.title, block.message, `${block.fee.text} ${l.perTicket} (${SAAS_FEE_LABEL})`);
+    return section(l.title, block.message, `${block.fee.text} ${l.perTicket} · ${SAAS_FEE_LABEL}`);
   }
   return section(
     l.title,
-    table([l.saas, l.ours].map(capitalized), [[block.saas.text, block.ours.text]], ["right", "right"]),
-    [`- ${capitalized(l.saas)}: ${block.saasBase} (${SAAS_FEE_LABEL})`, `- Our side: ${SAAS_OUR_LABEL}`].join("\n"),
+    table(
+      [l.saas, l.ours].map(capitalized),
+      [[amountCell(block.saas, `${block.saasBase} · ${SAAS_FEE_LABEL}`), amountCell(block.ours, SAAS_OUR_LABEL)]],
+      ["right", "right"],
+    ),
     block.difference,
   );
 }

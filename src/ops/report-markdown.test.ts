@@ -90,9 +90,8 @@ Replies edited: 1 of 2 approved Runs (50%)
 
 | Model spend on these Tickets | Per Ticket | Per Run that called the model |
 | ---: | ---: | ---: |
-| $0.0012 | $0.00025 | $0.00021 |
+| $0.0012 | $0.00025 | $0.00021 (over 6 Runs that called the model) |
 
-- Per Run: over 6 Runs that called the model
 - Spent on withdrawn plans (waste): $0.000096
 - Input read from the prompt cache: 25% of 4,000 input tokens
 `;
@@ -118,10 +117,7 @@ describe("reportMarkdown", () => {
 
 | At the assumed fee | Model spend on all these Tickets, handed-off ones included |
 | ---: | ---: |
-| $1.98 | $0.0012 |
-
-- At the assumed fee: 2 auto-resolved Tickets × $0.9900 (assumed fee, set in config)
-- Our side: model spend only; hosting not included
+| $1.98 (2 auto-resolved Tickets × $0.9900 · assumed fee, set in config) | $0.0012 (model spend only; hosting not included) |
 
 The model cost 1,596 times less.
 ${INCURRED}`,
@@ -140,7 +136,7 @@ ${INCURRED}`,
 
 No Ticket was auto-resolved, so a fee per auto-resolved Ticket would have charged nothing to compare against.
 
-$0.9900 per auto-resolved Ticket (assumed fee, set in config)
+$0.9900 per auto-resolved Ticket · assumed fee, set in config
 ${INCURRED}`,
     );
   });
@@ -198,7 +194,7 @@ Model spend incurred this day: $0 (every model call made this day, on any Ticket
     expect(markdown).toContain("## Why handed off\n\nNo Ticket was handed off to a person.\n");
     expect(markdown).toContain("| — | — |\n\nNo Ticket has a reply yet · 1 awaiting first reply · 1 closed without a reply\n");
     expect(markdown).toContain("Replies edited: no approved Runs\n");
-    expect(markdown).toContain("| $0.0012 | $0.00025 | — |\n\n- Per Run: no Run called the model\n");
-    expect(markdown).toContain("- Input read from the prompt cache: — (no input tokens)\n");
+    expect(markdown).toContain("| $0.0012 | $0.00025 | — (no Run called the model) |\n\n- Spent");
+    expect(markdown).toContain("- Input read from the prompt cache: — no input tokens\n");
   });
 });
