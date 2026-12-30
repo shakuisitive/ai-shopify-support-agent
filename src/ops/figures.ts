@@ -1,8 +1,7 @@
 import type { Db } from "../db/db";
-import type { TicketStatus } from "../db/schema";
 import type { TimeRange } from "../db/time-range";
-import { inboundMessageCount, ticketsCreatedIn } from "../inbox/cohort";
-import { resolutionsForTickets, type Resolution } from "../ledger/resolution";
+import { inboundMessageCount, ticketIdsCreatedIn } from "../inbox/cohort";
+import { standingsForTickets, type Resolution, type TicketStanding } from "../ledger/resolution";
 import { runCountForTicketsCreatedIn } from "../ledger/runs";
 import { appSpendMicros } from "../ledger/spend";
 
@@ -48,24 +47,25 @@ export async function opsFigures(input: {
   saasFeeMicros: number | null;
 }): Promise<OpsFigures> {
   const { db, cohort } = input;
-  const [cohortTickets, inboundMessages, runs, spendIncurredMicros] = await Promise.all([
-    ticketsCreatedIn({ db, cohort }),
+  const [ticketIds, inboundMessages, runs, spendIncurredMicros] = await Promise.all([
+    ticketIdsCreatedIn({ db, cohort }),
     inboundMessageCount({ db, cohort }),
     runCountForTicketsCreatedIn({ db, cohort }),
     appSpendMicros({ db, ...cohort }),
   ]);
-  const resolutions = await resolutionsForTickets({ db, ticketIds: cohortTickets.map((t) => t.id) });
+  const standings = await standingsForTickets({ db, ticketIds });
   return {
-    volume: { tickets: cohortTickets.length, inboundMessages, runs },
-    resolution: countByRow(cohortTickets, resolutions),
+    volume: { tickets: ticketIds.length, inboundMessages, runs },
+    resolution: countByRow(ticketIds, standings),
     spendIncurredMicros,
   };
 }
 
-function countByRow(
-  cohortTickets: readonly { id: string; status: TicketStatus }[],
-  resolutions: ReadonlyMap<string, Resolution | null>,
-): Record<ResolutionRow, number> {
+/**
+ * Places each Ticket by the status its Resolution was derived from, so a Ticket that moves while the
+ * report reads still lands in exactly one row. One gone since the cohort was read counts as Still open.
+ */
+function countByRow(ticketIds: readonly string[], standings: ReadonlyMap<string, TicketStanding>): Record<ResolutionRow, number> {
   const counts: Record<ResolutionRow, number> = {
     auto_resolved: 0,
     approved: 0,
@@ -74,10 +74,10 @@ function countByRow(
     still_open: 0,
     no_resolution: 0,
   };
-  for (const ticket of cohortTickets) {
-    const resolution = resolutions.get(ticket.id) ?? null;
-    if (resolution !== null) counts[resolution] += 1;
-    else if (ticket.status === "answered" || ticket.status === "closed") counts.no_resolution += 1;
+  for (const id of ticketIds) {
+    const standing = standings.get(id);
+    if (standing?.resolution) counts[standing.resolution] += 1;
+    else if (standing?.status === "answered" || standing?.status === "closed") counts.no_resolution += 1;
     else counts.still_open += 1;
   }
   return counts;

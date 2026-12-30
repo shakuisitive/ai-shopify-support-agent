@@ -140,6 +140,24 @@ export async function resolutionsForTickets(input: {
   db: Db;
   ticketIds: readonly string[];
 }): Promise<Map<string, Resolution | null>> {
+  const standings = await standingsForTickets(input);
+  return new Map([...standings].map(([id, standing]) => [id, standing.resolution]));
+}
+
+/** A Ticket's status and the Resolution derived from that same status. */
+export interface TicketStanding {
+  status: TicketStatus;
+  resolution: Resolution | null;
+}
+
+/**
+ * Like {@link resolutionsForTickets}, with the status each Resolution was derived from, so a caller
+ * telling an open Ticket from one answered or closed with no Resolution reads one moment, not two.
+ */
+export async function standingsForTickets(input: {
+  db: Db;
+  ticketIds: readonly string[];
+}): Promise<Map<string, TicketStanding>> {
   const ticketIds = input.ticketIds.filter(looksLikeUuid);
   if (ticketIds.length === 0) return new Map();
   const [ticketRows, runRows, entryRows] = await Promise.all([
@@ -178,11 +196,14 @@ export async function resolutionsForTickets(input: {
   return new Map(
     ticketRows.map((ticket) => [
       ticket.id,
-      ticketResolution({
+      {
         status: ticket.status,
-        runs: runsByTicket.get(ticket.id) ?? [],
-        entries: entriesByTicket.get(ticket.id) ?? [],
-      }),
+        resolution: ticketResolution({
+          status: ticket.status,
+          runs: runsByTicket.get(ticket.id) ?? [],
+          entries: entriesByTicket.get(ticket.id) ?? [],
+        }),
+      },
     ]),
   );
 }
