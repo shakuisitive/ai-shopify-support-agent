@@ -1,10 +1,11 @@
 import type { Db } from "../db/db";
 import type { TimeRange } from "../db/time-range";
-import { inboundMessageCount, ticketIdsCreatedIn } from "../inbox/cohort";
+import { firstReplyTimes, inboundMessageCount, ticketIdsCreatedIn, type FirstReply } from "../inbox/cohort";
 import { REASON_TEXT } from "../inbox/reason-text";
 import { standingsForTickets, type Resolution, type TicketStanding } from "../ledger/resolution";
 import { runCountForTicketsCreatedIn } from "../ledger/runs";
 import { appSpendMicros } from "../ledger/spend";
+import { nearestRank } from "./percentile";
 
 /** How much came in: the cohort's Tickets, the customer Messages they hold and the Runs made on them. */
 export interface Volume {
@@ -28,6 +29,23 @@ export interface HandoffReason {
   tickets: number;
 }
 
+/**
+ * How long customers waited for a first reply, from their first Message's Gmail time to the first
+ * reply's (the agent's, or the Operator's from Gmail). Wall-clock milliseconds.
+ */
+export interface Speed {
+  /** Tickets with a reply: the ones the timings are over. */
+  replied: number;
+  /** Median by nearest rank; null when no Ticket has a reply. */
+  medianMs: number | null;
+  /** 90th percentile by nearest rank; null when no Ticket has a reply. */
+  p90Ms: number | null;
+  /** No reply yet and not closed. */
+  awaitingFirstReply: number;
+  /** Closed with no reply: in neither the timings nor the awaiting count. */
+  closedWithoutReply: number;
+}
+
 /** The Resolutions that mean a person was needed: a Ticket with one of them was handed off. */
 export const HANDED_OFF: readonly Resolution[] = ["approved", "edited", "operator_handled"];
 
@@ -44,6 +62,7 @@ export interface OpsFigures {
    * once per Ticket, most Tickets first, ties in the wording mapping's order. Empty when none was handed off.
    */
   whyHandedOff: HandoffReason[];
+  speed: Speed;
   /** Model spend by model-call time in the range, whichever day each call's Ticket arrived. */
   spendIncurredMicros: number;
 }
@@ -62,17 +81,19 @@ export async function opsFigures(input: {
   saasFeeMicros: number | null;
 }): Promise<OpsFigures> {
   const { db, cohort } = input;
-  const [ticketIds, inboundMessages, runs, spendIncurredMicros] = await Promise.all([
+  const [ticketIds, inboundMessages, runs, spendIncurredMicros, firstReplies] = await Promise.all([
     ticketIdsCreatedIn({ db, cohort }),
     inboundMessageCount({ db, cohort }),
     runCountForTicketsCreatedIn({ db, cohort }),
     appSpendMicros({ db, ...cohort }),
+    firstReplyTimes({ db, cohort }),
   ]);
   const standings = await standingsForTickets({ db, ticketIds });
   return {
     volume: { tickets: ticketIds.length, inboundMessages, runs },
     resolution: countByRow(ticketIds, standings),
     whyHandedOff: rankHandoffReasons(ticketIds, standings),
+    speed: speedOf(firstReplies),
     spendIncurredMicros,
   };
 }
@@ -114,4 +135,23 @@ function rankHandoffReasons(ticketIds: readonly string[], standings: ReadonlyMap
   return [...tickets]
     .map(([code, count]) => ({ code, tickets: count }))
     .sort((a, b) => b.tickets - a.tickets || mappingOrder(a.code) - mappingOrder(b.code) || a.code.localeCompare(b.code));
+}
+
+/** Times the Tickets that got a reply; counts the rest as awaiting, or on their own line when closed. */
+function speedOf(firstReplies: readonly FirstReply[]): Speed {
+  const waits: number[] = [];
+  let awaitingFirstReply = 0;
+  let closedWithoutReply = 0;
+  for (const ticket of firstReplies) {
+    if (ticket.firstReplyAt) waits.push(ticket.firstReplyAt.getTime() - ticket.firstInboundAt.getTime());
+    else if (ticket.status === "closed") closedWithoutReply += 1;
+    else awaitingFirstReply += 1;
+  }
+  return {
+    replied: waits.length,
+    medianMs: nearestRank(waits, 50),
+    p90Ms: nearestRank(waits, 90),
+    awaitingFirstReply,
+    closedWithoutReply,
+  };
 }

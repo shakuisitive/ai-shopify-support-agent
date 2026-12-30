@@ -1,6 +1,6 @@
-import { and, count, eq } from "drizzle-orm";
+import { and, count, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/db";
-import { messages, tickets } from "../db/schema";
+import { messages, tickets, type TicketStatus } from "../db/schema";
 import { inTimeRange, type TimeRange } from "../db/time-range";
 
 /**
@@ -26,4 +26,45 @@ export async function inboundMessageCount(input: { db: Db; cohort: TimeRange }):
     .innerJoin(tickets, eq(tickets.id, messages.ticketId))
     .where(and(eq(messages.direction, "inbound"), inTimeRange(tickets.createdAt, input.cohort)));
   return row?.n ?? 0;
+}
+
+/** When a cohort Ticket's customer first wrote, and when they first got a reply. */
+export interface FirstReply {
+  ticketId: string;
+  status: TicketStatus;
+  /** The earliest customer Message's Gmail `internalDate`. */
+  firstInboundAt: Date;
+  /**
+   * The earliest outbound Message's Gmail `internalDate` at or after the first customer Message:
+   * the agent's reply or the Operator's reply from Gmail, whichever came first. Null when none has.
+   */
+  firstReplyAt: Date | null;
+}
+
+/**
+ * For each Ticket created in the range, its status and its first customer and first reply times,
+ * both Gmail's `internalDate`, never the time the poller stored the Message. Both are read along
+ * the Messages' (Ticket, internalDate) index.
+ */
+export async function firstReplyTimes(input: { db: Db; cohort: TimeRange }): Promise<FirstReply[]> {
+  // Named with its table: a bare column in a selected field can be written unqualified, and inside
+  // these subqueries "id" would then mean the Message's own id.
+  const ticketId = sql`${tickets}.${sql.identifier(tickets.id.name)}`;
+  const firstInbound = sql`(
+    select min(i.internal_date) from ${messages} i
+    where i.ticket_id = ${ticketId} and i.direction = 'inbound'
+  )`;
+  const rows = await input.db
+    .select({
+      ticketId: tickets.id,
+      status: tickets.status,
+      firstInboundAt: sql<Date>`${firstInbound}`.mapWith(tickets.createdAt),
+      firstReplyAt: sql<Date | null>`(
+        select min(o.internal_date) from ${messages} o
+        where o.ticket_id = ${ticketId} and o.direction = 'outbound' and o.internal_date >= ${firstInbound}
+      )`.mapWith(tickets.createdAt),
+    })
+    .from(tickets)
+    .where(inTimeRange(tickets.createdAt, input.cohort));
+  return rows;
 }
