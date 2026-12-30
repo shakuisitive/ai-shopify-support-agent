@@ -5,8 +5,8 @@ import type { TimeRange } from "../db/time-range";
 import { firstReplyTimes, inboundMessageCount, ticketIdsCreatedIn, type FirstReply } from "../inbox/cohort";
 import { REASON_TEXT } from "../inbox/reason-text";
 import { standingsForTickets, type Resolution, type TicketStanding } from "../ledger/resolution";
-import { runCountForTicketsCreatedIn } from "../ledger/runs";
-import { appSpendMicros } from "../ledger/spend";
+import { costForTicketsCreatedIn, runCountForTicketsCreatedIn } from "../ledger/runs";
+import { appSpendMicros, cachedInputShare, withdrawnRunSpendMicros } from "../ledger/spend";
 import { nearestRank } from "./percentile";
 
 /** How much came in: the cohort's Tickets, the customer Messages they hold and the Runs made on them. */
@@ -66,6 +66,29 @@ export interface Actions {
   editedRuns: number;
 }
 
+/**
+ * What the cohort's Tickets cost, all from the stored per-call costs, whenever their Runs ran.
+ * Amounts are whole micro-dollars.
+ */
+export interface CostFigures {
+  /** Every Run's cost, the withdrawn ones included. */
+  totalMicros: number;
+  /** The total over the Tickets, rounded to a whole micro-dollar; null with no Tickets. */
+  perTicketMicros: number | null;
+  /**
+   * The total over the Runs that called the model, rounded to a whole micro-dollar, so an error
+   * Run or a budget-exhausted one doesn't pull it down; null when no Run called the model.
+   */
+  perRunMicros: number | null;
+  runsWithModelCalls: number;
+  /** The part of the total spent on withdrawn Runs (all their Actions superseded or stale). */
+  withdrawnMicros: number;
+  /** Cache reads over all input tokens, from 0 to 1; 0 with no input. */
+  cachedInputShare: number;
+  /** Every input token: uncached, cache reads and cache writes. */
+  inputTokens: number;
+}
+
 /** The Resolutions that mean a person was needed: a Ticket with one of them was handed off. */
 export const HANDED_OFF: readonly Resolution[] = ["approved", "edited", "operator_handled"];
 
@@ -84,6 +107,7 @@ export interface OpsFigures {
   whyHandedOff: HandoffReason[];
   speed: Speed;
   actions: Actions;
+  cost: CostFigures;
   /** Model spend by model-call time in the range, whichever day each call's Ticket arrived. */
   spendIncurredMicros: number;
 }
@@ -102,7 +126,7 @@ export async function opsFigures(input: {
   saasFeeMicros: number | null;
 }): Promise<OpsFigures> {
   const { db, cohort } = input;
-  const [ticketIds, inboundMessages, runs, spendIncurredMicros, firstReplies, actionStates, runEdits] = await Promise.all([
+  const [ticketIds, inboundMessages, runs, spendIncurredMicros, firstReplies, actionStates, runEdits, cohortCost, withdrawnMicros, cachedShare] = await Promise.all([
     ticketIdsCreatedIn({ db, cohort }),
     inboundMessageCount({ db, cohort }),
     runCountForTicketsCreatedIn({ db, cohort }),
@@ -110,6 +134,9 @@ export async function opsFigures(input: {
     firstReplyTimes({ db, cohort }),
     actionStateCounts({ db, cohort }),
     approvedRunEdits({ db, cohort }),
+    costForTicketsCreatedIn({ db, cohort }),
+    withdrawnRunSpendMicros({ db, cohort }),
+    cachedInputShare({ db, cohort }),
   ]);
   const standings = await standingsForTickets({ db, ticketIds });
   return {
@@ -118,6 +145,15 @@ export async function opsFigures(input: {
     whyHandedOff: rankHandoffReasons(ticketIds, standings),
     speed: timeFirstReplies(firstReplies),
     actions: { byState: byActionRow(actionStates), approvedRuns: runEdits.approved, editedRuns: runEdits.edited },
+    cost: {
+      totalMicros: cohortCost.costMicros,
+      perTicketMicros: meanMicros(cohortCost.costMicros, ticketIds.length),
+      perRunMicros: meanMicros(cohortCost.costMicros, cohortCost.runsWithModelCalls),
+      runsWithModelCalls: cohortCost.runsWithModelCalls,
+      withdrawnMicros,
+      cachedInputShare: cachedShare,
+      inputTokens: cohortCost.inputTokens.cacheRead + cohortCost.inputTokens.uncached + cohortCost.inputTokens.cacheWrite,
+    },
     spendIncurredMicros,
   };
 }
@@ -192,3 +228,6 @@ function byActionRow(states: Record<ActionState, number>): Record<ActionRow, num
     in_progress: states.awaiting_approval + states.approved + states.executing,
   };
 }
+
+/** `total` over `count` to the nearest whole micro-dollar, or null when there is nothing to divide by. */
+const meanMicros = (total: number, count: number): number | null => (count === 0 ? null : Math.round(total / count));
