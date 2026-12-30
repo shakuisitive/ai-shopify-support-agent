@@ -46,7 +46,7 @@ describe("saasBlock", () => {
     expect(saasBlock(comparison(0, 1_200))).toEqual({
       kind: "nothing_to_compare",
       fee: { text: "$0.9900", title: "990,000 micro-dollars" },
-      message: "No Ticket was auto-resolved, so a per-resolution fee would have charged nothing to compare against.",
+      message: "No Ticket was auto-resolved, so a fee per auto-resolved Ticket would have charged nothing to compare against.",
     });
   });
 });

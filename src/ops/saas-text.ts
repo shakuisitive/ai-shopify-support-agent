@@ -36,7 +36,7 @@ export function saasBlock(saas: SaasComparison): SaasBlock {
     return {
       kind: "nothing_to_compare",
       fee: printedCost(saas.feeMicros),
-      message: "No Ticket was auto-resolved, so a per-resolution fee would have charged nothing to compare against.",
+      message: "No Ticket was auto-resolved, so a fee per auto-resolved Ticket would have charged nothing to compare against.",
     };
   }
   return {
