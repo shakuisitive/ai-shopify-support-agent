@@ -84,4 +84,29 @@ describe("the committed migrations", () => {
     },
     STARTUP_TIMEOUT_MS,
   );
+
+  it(
+    "index Tickets by creation time, in a new database and in one that already held Tickets",
+    async () => {
+      const fresh = await freshClient();
+      await migrate(drizzle({ client: fresh }), { migrationsFolder });
+
+      const existing = await freshClient();
+      const before = migrationsBefore("0011_index_tickets_by_created_at");
+      folders.push(before);
+      await migrate(drizzle({ client: existing }), { migrationsFolder: before });
+      await existing.exec(`
+        insert into tickets (id, gmail_thread_id, subject, customer_email, created_at, status, status_changed_at, status_changed_by, last_message_at)
+          values ('01900000-0000-7000-8000-0000000000a1', 'thread-1', 'Where is my order?', 'dana@demo-store.test', now(), 'processing', now(), 'ingestion', now());
+      `);
+      await migrate(drizzle({ client: existing }), { migrationsFolder });
+
+      const freshShape = await shape(fresh);
+      expect(await shape(existing)).toEqual(freshShape);
+      expect(freshShape.indexes).toContainEqual(
+        expect.objectContaining({ tablename: "tickets", indexdef: expect.stringMatching(/ON public\.tickets USING btree \(created_at\)$/) }),
+      );
+    },
+    STARTUP_TIMEOUT_MS,
+  );
 });

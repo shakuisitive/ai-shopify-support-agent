@@ -168,6 +168,8 @@ export const tickets = pgTable(
       "tickets_reason_code_only_for_needs_operator",
       sql`(${t.status} = 'needs_operator') = (${t.statusReasonCode} is not null)`,
     ),
+    // The reports pick the Tickets that arrived in a range.
+    index("tickets_created_at_idx").on(t.createdAt),
   ],
 );
 
