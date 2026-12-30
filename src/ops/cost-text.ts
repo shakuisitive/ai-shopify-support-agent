@@ -11,6 +11,8 @@ export interface CostBlock {
   /** What the per-Run mean is over: "over N Runs that called the model". */
   perRunBase: string;
   withdrawn: Cost;
+  /** Names the withdrawn spend as waste, so re-planning cost is never read as useful work. */
+  withdrawnLabel: string;
   /** Cache reads as a whole percentage of input, or "—" with no input. */
   cachedShare: string;
   /** What the cached share is over: "of N input tokens". */
@@ -29,6 +31,7 @@ export function costBlock(cost: CostFigures): CostBlock {
     perRun: cost.perRunMicros === null ? null : printedCost(cost.perRunMicros),
     perRunBase: called === 0 ? "no Run called the model" : `over ${plural(called, "Run", "Runs")} that called the model`,
     withdrawn: printedCost(cost.withdrawnMicros),
+    withdrawnLabel: "Spent on withdrawn plans (waste)",
     cachedShare: cost.inputTokenTotal === 0 ? "—" : `${Math.round(cost.cachedInputShare * 100)}%`,
     cachedBase: cost.inputTokenTotal === 0 ? "no input tokens" : `of ${plural(cost.inputTokenTotal, "input token", "input tokens")}`,
   };

@@ -25,6 +25,10 @@ describe("costBlock", () => {
     expect(block.withdrawn).toEqual({ text: "$1.20", title: "1,200,000 micro-dollars" });
   });
 
+  it("labels the spend on withdrawn plans as waste", () => {
+    expect(costBlock(cost()).withdrawnLabel).toBe("Spent on withdrawn plans (waste)");
+  });
+
   it("says how many Runs the per-Run mean is over", () => {
     expect(costBlock(cost({ perRunMicros: 386, runsWithModelCalls: 1 })).perRunBase).toBe("over 1 Run that called the model");
     expect(costBlock(cost({ perRunMicros: 386, runsWithModelCalls: 1_200 })).perRunBase).toBe("over 1,200 Runs that called the model");

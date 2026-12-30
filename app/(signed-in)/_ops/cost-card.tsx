@@ -29,7 +29,7 @@ export function CostCard({ cost }: { cost: CostFigures }) {
       </div>
       <dl className="mt-4 space-y-1 text-sm text-slate-700">
         <div className="flex flex-wrap gap-x-2">
-          <dt className="text-slate-500">Spent on withdrawn plans:</dt>
+          <dt className="text-slate-500">{block.withdrawnLabel}:</dt>
           <dd>
             <CostText cost={block.withdrawn} className="tabular-nums" />
             <span className="text-slate-500"> · part of the total, on plans withdrawn before anything was done</span>
