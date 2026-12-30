@@ -2,17 +2,16 @@ import { formatCost, printedCost, type Cost } from "../shared/cost";
 import { countText, plural } from "./count-text";
 import type { SaasComparison } from "./figures";
 
-/** What the fee is: an assumption the person setting up the app looked up, never a quoted price. */
-export const SAAS_FEE_LABEL = "assumed fee, set in config";
-/** What our side leaves out, so the comparison claims nothing it can't back. */
-export const SAAS_OUR_LABEL = "model spend only; hosting not included";
-
-/** The panel's title and the names of its two sides, shared by the page and the copied Markdown. */
+/** The panel's title, the names of its two sides and their notes, shared by the page and the copied Markdown. */
 export const SAAS_LABELS = {
   title: "Against a fee per auto-resolved Ticket",
   saas: "at the assumed fee",
   ours: "model spend on all these Tickets, handed-off ones included",
   perTicket: "per auto-resolved Ticket",
+  /** What the fee is: an assumption the person setting up the app looked up, never a quoted price. */
+  fee: "assumed fee, set in config",
+  /** What our side leaves out, so the comparison claims nothing it can't back. */
+  oursNote: "model spend only; hosting not included",
 } as const;
 
 /** Below this many times cheaper, "times less" says little, so the difference is given in dollars. */

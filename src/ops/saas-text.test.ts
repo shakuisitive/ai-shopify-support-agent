@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SaasComparison } from "./figures";
-import { SAAS_FEE_LABEL, SAAS_OUR_LABEL, saasBlock } from "./saas-text";
+import { SAAS_LABELS, saasBlock } from "./saas-text";
 
 const FEE = 990_000;
 const comparison = (autoResolved: number, ourMicros: number, feeMicros = FEE): SaasComparison => ({
@@ -12,8 +12,8 @@ const comparison = (autoResolved: number, ourMicros: number, feeMicros = FEE): S
 
 describe("saasBlock", () => {
   it("labels the fee as an assumption from config and our side as model spend only, naming no vendor", () => {
-    expect(SAAS_FEE_LABEL).toBe("assumed fee, set in config");
-    expect(SAAS_OUR_LABEL).toBe("model spend only; hosting not included");
+    expect(SAAS_LABELS.fee).toBe("assumed fee, set in config");
+    expect(SAAS_LABELS.oursNote).toBe("model spend only; hosting not included");
   });
 
   it("prints both sides with the shared cost formatter and says what the SaaS side multiplies", () => {

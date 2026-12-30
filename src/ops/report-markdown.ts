@@ -5,7 +5,7 @@ import { COST_LABELS, costBlock } from "./cost-text";
 import type { OpsFigures } from "./figures";
 import { EMPTY_DAY_TEXT, spendIncurredText } from "./report-text";
 import { RESOLUTION_LABELS, resolutionBlock } from "./resolution-text";
-import { SAAS_FEE_LABEL, SAAS_LABELS, SAAS_OUR_LABEL, saasBlock, type SaasBlock } from "./saas-text";
+import { SAAS_LABELS, saasBlock, type SaasBlock } from "./saas-text";
 import { SPEED_LABELS, speedBlock } from "./speed-text";
 import { VOLUME_LABELS } from "./volume-text";
 import { WHY_HANDED_OFF_LABELS, whyHandedOffRows } from "./why-handed-off-text";
@@ -116,13 +116,13 @@ function cost(figures: OpsFigures): string {
 function saas(block: SaasBlock): string {
   const labels = SAAS_LABELS;
   if (block.kind === "nothing_to_compare") {
-    return section(labels.title, block.message, `${block.fee.text} ${labels.perTicket} · ${SAAS_FEE_LABEL}`);
+    return section(labels.title, block.message, `${block.fee.text} ${labels.perTicket} · ${labels.fee}`);
   }
   return section(
     labels.title,
     table(
       [labels.saas, labels.ours].map(capitalized),
-      [[amountCell(block.saas, `${block.saasBase} · ${SAAS_FEE_LABEL}`), amountCell(block.ours, SAAS_OUR_LABEL)]],
+      [[amountCell(block.saas, `${block.saasBase} · ${labels.fee}`), amountCell(block.ours, labels.oursNote)]],
       ["right", "right"],
     ),
     block.difference,
