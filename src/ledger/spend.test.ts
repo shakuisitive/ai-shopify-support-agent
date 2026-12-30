@@ -30,7 +30,7 @@ const DAY_1 = new Date("2026-12-26T00:00:00.000Z");
 const DAY_2 = new Date("2026-12-27T00:00:00.000Z");
 const DAY_3 = new Date("2026-12-28T00:00:00.000Z");
 
-async function addTicket(id = TICKET) {
+async function addTicket(id = TICKET, createdAt = DAY_1) {
   await db()
     .insert(tickets)
     .values({
@@ -38,11 +38,11 @@ async function addTicket(id = TICKET) {
       gmailThreadId: `thread-${id}`,
       subject: "Where is my order?",
       customerEmail: "dana@demo-store.test",
-      createdAt: DAY_1,
+      createdAt,
       status: "processing",
-      statusChangedAt: DAY_1,
+      statusChangedAt: createdAt,
       statusChangedBy: "ingestion",
-      lastMessageAt: DAY_1,
+      lastMessageAt: createdAt,
     });
 }
 
@@ -317,6 +317,32 @@ describe("withdrawnRunSpendMicros", () => {
     await record(run(1), at(DAY_1, 9, 0));
     expect(await withdrawnRunSpendMicros({ db: db() })).toBe(0);
   });
+
+  it("narrows to the Runs of Tickets created in a cohort, whenever their calls were made", async () => {
+    const LATER = "01900000-0000-7000-8000-0000000000a2";
+    await addTicket();
+    await addTicket(LATER, DAY_2);
+    // Withdrawn, on the day-1 Ticket but run on day 2: 4900µ.
+    await record(run(1), at(DAY_2, 9, 0));
+    await createdActions(run(1), [action(1)], "awaiting_approval", at(DAY_2, 9, 1));
+    await moved(action(1), "awaiting_approval", "superseded", "ingestion", at(DAY_2, 10, 0));
+    // Withdrawn, on the day-2 Ticket: 3000µ.
+    await record(run(2), at(DAY_2, 11, 0), { modelCalls: [classifyCall()] }, LATER);
+    await createdActions(run(2), [action(2)], "approved", at(DAY_2, 11, 1), LATER);
+    await moved(action(2), "approved", "stale", "executor", at(DAY_2, 12, 0));
+    // Not withdrawn, on the day-1 Ticket: its Action was sent. 3000µ.
+    await record(run(3), at(DAY_1, 13, 0), { modelCalls: [classifyCall()] });
+    await createdActions(run(3), [action(3)], "approved", at(DAY_1, 13, 1));
+    await sent(action(3), at(DAY_1, 13, 2));
+
+    expect(await withdrawnRunSpendMicros({ db: db(), cohort: { from: DAY_1, to: DAY_2 } })).toBe(4900);
+    expect(await withdrawnRunSpendMicros({ db: db(), cohort: { from: DAY_2, to: DAY_3 } })).toBe(3000);
+    expect(await withdrawnRunSpendMicros({ db: db(), cohort: { from: DAY_3 } })).toBe(0);
+    expect(await withdrawnRunSpendMicros({ db: db(), cohort: {} })).toBe(7900);
+    // Both rules at once: the cohort's withdrawn Runs, by model-call time.
+    expect(await withdrawnRunSpendMicros({ db: db(), from: DAY_1, to: DAY_2, cohort: { from: DAY_1, to: DAY_2 } })).toBe(0);
+    expect(await withdrawnRunSpendMicros({ db: db(), from: DAY_2, to: DAY_3, cohort: { from: DAY_1, to: DAY_2 } })).toBe(4900);
+  });
 });
 
 describe("cachedInputShare", () => {
@@ -357,6 +383,22 @@ describe("cachedInputShare", () => {
     await addTicket();
     await record(run(1), at(DAY_1, 9, 0));
     expect(await cachedInputShare({ db: db(), from: DAY_2, to: DAY_3 })).toBe(0);
+  });
+
+  it("narrows to the Runs of Tickets created in a cohort, whenever their calls were made", async () => {
+    const LATER = "01900000-0000-7000-8000-0000000000a2";
+    await addTicket();
+    await addTicket(LATER, DAY_2);
+    // The day-1 Ticket, run on day 2: 2000 input, 400 of it cache reads.
+    await record(run(1), at(DAY_2, 9, 0));
+    // The day-2 Ticket: 1000 input, none cached.
+    await record(run(2), at(DAY_2, 10, 0), { modelCalls: [classifyCall()] }, LATER);
+
+    expect(await cachedInputShare({ db: db(), cohort: { from: DAY_1, to: DAY_2 } })).toBe(0.2);
+    expect(await cachedInputShare({ db: db(), cohort: { from: DAY_2, to: DAY_3 } })).toBe(0);
+    expect(await cachedInputShare({ db: db(), cohort: { from: DAY_3 } })).toBe(0);
+    // Both rules at once: the cohort's calls, by model-call time.
+    expect(await cachedInputShare({ db: db(), from: DAY_1, to: DAY_2, cohort: { from: DAY_1, to: DAY_2 } })).toBe(0);
   });
 });
 
