@@ -93,7 +93,7 @@ export async function opsFigures(input: {
     volume: { tickets: ticketIds.length, inboundMessages, runs },
     resolution: countByRow(ticketIds, standings),
     whyHandedOff: rankHandoffReasons(ticketIds, standings),
-    speed: speedOf(firstReplies),
+    speed: timeFirstReplies(firstReplies),
     spendIncurredMicros,
   };
 }
@@ -138,7 +138,7 @@ function rankHandoffReasons(ticketIds: readonly string[], standings: ReadonlyMap
 }
 
 /** Times the Tickets that got a reply; counts the rest as awaiting, or on their own line when closed. */
-function speedOf(firstReplies: readonly FirstReply[]): Speed {
+function timeFirstReplies(firstReplies: readonly FirstReply[]): Speed {
   const waits: number[] = [];
   let awaitingFirstReply = 0;
   let closedWithoutReply = 0;

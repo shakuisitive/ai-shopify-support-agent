@@ -21,7 +21,7 @@ export function SpeedCard({ speed }: { speed: Speed }) {
         {block.repliedLine} · {block.awaitingLine} · {block.closedLine}
       </p>
       <p className="mt-3 text-xs text-slate-500">
-        From the customer&apos;s first email to the first reply, by Gmail&apos;s times, whether the agent or a person replied
+        From the customer&apos;s first Message to the first reply, by Gmail&apos;s times, whether the agent replied or a person did
         from Gmail. Wall-clock time, nights and weekends included. Open Tickets with no reply and closed ones with none are
         left out of the times.
       </p>

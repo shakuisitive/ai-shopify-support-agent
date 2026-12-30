@@ -114,6 +114,16 @@ describe("opsFigures: Speed", () => {
     });
   });
 
+  it("takes the agent reply's time from Gmail, not from the executor's clock when it stored the reply", async () => {
+    const ticketId = await customerWrites(db(), "late-store", at(0));
+    const runId = await runWith(db(), ticketId, () => cannedResult(), at(1));
+    // Gmail stamps the reply at 2 min; the executor's clock reads 3 h when it stores it.
+    const deps = await executor(at(3 * 3600), await inboxSendingAt(at(120)));
+    await executeRun({ runId, deps });
+
+    expect((await figuresFor("2026-12-27")).speed).toMatchObject({ replied: 1, medianMs: 2 * MINUTE });
+  });
+
   it("counts the Operator's reply from Gmail as the first reply, at Gmail's time, not when the poller saw it", async () => {
     await escalatedTicket("by-hand", at(0), "upset_customer");
     await operatorRepliesFromGmail("by-hand", at(0 + 65 * 60));
