@@ -5,6 +5,7 @@ import type { Db } from "../db/db";
 import { messages, operators, tickets, type MessageDirection, type StatusActor, type TicketStatus } from "../db/schema";
 import { looksLikeTicketId } from "./ticket-id";
 import { latestRouteForTickets } from "../ledger/runs";
+import { REASON_TEXT } from "./reason-text";
 
 export interface TicketRow {
   id: string;
@@ -53,6 +54,26 @@ export async function queueCounts(input: { db: Db }): Promise<Record<Queue, numb
     if (queue !== "all") counts[queue] += row.count;
   }
   return counts;
+}
+
+const WORDING_ORDER = new Map(Object.keys(REASON_TEXT).map((code, index) => [code, index]));
+
+/**
+ * The Tickets in `needs_operator` counted by why they're there: the Run's Escalate code for an
+ * escalation, or the Ticket's own reason (rejected, a failed change, ...). Most first, ties in the
+ * Reason code wording's order.
+ */
+export async function needsOperatorByReason(input: { db: Db }): Promise<{ code: StatusReasonCode; count: number }[]> {
+  const rows = await input.db
+    .select({ code: tickets.statusReasonCode, count: count() })
+    .from(tickets)
+    .where(eq(tickets.status, "needs_operator"))
+    .groupBy(tickets.statusReasonCode);
+  const order = (code: string) => WORDING_ORDER.get(code) ?? WORDING_ORDER.size;
+  return rows
+    // The table requires a reason for `needs_operator`, and only the status transition writes it, with a typed code.
+    .map((row) => ({ code: row.code as StatusReasonCode, count: row.count }))
+    .sort((a, b) => b.count - a.count || order(a.code) - order(b.code));
 }
 
 export interface TicketListRow extends TicketRow {

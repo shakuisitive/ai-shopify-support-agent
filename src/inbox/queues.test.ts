@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { TicketStatus } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
 import { ingestMessage } from "./ingest";
-import { getTicketThread, listTickets, queueCounts, shownReasonCodes, type Queue } from "./queries";
+import { getTicketThread, listTickets, needsOperatorByReason, queueCounts, shownReasonCodes, type Queue } from "./queries";
 import { closeTicket, transitionTicketStatus } from "./status";
 import { parsedMessage } from "./testing/parsed-message";
 import { createOperator } from "../operators/operators";
@@ -127,6 +127,30 @@ describe("queueCounts", () => {
       answered: 2,
       all: 7,
     });
+  });
+});
+
+describe("needsOperatorByReason", () => {
+  it("is empty when nothing needs the Operator", async () => {
+    await ticketIn("awaiting_approval");
+    expect(await needsOperatorByReason({ db: db() })).toEqual([]);
+  });
+
+  it("counts the Tickets needing the Operator by their reason, most first, ties in the wording's order", async () => {
+    // Escalated by the agent: the Ticket carries the Run's Escalate code, as the Ticket list shows it.
+    const escalate = () => cannedResult({ route: "escalate", reasonCodes: ["upset_customer", "legal_threat"], draft: null });
+    await runWith(db(), await newTicket({ at: start }), escalate, minutesLater(1));
+    await ticketIn("needs_operator");
+    await moveTo(await newTicket({ at: start }), "needs_operator", "has_attachment");
+    await moveTo(await newTicket({ at: start }), "needs_operator", "has_attachment");
+    await ticketIn("awaiting_approval");
+    await ticketIn("answered");
+
+    expect(await needsOperatorByReason({ db: db() })).toEqual([
+      { code: "has_attachment", count: 2 },
+      { code: "legal_threat", count: 1 },
+      { code: "upset_customer", count: 1 },
+    ]);
   });
 });
 
