@@ -94,7 +94,7 @@ describe("opsFigures after tickets:reset", () => {
       saas: { feeMicros: 990_000, autoResolved: 0, saasMicros: 0, ourMicros: 0 },
     });
     expect(reportMarkdown(after, { heading: "Today", asOf: "So far" })).toBe(
-      "# Today\n\nSo far\n\nNo Tickets arrived on this day.\n\nModel spend incurred this day: $0 (every model call made this day, on any Ticket)\n",
+      "# Today\n\nSo far\n\nNo Tickets arrived on this day.\n\nModel spend incurred this day: $0 · every model call made this day, on any Ticket\n",
     );
   });
 });

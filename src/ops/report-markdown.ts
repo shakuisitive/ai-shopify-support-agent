@@ -144,6 +144,6 @@ export function reportMarkdown(figures: OpsFigures, labels: ReportLabels): strin
     parts.push(volume(figures), resolution(figures), whyHandedOff(figures), speed(figures), actions(figures), cost(figures));
     if (figures.saas) parts.push(saas(saasBlock(figures.saas)));
   }
-  parts.push(`${incurred.label}: ${formatCost(figures.spendIncurredMicros)} (${incurred.note})`);
+  parts.push(`${incurred.label}: ${formatCost(figures.spendIncurredMicros)} · ${incurred.note}`);
   return `${parts.join("\n\n")}\n`;
 }

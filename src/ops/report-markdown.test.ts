@@ -97,7 +97,7 @@ Replies edited: 1 of 2 approved Runs (50%)
 `;
 
 const INCURRED = `
-Model spend incurred this day: $0.0015 (every model call made this day, on any Ticket)
+Model spend incurred this day: $0.0015 · every model call made this day, on any Ticket
 `;
 
 describe("reportMarkdown", () => {
@@ -172,7 +172,7 @@ As of Dec 31, 9:05 AM
 
 No Tickets arrived on this day.
 
-Model spend incurred this day: $0 (every model call made this day, on any Ticket)
+Model spend incurred this day: $0 · every model call made this day, on any Ticket
 `,
     );
   });
