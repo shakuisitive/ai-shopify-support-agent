@@ -9,7 +9,7 @@ export const INBOX_STATE_LOOK: Record<InboxStatus["kind"], { dot: string; word: 
   local: { dot: "bg-slate-500", word: "Local test inbox" },
 };
 
-export function InboxStateDot({ status }: { status: InboxStatus }) {
+export function InboxStateDot({ status }: { status: Pick<InboxStatus, "kind"> }) {
   return <span aria-hidden className={cn("size-2 shrink-0 rounded-full", INBOX_STATE_LOOK[status.kind].dot)} />;
 }
 

@@ -19,7 +19,10 @@ const COUNT_TONE: Record<Queue, string> = {
 };
 
 /** The report pages linked below the queues, in the order they're shown. */
-const REPORTS = [{ key: "daily_report", label: "Daily report", href: "/reports/daily" }] as const;
+const REPORTS = [
+  { key: "dashboard", label: "Dashboard", href: "/dashboard" },
+  { key: "daily_report", label: "Daily report", href: "/reports/daily" },
+] as const;
 export type ReportPage = (typeof REPORTS)[number]["key"];
 
 /**

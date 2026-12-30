@@ -27,8 +27,7 @@ describe("every page, route handler and server action in the app is guarded", ()
     expect(findGuardGaps({ appDir: dir, publicFiles: [] })).not.toEqual([]);
   });
 
-  it("checks the daily report page", () => {
-    const file = "reports/daily/page.tsx";
+  it.each(["reports/daily/page.tsx", "dashboard/page.tsx"])("checks the ops page %s", (file) => {
     // The real page with its guard taken out must show up as a gap, so the scan reads it.
     const source = readFileSync(join(root, "app/(signed-in)", file), "utf8");
     const unguarded = source.replace(/await requireOperator\(\)/g, "await Promise.resolve({ operator: { name: \"x\" } })");
