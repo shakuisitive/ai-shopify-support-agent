@@ -455,13 +455,3 @@ export async function costForTicketsCreatedIn(input: { db: Db; cohort: TimeRange
     inputTokens: { cacheRead: row?.cacheRead ?? 0, uncached: row?.uncached ?? 0, cacheWrite: row?.cacheWrite ?? 0 },
   };
 }
-
-/** How many Runs, of every outcome, were made on the Tickets created in the range, whenever they ran. */
-export async function runCountForTicketsCreatedIn(input: { db: Db; cohort: TimeRange }): Promise<number> {
-  const [row] = await input.db
-    .select({ n: count() })
-    .from(runs)
-    .innerJoin(tickets, eq(tickets.id, runs.ticketId))
-    .where(inTimeRange(tickets.createdAt, input.cohort));
-  return row?.n ?? 0;
-}

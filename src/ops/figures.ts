@@ -5,7 +5,7 @@ import type { TimeRange } from "../db/time-range";
 import { firstReplyTimes, inboundMessageCount, ticketIdsCreatedIn, type FirstReply } from "../inbox/cohort";
 import { REASON_TEXT } from "../inbox/reason-text";
 import { standingsForTickets, type Resolution, type TicketStanding } from "../ledger/resolution";
-import { costForTicketsCreatedIn, runCountForTicketsCreatedIn } from "../ledger/runs";
+import { costForTicketsCreatedIn } from "../ledger/runs";
 import { appSpendMicros, cachedInputShare, withdrawnRunSpendMicros } from "../ledger/spend";
 import { nearestRank } from "./percentile";
 
@@ -126,10 +126,9 @@ export async function opsFigures(input: {
   saasFeeMicros: number | null;
 }): Promise<OpsFigures> {
   const { db, cohort } = input;
-  const [ticketIds, inboundMessages, runs, spendIncurredMicros, firstReplies, actionStates, runEdits, cohortCost, withdrawnMicros, cachedShare] = await Promise.all([
+  const [ticketIds, inboundMessages, spendIncurredMicros, firstReplies, actionStates, runEdits, cohortCost, withdrawnMicros, cachedShare] = await Promise.all([
     ticketIdsCreatedIn({ db, cohort }),
     inboundMessageCount({ db, cohort }),
-    runCountForTicketsCreatedIn({ db, cohort }),
     appSpendMicros({ db, ...cohort }),
     firstReplyTimes({ db, cohort }),
     actionStateCounts({ db, cohort }),
@@ -140,7 +139,7 @@ export async function opsFigures(input: {
   ]);
   const standings = await standingsForTickets({ db, ticketIds });
   return {
-    volume: { tickets: ticketIds.length, inboundMessages, runs },
+    volume: { tickets: ticketIds.length, inboundMessages, runs: cohortCost.runs },
     resolution: countByRow(ticketIds, standings),
     whyHandedOff: rankHandoffReasons(ticketIds, standings),
     speed: timeFirstReplies(firstReplies),
