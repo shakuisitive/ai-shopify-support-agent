@@ -4,7 +4,7 @@ import { parsePriceTable } from "../config/prices";
 import { tickets } from "../db/schema";
 import { useTestDb } from "../db/testing/test-db";
 import type { Snapshot } from "../store/snapshot";
-import { costForTickets, getRun, latestRouteForTickets, latestRunForTicket, recordRun, runsForTicket, wasHistoryTruncated } from "./runs";
+import { costForTickets, costForTicketsCreatedIn, getRun, latestRouteForTickets, latestRunForTicket, recordRun, runsForTicket, wasHistoryTruncated } from "./runs";
 
 const db = useTestDb();
 
@@ -19,7 +19,7 @@ const RUN_1 = "01900000-0000-7000-8000-000000000001";
 const STARTED = new Date("2026-12-26T09:00:00.000Z");
 const FINISHED = new Date("2026-12-26T09:00:04.250Z");
 
-async function addTicket(id = TICKET) {
+async function addTicket(id = TICKET, createdAt = STARTED) {
   await db()
     .insert(tickets)
     .values({
@@ -27,11 +27,11 @@ async function addTicket(id = TICKET) {
       gmailThreadId: `thread-${id}`,
       subject: "Where is my order?",
       customerEmail: "dana@demo-store.test",
-      createdAt: STARTED,
+      createdAt,
       status: "processing",
-      statusChangedAt: STARTED,
+      statusChangedAt: createdAt,
       statusChangedBy: "ingestion",
-      lastMessageAt: STARTED,
+      lastMessageAt: createdAt,
     });
 }
 
@@ -537,5 +537,86 @@ describe("costForTickets", () => {
     expect(await costForTickets({ db: db(), ticketIds: [SECOND, SECOND, "not-a-ticket"] })).toBe(1900);
     expect(await costForTickets({ db: db(), ticketIds: [NO_RUNS] })).toBe(0);
     expect(await costForTickets({ db: db(), ticketIds: [] })).toBe(0);
+  });
+});
+
+describe("costForTicketsCreatedIn", () => {
+  const DAY_1 = new Date("2026-12-26T00:00:00.000Z");
+  const DAY_2 = new Date("2026-12-27T00:00:00.000Z");
+  const DAY_3 = new Date("2026-12-28T00:00:00.000Z");
+  const SECOND = "01900000-0000-7000-8000-0000000000b2";
+  const NEXT_DAY = "01900000-0000-7000-8000-0000000000b3";
+  const runId = (n: number) => `01900000-0000-7000-8000-0000000000${40 + n}`;
+
+  async function scenario() {
+    await addTicket(TICKET, STARTED);
+    await addTicket(SECOND, new Date("2026-12-26T23:59:59.999Z"));
+    await addTicket(NEXT_DAY, DAY_2);
+    // The first Ticket: 4900µ (1600 uncached, 400 cache reads), then 3000µ the next day (1000 uncached).
+    await record({ runId: runId(1) });
+    await record({ runId: runId(2), startedAt: DAY_2, finishedAt: DAY_2, result: result({ modelCalls: [call()] }) });
+    // The second Ticket: an error Run and a budget-exhausted Run, neither of which called the model,
+    // and a Run with a cache write: 250 uncached, 500 cache reads, 250 cache writes.
+    await record({ runId: runId(3), ticketId: SECOND, result: { outcome: "error", retryable: true } });
+    await record({ runId: runId(4), ticketId: SECOND, result: result({ outcome: "budget_exhausted", route: "escalate", reasonCodes: ["budget_exhausted"], draft: null, modelCalls: [] }) });
+    await record({
+      runId: runId(5),
+      ticketId: SECOND,
+      result: result({
+        modelCalls: [
+          call({
+            usage: {
+              inputTokens: 1000,
+              inputTokenDetails: { noCacheTokens: 250, cacheReadTokens: 500, cacheWriteTokens: 250 },
+              outputTokens: 10,
+              outputTokenDetails: { textTokens: 10, reasoningTokens: 0 },
+              totalTokens: 1010,
+            },
+          }),
+        ],
+      }),
+    });
+    // A Ticket of the next day: 4900µ.
+    await record({ runId: runId(6), ticketId: NEXT_DAY, startedAt: DAY_2, finishedAt: DAY_2 });
+  }
+
+  it("totals the cost, Runs, Runs that called the model and input tokens of the Tickets created in the range, whenever they ran", async () => {
+    await scenario();
+    const fifth = (await getRun({ db: db(), runId: runId(5) }))!.costMicros;
+
+    expect(await costForTicketsCreatedIn({ db: db(), cohort: { from: DAY_1, to: DAY_2 } })).toEqual({
+      costMicros: 4900 + 3000 + fifth,
+      runs: 5,
+      runsWithModelCalls: 3,
+      inputTokens: { cacheRead: 400 + 500, uncached: 1600 + 1000 + 250, cacheWrite: 250 },
+    });
+    expect(await costForTicketsCreatedIn({ db: db(), cohort: { from: DAY_2, to: DAY_3 } })).toEqual({
+      costMicros: 4900,
+      runs: 1,
+      runsWithModelCalls: 1,
+      inputTokens: { cacheRead: 400, uncached: 1600, cacheWrite: 0 },
+    });
+  });
+
+  it("is all zeros for a range with no Tickets", async () => {
+    await scenario();
+    expect(await costForTicketsCreatedIn({ db: db(), cohort: { from: DAY_3 } })).toEqual({
+      costMicros: 0,
+      runs: 0,
+      runsWithModelCalls: 0,
+      inputTokens: { cacheRead: 0, uncached: 0, cacheWrite: 0 },
+    });
+  });
+
+  it("gives the same total as costForTickets on the same Tickets", async () => {
+    await scenario();
+    for (const [cohort, ticketIds] of [
+      [{ from: DAY_1, to: DAY_2 }, [TICKET, SECOND]],
+      [{ from: DAY_2 }, [NEXT_DAY]],
+      [{}, [TICKET, SECOND, NEXT_DAY]],
+    ] as const) {
+      const { costMicros } = await costForTicketsCreatedIn({ db: db(), cohort });
+      expect(costMicros).toBe(await costForTickets({ db: db(), ticketIds }));
+    }
   });
 });

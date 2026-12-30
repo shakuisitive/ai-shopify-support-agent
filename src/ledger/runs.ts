@@ -1,4 +1,4 @@
-import { asc, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { asc, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import {
@@ -405,6 +405,55 @@ export async function costForTickets(input: { db: Db; ticketIds: readonly string
     .from(runs)
     .where(inArray(runs.ticketId, ticketIds));
   return row?.costMicros ?? 0;
+}
+
+/** What the Tickets created in a range cost, whenever their Runs ran. */
+export interface CohortCost {
+  /** Whole micro-dollars: the stored cost of every Run, the same sum `costForTickets` gives. */
+  costMicros: number;
+  /** Every Run, of every outcome. */
+  runs: number;
+  /** Runs with at least one model call; an error Run or a budget-exhausted one has none. */
+  runsWithModelCalls: number;
+  /** Input tokens of every model call, by how the provider billed them. */
+  inputTokens: { cacheRead: number; uncached: number; cacheWrite: number };
+}
+
+/**
+ * The cost of the Tickets created in the range, in one query: each of their Runs joined to its
+ * model calls' totals, so a Run with no calls still counts as a Run.
+ */
+export async function costForTicketsCreatedIn(input: { db: Db; cohort: TimeRange }): Promise<CohortCost> {
+  const perRun = input.db
+    .select({
+      runId: modelCalls.runId,
+      cacheRead: summed(modelCalls.inputCacheRead).as("cache_read"),
+      uncached: summed(modelCalls.inputUncached).as("uncached"),
+      cacheWrite: summed(modelCalls.inputCacheWrite).as("cache_write"),
+    })
+    .from(modelCalls)
+    .groupBy(modelCalls.runId)
+    .as("per_run");
+  const total = (column: SQL.Aliased<number>) => sql<number>`coalesce(sum(${column}), 0)`.mapWith(Number);
+  const [row] = await input.db
+    .select({
+      costMicros: summed(runs.costMicros),
+      runs: count(),
+      runsWithModelCalls: count(perRun.runId),
+      cacheRead: total(perRun.cacheRead),
+      uncached: total(perRun.uncached),
+      cacheWrite: total(perRun.cacheWrite),
+    })
+    .from(runs)
+    .innerJoin(tickets, eq(tickets.id, runs.ticketId))
+    .leftJoin(perRun, eq(perRun.runId, runs.id))
+    .where(inTimeRange(tickets.createdAt, input.cohort));
+  return {
+    costMicros: row?.costMicros ?? 0,
+    runs: row?.runs ?? 0,
+    runsWithModelCalls: row?.runsWithModelCalls ?? 0,
+    inputTokens: { cacheRead: row?.cacheRead ?? 0, uncached: row?.uncached ?? 0, cacheWrite: row?.cacheWrite ?? 0 },
+  };
 }
 
 /** How many Runs, of every outcome, were made on the Tickets created in the range, whenever they ran. */
