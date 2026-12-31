@@ -2,16 +2,7 @@ import type { ResolutionRow } from "../../../src/ops/figures";
 import { countText } from "../../../src/ops/count-text";
 import { RESOLUTION_LABELS, resolutionBlock } from "../../../src/ops/resolution-text";
 import { ReportCard } from "./report-card";
-
-/** Each row's colour, as the dashboard's stacked bar draws it. No Resolution has no bar segment. */
-const DOT: Record<ResolutionRow, string> = {
-  auto_resolved: "bg-sky-500",
-  approved: "bg-emerald-500",
-  edited: "bg-indigo-500",
-  operator_handled: "bg-rose-500",
-  still_open: "bg-slate-400",
-  no_resolution: "bg-slate-200",
-};
+import { RESOLUTION_COLOUR } from "./resolution-colour";
 
 /** How the Tickets were handled: the auto-resolve headline, the share handed off, and a row per Resolution. */
 export function ResolutionCard({ resolution }: { resolution: Record<ResolutionRow, number> }) {
@@ -42,7 +33,7 @@ export function ResolutionCard({ resolution }: { resolution: Record<ResolutionRo
           {block.rows.map((r) => (
             <tr key={r.row}>
               <th scope="row" className="py-1.5 text-left font-normal text-slate-700">
-                <span aria-hidden className={`mr-2 inline-block size-2 rounded-full ${DOT[r.row]}`} />
+                <span aria-hidden className={`mr-2 inline-block size-2 rounded-full ${RESOLUTION_COLOUR[r.row]}`} />
                 {r.label}
               </th>
               <td className="py-1.5 text-right tabular-nums">{countText(r.count)}</td>

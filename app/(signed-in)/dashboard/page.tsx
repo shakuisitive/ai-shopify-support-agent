@@ -2,17 +2,19 @@ import { cn } from "cn";
 import Link from "next/link";
 import { loadEnv, saasFeeMicros, spendCapMicros } from "../../../src/config/env";
 import { appDb } from "../../../src/db/app-db";
-import { presetRange, todayIn, type RangePreset } from "../../../src/ops/day-range";
+import { barDays, presetRange, todayIn, type RangePreset } from "../../../src/ops/day-range";
 import { opsFigures } from "../../../src/ops/figures";
 import { queueHealth } from "../../../src/ops/queue-health";
 import { QUEUE_HEALTH_LABELS } from "../../../src/ops/queue-health-text";
 import { EMPTY_RANGE_TEXT, parseRangePreset, rangeButtons, rangeHeading, rangeSpendPeriod } from "../../../src/ops/range-text";
 import { asOfText, dailyReportHref } from "../../../src/ops/report-text";
+import { resolutionChart } from "../../../src/ops/resolution-bar";
 import { requireOperator } from "../../../src/operators/require-operator";
 import { Workspace } from "../_workspace/workspace";
 import { ActionsCard } from "../_ops/actions-card";
 import { CostCard } from "../_ops/cost-card";
 import { QueueHealthStrip } from "../_ops/queue-health-strip";
+import { ResolutionBarChart } from "../_ops/resolution-bar-chart";
 import { ResolutionCard } from "../_ops/resolution-card";
 import { SaasCard } from "../_ops/saas-card";
 import { SpeedCard } from "../_ops/speed-card";
@@ -22,8 +24,9 @@ import { WhyHandedOffCard } from "../_ops/why-handed-off-card";
 
 /**
  * The dashboard: what is waiting right now, then the daily report's six blocks over a range of
- * calendar days ending today, picked by the range buttons and kept in the address. Read fresh on
- * each request (and again on every auto-refresh); nothing is cached or stored.
+ * calendar days ending today, picked by the range buttons and kept in the address, with a stacked
+ * bar of Resolutions per day (at most the last 90) above them. Read fresh on each request (and
+ * again on every auto-refresh); nothing is cached or stored.
  */
 export default async function DashboardPage({
   searchParams,
@@ -38,7 +41,7 @@ export default async function DashboardPage({
   const db = appDb();
   const [health, figures] = await Promise.all([
     queueHealth({ db, capMicros: spendCapMicros(env), inboxSettings: env }),
-    opsFigures({ db, cohort: presetRange(preset, now, timeZone), now, timeZone, saasFeeMicros: saasFeeMicros(env) }),
+    opsFigures({ db, cohort: presetRange(preset, now, timeZone), now, timeZone, saasFeeMicros: saasFeeMicros(env), barDays: barDays(preset, now, timeZone) }),
   ]);
 
   return (
@@ -64,6 +67,7 @@ export default async function DashboardPage({
           <p className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">{EMPTY_RANGE_TEXT}</p>
         ) : (
           <>
+            {figures.perDay ? <ResolutionBarChart chart={resolutionChart(figures.perDay, preset)} /> : null}
             <VolumeCard volume={figures.volume} />
             <ResolutionCard resolution={figures.resolution} />
             <WhyHandedOffCard reasons={figures.whyHandedOff} />
