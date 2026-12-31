@@ -18,6 +18,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except static assets, the sign-in page and the health check.
-  matcher: ["/((?!_next/static|_next/image|favicon\\.ico$|sign-in(?:/|$)|api/health(?:/|$)).*)"],
+  // Everything except static assets, the app icon, the sign-in page and the health check.
+  matcher: ["/((?!_next/static|_next/image|favicon\\.ico$|icon\\.svg$|sign-in(?:/|$)|api/health(?:/|$)).*)"],
 };
