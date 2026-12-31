@@ -9,13 +9,18 @@ import { inTimeRange, type TimeRange } from "../db/time-range";
  * of the day it first arrived.
  */
 
-/** The ids of the Tickets created in the range. */
-export async function ticketIdsCreatedIn(input: { db: Db; cohort: TimeRange }): Promise<string[]> {
-  const rows = await input.db
-    .select({ id: tickets.id })
+/** A Ticket of the cohort and when it was created: its first customer Message's `internalDate`. */
+export interface CohortTicket {
+  id: string;
+  createdAt: Date;
+}
+
+/** The Tickets created in the range, each with its creation time. */
+export async function ticketsCreatedIn(input: { db: Db; cohort: TimeRange }): Promise<CohortTicket[]> {
+  return input.db
+    .select({ id: tickets.id, createdAt: tickets.createdAt })
     .from(tickets)
     .where(inTimeRange(tickets.createdAt, input.cohort));
-  return rows.map((row) => row.id);
 }
 
 /** How many customer Messages the cohort's Tickets hold, whenever each arrived. */

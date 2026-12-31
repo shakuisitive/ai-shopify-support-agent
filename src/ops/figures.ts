@@ -2,7 +2,7 @@ import { actionStateCounts, approvedRunEdits } from "../approval/cohort-actions"
 import type { Db } from "../db/db";
 import type { ActionState } from "../db/schema";
 import type { TimeRange } from "../db/time-range";
-import { firstReplyTimes, inboundMessageCount, ticketIdsCreatedIn, type FirstReply } from "../inbox/cohort";
+import { firstReplyTimes, inboundMessageCount, ticketsCreatedIn, type CohortTicket, type FirstReply } from "../inbox/cohort";
 import { REASON_TEXT } from "../inbox/reason-text";
 import { standingsForTickets, type Resolution, type TicketStanding } from "../ledger/resolution";
 import { costForTicketsCreatedIn } from "../ledger/runs";
@@ -103,6 +103,13 @@ export interface SaasComparison {
   ourMicros: number;
 }
 
+/** One calendar day of the dashboard's bar: the Tickets created that day in the store timezone, by Resolution row. */
+export interface DayResolution {
+  /** `YYYY-MM-DD` in the store timezone. */
+  date: string;
+  resolution: Record<ResolutionRow, number>;
+}
+
 /** The Resolutions that mean a person was needed: a Ticket with one of them was handed off. */
 export const HANDED_OFF: readonly Resolution[] = ["approved", "edited", "operator_handled"];
 
@@ -126,6 +133,12 @@ export interface OpsFigures {
   spendIncurredMicros: number;
   /** Present only when a fee is set, so the pages never show a made-up default. */
   saas?: SaasComparison;
+  /**
+   * The cohort's Tickets by Resolution row for each of the days asked for, in their order, a day
+   * with none included; a cohort Ticket created on a day not asked for is in no bar. Present only
+   * when days are asked for (the dashboard), so the daily report stays as it was.
+   */
+  perDay?: DayResolution[];
 }
 
 /**
@@ -140,10 +153,12 @@ export async function opsFigures(input: {
   timeZone: string;
   /** The assumed per-resolution fee of a support SaaS tool, from config; null when unset. */
   saasFeeMicros: number | null;
+  /** The calendar days (`YYYY-MM-DD`) to count Resolutions for, one bar each; leave out for no series. */
+  barDays?: readonly string[];
 }): Promise<OpsFigures> {
   const { db, cohort } = input;
-  const [ticketIds, inboundMessages, spendIncurredMicros, firstReplies, actionStates, runEdits, cohortCost, withdrawnMicros, cachedShare] = await Promise.all([
-    ticketIdsCreatedIn({ db, cohort }),
+  const [cohortTickets, inboundMessages, spendIncurredMicros, firstReplies, actionStates, runEdits, cohortCost, withdrawnMicros, cachedShare] = await Promise.all([
+    ticketsCreatedIn({ db, cohort }),
     inboundMessageCount({ db, cohort }),
     appSpendMicros({ db, ...cohort }),
     firstReplyTimes({ db, cohort }),
@@ -153,6 +168,7 @@ export async function opsFigures(input: {
     withdrawnRunSpendMicros({ db, cohort }),
     cachedInputShare({ db, cohort }),
   ]);
+  const ticketIds = cohortTickets.map((ticket) => ticket.id);
   const standings = await standingsForTickets({ db, ticketIds });
   const resolution = countByRow(ticketIds, standings);
   return {
@@ -172,6 +188,7 @@ export async function opsFigures(input: {
     },
     spendIncurredMicros,
     ...(input.saasFeeMicros === null ? {} : { saas: saasComparison(input.saasFeeMicros, resolution.auto_resolved, cohortCost.costMicros) }),
+    ...(input.barDays === undefined ? {} : { perDay: resolutionsPerDay(input.barDays, cohortTickets, standings, input.timeZone) }),
   };
 }
 
@@ -182,6 +199,24 @@ const saasComparison = (feeMicros: number, autoResolved: number, ourMicros: numb
   saasMicros: autoResolved * feeMicros,
   ourMicros,
 });
+
+/**
+ * Groups the cohort's Tickets by the calendar day they were created in the store timezone and
+ * counts each day's rows as the report does, every asked-for day present.
+ */
+function resolutionsPerDay(
+  days: readonly string[],
+  cohortTickets: readonly CohortTicket[],
+  standings: ReadonlyMap<string, TicketStanding>,
+  timeZone: string,
+): DayResolution[] {
+  const idsByDay = new Map<string, string[]>(days.map((date) => [date, []]));
+  for (const ticket of cohortTickets) {
+    const date = Temporal.Instant.fromEpochMilliseconds(ticket.createdAt.getTime()).toZonedDateTimeISO(timeZone).toPlainDate().toString();
+    idsByDay.get(date)?.push(ticket.id);
+  }
+  return days.map((date) => ({ date, resolution: countByRow(idsByDay.get(date) ?? [], standings) }));
+}
 
 /**
  * Places each Ticket by the status its Resolution was derived from, so a Ticket that moves while the
