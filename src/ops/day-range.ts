@@ -52,7 +52,7 @@ export const RANGE_PRESETS = ["today", "7d", "30d", "all"] as const;
 export type RangePreset = (typeof RANGE_PRESETS)[number];
 
 /** How many calendar days each preset covers, today included; null for no lower bound. */
-const PRESET_DAYS: Record<RangePreset, number | null> = { today: 1, "7d": 7, "30d": 30, all: null };
+export const PRESET_DAYS: Readonly<Record<RangePreset, number | null>> = { today: 1, "7d": 7, "30d": 30, all: null };
 
 /**
  * A preset as an instant range over whole calendar days in the store timezone. Every range ends

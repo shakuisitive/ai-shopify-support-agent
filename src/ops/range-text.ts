@@ -1,8 +1,8 @@
-import { RANGE_PRESETS, shiftDay, todayIn, type RangePreset } from "./day-range";
-import { dayInWords, type SpendPeriod, zoneName } from "./report-text";
+import { PRESET_DAYS, RANGE_PRESETS, shiftDay, todayIn, type RangePreset } from "./day-range";
+import { calendarDateParts, dayInWords, type SpendPeriod, zoneName } from "./report-text";
 
 /** The range buttons' words, in the order they are shown. */
-export const RANGE_LABELS: Record<RangePreset, string> = {
+export const RANGE_BUTTON_LABELS: Record<RangePreset, string> = {
   today: "Today",
   "7d": "7 days",
   "30d": "30 days",
@@ -25,16 +25,12 @@ export function parseRangePreset(param: string | string[] | undefined): RangePre
 
 /** The range buttons, each linking to its own address, with the one shown marked. */
 export function rangeButtons(active: RangePreset): { preset: RangePreset; label: string; href: string; active: boolean }[] {
-  return RANGE_PRESETS.map((preset) => ({ preset, label: RANGE_LABELS[preset], href: dashboardHref(preset), active: preset === active }));
+  return RANGE_PRESETS.map((preset) => ({ preset, label: RANGE_BUTTON_LABELS[preset], href: dashboardHref(preset), active: preset === active }));
 }
 
-const RANGE_DAYS: Record<Exclude<RangePreset, "today" | "all">, number> = { "7d": 7, "30d": 30 };
-
-/** A calendar date's parts in words; read at noon UTC and printed in UTC, it names the same day. */
+/** A calendar date's month, day and year in words. */
 const dateParts = (date: string) => {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" }).formatToParts(
-    new Date(`${date}T12:00:00Z`),
-  );
+  const parts = calendarDateParts(date, { month: "long", day: "numeric", year: "numeric" });
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? "";
   return { month: part("month"), day: part("day"), year: part("year") };
 };
@@ -51,9 +47,9 @@ function spanText(first: string, last: string): string {
 /** The range view's heading, stating the cohort rule and the calendar days it covers in the store timezone. */
 export function rangeHeading(preset: RangePreset, now: Date, timeZone: string): string {
   const today = todayIn(now, timeZone);
-  if (preset === "today") return `Tickets that arrived today, ${dayInWords(today)} (${zoneName(timeZone)})`;
-  if (preset === "all") return `Every Ticket, whenever it arrived, up to today (${zoneName(timeZone)})`;
-  const days = RANGE_DAYS[preset];
+  const days = PRESET_DAYS[preset];
+  if (days === null) return `Every Ticket, whenever it arrived, up to today (${zoneName(timeZone)})`;
+  if (days === 1) return `Tickets that arrived today, ${dayInWords(today)} (${zoneName(timeZone)})`;
   return `Tickets that arrived in the last ${days} days, ${spanText(shiftDay(today, 1 - days), today)} (${zoneName(timeZone)})`;
 }
 
