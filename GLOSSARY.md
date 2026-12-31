@@ -69,7 +69,7 @@ A **Ticket** not yet answered or closed, so it has no **Resolution** yet. The da
 _Avoid_: Unresolved, pending, in progress
 
 **No Resolution**:
-A **Ticket** that is answered or closed but has no **Resolution**, because nothing in its history sets one: no reply the agent sent and no **Operator** decision (a **Run** whose **Actions** were all withdrawn counts for nothing). The daily report and the dashboard show it in its own row, only when there is one, so the rows always add up to the Tickets in.
+A **Ticket** that is answered or closed but has no **Resolution**, because nothing in its history sets one: no reply the agent sent and no **Operator** decision (a **Run** whose **Actions** were all withdrawn or superseded counts for nothing). The daily report and the dashboard show it in its own row, only when there is one, so the rows always add up to the Tickets in.
 _Avoid_: Unresolved, Still open (a Ticket not yet answered or closed)
 
 **Reason code**:
