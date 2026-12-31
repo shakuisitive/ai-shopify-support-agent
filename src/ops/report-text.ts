@@ -5,22 +5,26 @@ export const dailyReportHref = (date?: string): string =>
   date === undefined ? "/reports/daily" : `/reports/daily?date=${date}`;
 
 /** "America/New_York" as "America/New York". */
-const zoneName = (timeZone: string) => timeZone.replaceAll("_", " ");
+export const zoneName = (timeZone: string) => timeZone.replaceAll("_", " ");
 
 /** ICU puts a narrow no-break space before AM/PM; a plain space reads and copies the same everywhere. */
 const plainSpaces = (text: string) => text.replace(/[\u202f\u00a0]/g, " ");
 
-/** The report's heading, stating the cohort rule: "Tickets that arrived on Wednesday, December 30, 2026 (America/New York)". */
-export function reportHeading(date: string, timeZone: string): string {
+/** A calendar date in words: "Wednesday, December 30, 2026". */
+export function dayInWords(date: string): string {
   // A calendar date has no instant; read at noon UTC and printed in UTC, it names the same day.
-  const day = new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat("en-US", {
     timeZone: "UTC",
     weekday: "long",
     month: "long",
     day: "numeric",
     year: "numeric",
   }).format(new Date(`${date}T12:00:00Z`));
-  return `Tickets that arrived on ${day} (${zoneName(timeZone)})`;
+}
+
+/** The report's heading, stating the cohort rule: "Tickets that arrived on Wednesday, December 30, 2026 (America/New York)". */
+export function reportHeading(date: string, timeZone: string): string {
+  return `Tickets that arrived on ${dayInWords(date)} (${zoneName(timeZone)})`;
 }
 
 /**
@@ -44,7 +48,10 @@ export const EMPTY_DAY_TEXT = "No Tickets arrived on this day.";
  * The line on model spend by when the calls were made, whichever day their Tickets arrived, in two
  * parts: the label before the amount and the note after it.
  */
-export const spendIncurredText = (period: "this day") => ({
+/** The span of model-call time a "spend incurred" line covers: the report's day, or a dashboard range. */
+export type SpendPeriod = "this day" | "today" | "in these 7 days" | "in these 30 days" | "so far";
+
+export const spendIncurredText = (period: SpendPeriod) => ({
   label: `Model spend incurred ${period}`,
   note: `every model call made ${period}, on any Ticket`,
 });
