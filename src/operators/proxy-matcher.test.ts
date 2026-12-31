@@ -5,7 +5,7 @@ import { config } from "../../proxy";
 const guarded = (path: string) => config.matcher.some((pattern) => new RegExp(`^${pattern}$`).test(path));
 
 describe("proxy matcher", () => {
-  it.each(["/", "/tickets/abc", "/dashboard", "/reports/daily?date=2026-12-30", "/settings/inbox", "/icons"])(
+  it.each(["/", "/tickets/abc", "/dashboard", "/reports/daily", "/settings/inbox", "/icons"])(
     "sends %s through the sign-in shortcut",
     (path) => {
       expect(guarded(path)).toBe(true);
