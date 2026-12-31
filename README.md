@@ -2,7 +2,7 @@
 
 An AI agent that answers order-support email for a Shopify store. It looks up the order, drafts the reply, and sends refunds, cancellations and address changes to a person for approval before anything changes in the store.
 
-**Status: in progress.** The Shopify store layer and the agent core are built and tested. For each email the agent classifies the request, checks the order belongs to the sender, decides in code whether it can answer on its own, needs approval or goes to a person, and drafts a grounded reply. Refunds, cancellations and address changes are always planned for approval, never run directly. A 76-case backtest checks every decision, and CI replays it for free on every push. Store staff (Operators) sign in with email and password, with accounts managed from a command-line tool, failed attempts limited, and a test that fails if any page or action skips the sign-in check. An Operator connects the store's Gmail from the Inbox settings page, a worker polls it, and each customer's email thread becomes a Ticket with all its Messages, in queues, with Close and Reopen. Replies an Operator sends from Gmail show up on the Ticket. The worker runs the agent on every new customer Message, sends the replies it may send on its own, and carries out a plan once an Operator approves it: the store change first, then the reply. Anything whose outcome is unclear comes back to the Operator. Dev tools simulate emails, load a fixed set of demo Tickets and reset Ticket data, all without a real Gmail Inbox.
+**Status: in progress.** The Shopify store layer and the agent core are built and tested. For each email the agent classifies the request, checks the order belongs to the sender, decides in code whether it can answer on its own, needs approval or goes to a person, and drafts a grounded reply. Refunds, cancellations and address changes are always planned for approval, never run directly. A 76-case backtest checks every decision, and CI replays it for free on every push. Store staff (Operators) sign in with email and password, with accounts managed from a command-line tool, failed attempts limited, and a test that fails if any page or action skips the sign-in check. An Operator connects the store's Gmail from the Inbox settings page, a worker polls it, and each customer's email thread becomes a Ticket with all its Messages, in queues, with Close and Reopen. Replies an Operator sends from Gmail show up on the Ticket. The worker runs the agent on every new customer Message, sends the replies it may send on its own, and carries out a plan once an Operator approves it: the store change first, then the reply. Anything whose outcome is unclear comes back to the Operator. A daily report and a dashboard add up how the Tickets were handled, how fast customers got a first reply and what the model cost, with a live view of what is waiting right now. Dev tools simulate emails, load a fixed set of demo Tickets and reset Ticket data, all without a real Gmail Inbox.
 
 ## Evals
 
@@ -66,6 +66,51 @@ flowchart LR
   E -- done --> F[Reply sent] --> G[Answered]
   E -- unclear --> H[Checked in the store, else<br/>It happened / It didn't happen]
 ```
+
+## Daily report and dashboard
+
+Two read-only pages, linked from the sidebar under the queues and behind sign-in like every other page. They read only the app database, so they fill as customer email goes through the real pipeline and show zeros again after `tickets:reset`. Nothing on them is cached or stored: every figure is worked out when the page opens, and both pages refresh with the app's auto-refresh.
+
+### Daily report
+
+`/reports/daily` opens today in the store timezone (`STORE_TIMEZONE`); `/reports/daily?date=YYYY-MM-DD` opens any past day. Previous-day and next-day links step through days (there is no next day on today), a date input jumps to any day, and a malformed or future date shows a message with a link to today rather than an empty report that looks real. The heading states the rule: "Tickets that arrived on {day} ({timezone})". Six blocks follow:
+
+- **Volume**: Tickets in, the customer Messages they hold, and the Runs the agent made on them, retries and failed Runs included.
+- **Resolution**: how many Tickets ended Auto-resolved, Approved, Edited or Operator-handled, how many are Still open, and a No Resolution row when any was answered or closed with none. Above the rows sit the auto-resolved share, with the Tickets still open beside it, and the share handed off to a person.
+- **Why handed off**: the Reason codes behind handed-off Tickets in plain words, alongside the Ticket-level reasons (the Operator rejected the plan, a change or reply didn't go through, the order changed while waiting), ranked by how many Tickets each touched. Each counts once per Ticket, however many Runs it had. An order change reads "Order change (needs approval by design)": the store chose to approve those by hand, so it isn't a failure.
+- **Speed**: median and 90th-percentile time to first reply, with how many Tickets are awaiting a first reply and how many were closed without one.
+- **Actions**: the Actions on those Tickets by where each stands (done, didn't go through, not sure it happened, rejected, withdrawn, withdrawn as out of date, or in progress), a retried reply counting as its own Action, and how many approved Runs had their reply edited first.
+- **Cost**: model spend on those Tickets, the mean per Ticket and per Run that called the model, the spend on withdrawn plans shown as waste, and the share of input read from the prompt cache.
+
+Below them, "Model spend incurred this day" is every model call made that day, on any Ticket, whichever day the Ticket arrived. A day with no Tickets shows only that line.
+
+**Print** hides the sidebar, links and buttons so the report fits on paper or a PDF. **Copy as Markdown** puts the whole report on the clipboard as headings and short tables, with exactly the figures on the page, the "as of" time included. If the browser refuses clipboard access (a page served over plain HTTP, say), the Markdown opens in a read-only box to copy by hand. The report holds only counts, shares, durations, reasons and dollar amounts, never customer names, addresses, order numbers or message text, so it can be pasted anywhere.
+
+### Dashboard
+
+`/dashboard` has three parts:
+
+- **Right now**, a strip that reads live state whatever range is picked: Tickets awaiting approval and needing you, each linking to its queue, with Needs you broken down by reason; Actions whose outcome is unknown, in rose when there are any; the age of the oldest plan waiting, in bold rose from 2 hours; whether the Inbox is connected, linking to its settings; and all-time model spend against `MODEL_SPEND_CAP_USD` when one is set, amber from 80% and rose once past it.
+- **Range buttons**: Today, 7 days (the default), 30 days and All time, in calendar days of the store timezone ending today. The range is kept in the address, so a view can be shared or reloaded.
+- **The range view**: a stacked bar per day of that day's Tickets by Resolution, in the Resolution card's colours, with a legend totalling each row. Each bar shows its counts on hover and links to that day's report. All time draws bars for the last 90 days only and says so; its blocks still cover every Ticket. Below the bars, the daily report's six blocks over the whole range, built by the same queries, so a one-day range matches that day's report, and the model spend incurred in the range.
+
+### Comparison with a per-resolution fee
+
+With `SAAS_FEE_PER_RESOLUTION_USD` set, both pages add the panel "Against a fee per auto-resolved Ticket": the auto-resolved Tickets times that fee, beside model spend on every Ticket in the same day or range, handed-off ones included, and the difference in one sentence. The fee is labelled "assumed fee, set in config": it is an assumption to look up and cite, not a quoted price. Our side is labelled "model spend only; hosting not included". With no auto-resolved Tickets the panel says so instead of comparing $0 with $0. Left unset, there is no panel; a value that isn't a non-negative amount stops the web app at start-up, naming the setting but not its value.
+
+### What the numbers mean
+
+- **The cohort rule.** Every block counts the Tickets whose first customer Message arrived in the day or range, in the store timezone, and everything that has happened to them since, whenever it happened. A reopened Ticket stays in the day it first arrived, so no Ticket counts in two days. Days follow the store's calendar, so a daylight-saving day is 23 or 25 hours.
+- **As of when viewed.** Figures are read when the page opens, and the page says so; today's report reads "So far, as of {time}". A past day can change when one of its Tickets is reopened and handled later.
+- **Resolution** comes from the same derivation as the Ticket view (the most hands-on outcome wins, withdrawn Runs count for nothing), so the two never disagree. Every share is over all the Tickets in, so the rows add up to the Tickets in. A Ticket is **handed off** when its Resolution is Approved, Edited or Operator-handled.
+- **First reply** runs from the first customer Message's Gmail time to the first reply's Gmail time, whether the agent sent it or the Operator replied from Gmail, so the app's polling delay is neither hidden nor added. It is wall-clock time, shown as "2 min", "1 h 05 min" or "3 d 4 h".
+- **Costs** are the per-call costs stored when each call was made, never recomputed from current prices. Under one cent they keep two significant digits ("$0.00039"), so a cheap Run never reads as $0.0000. Hover any amount for its exact micro-dollars.
+- **The spend cap in development.** `tickets:reset` also clears the spend `MODEL_SPEND_CAP_USD` counts, so in development the cap applies per reset; set a budget limit on the model provider's project as the backstop.
+
+Known limits:
+
+- A Run whose model call throws records no model calls, so app spend, and the spend the cap counts, is slightly low when that happens.
+- If Gmail's time for an agent reply can't be read when it is sent, that Ticket shows as awaiting a first reply until the next Inbox poll stores Gmail's copy of the sent reply.
 
 ## Running the worker
 
