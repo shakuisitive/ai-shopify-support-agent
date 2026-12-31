@@ -46,3 +46,21 @@ export function parseReportDate(param: string | string[] | undefined, now: Date,
   }
   return Temporal.PlainDate.compare(date, Temporal.PlainDate.from(today)) > 0 ? null : date.toString();
 }
+
+/** The dashboard's ranges: today, the last 7 or 30 calendar days ending today, or every day. */
+export const RANGE_PRESETS = ["today", "7d", "30d", "all"] as const;
+export type RangePreset = (typeof RANGE_PRESETS)[number];
+
+/** How many calendar days each preset covers, today included; null for no lower bound. */
+const PRESET_DAYS: Record<RangePreset, number | null> = { today: 1, "7d": 7, "30d": 30, all: null };
+
+/**
+ * A preset as an instant range over whole calendar days in the store timezone. Every range ends
+ * at the start of tomorrow; All time has no start, so it covers every Ticket there is.
+ */
+export function presetRange(preset: RangePreset, now: Date, timeZone: string): TimeRange & { to: Date } {
+  const today = Temporal.PlainDate.from(todayIn(now, timeZone));
+  const to = startOf(today.add({ days: 1 }), timeZone);
+  const days = PRESET_DAYS[preset];
+  return days === null ? { to } : { from: startOf(today.subtract({ days: days - 1 }), timeZone), to };
+}

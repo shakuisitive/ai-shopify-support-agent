@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayRange, parseReportDate, shiftDay } from "./day-range";
+import { dayRange, parseReportDate, presetRange, shiftDay } from "./day-range";
 
 const NEW_YORK = "America/New_York";
 const HOUR_MS = 3_600_000;
@@ -62,5 +62,44 @@ describe("shiftDay", () => {
     { date: "2026-03-08", days: 1, expected: "2026-03-09" },
   ])("moves $date by $days day to $expected", ({ date, days, expected }) => {
     expect(shiftDay(date, days)).toBe(expected);
+  });
+});
+
+describe("presetRange", () => {
+  // 21:30 on 2026-12-30 in New York, already 2026-12-31 in UTC.
+  const lateEvening = new Date("2026-12-31T02:30:00.000Z");
+  // Noon on 2026-03-10 in New York, two days after the clocks went forward.
+  const afterSpringForward = new Date("2026-03-10T16:00:00.000Z");
+  // Noon on 2026-11-05 in New York, four days after the clocks went back.
+  const afterFallBack = new Date("2026-11-05T17:00:00.000Z");
+  // Noon on 2026-03-08 in New York, the day the clocks went forward.
+  const springForwardDay = new Date("2026-03-08T16:00:00.000Z");
+
+  it.each([
+    { preset: "today", now: lateEvening, from: "2026-12-30T05:00:00.000Z", to: "2026-12-31T05:00:00.000Z", hours: 24 },
+    { preset: "7d", now: lateEvening, from: "2026-12-24T05:00:00.000Z", to: "2026-12-31T05:00:00.000Z", hours: 168 },
+    { preset: "30d", now: lateEvening, from: "2026-12-01T05:00:00.000Z", to: "2026-12-31T05:00:00.000Z", hours: 720 },
+    { preset: "today", now: springForwardDay, from: "2026-03-08T05:00:00.000Z", to: "2026-03-09T04:00:00.000Z", hours: 23 },
+    { preset: "7d", now: afterSpringForward, from: "2026-03-04T05:00:00.000Z", to: "2026-03-11T04:00:00.000Z", hours: 167 },
+    { preset: "30d", now: afterFallBack, from: "2026-10-07T04:00:00.000Z", to: "2026-11-06T05:00:00.000Z", hours: 721 },
+  ] as const)("$preset ending $to runs $hours h, from the start of its first day to the start of tomorrow", ({ preset, now, from, to, hours }) => {
+    const range = presetRange(preset, now, NEW_YORK);
+    expect(range.from?.toISOString()).toBe(from);
+    expect(range.to.toISOString()).toBe(to);
+    expect((range.to.getTime() - (range.from?.getTime() ?? Number.NaN)) / HOUR_MS).toBe(hours);
+  });
+
+  it("makes Today the same range as today's report", () => {
+    expect(presetRange("today", lateEvening, NEW_YORK)).toEqual(dayRange("2026-12-30", NEW_YORK));
+  });
+
+  it("gives All time no lower bound, ending at the start of tomorrow", () => {
+    expect(presetRange("all", lateEvening, NEW_YORK)).toEqual({ to: new Date("2026-12-31T05:00:00.000Z") });
+  });
+
+  it("follows the given timezone", () => {
+    const range = presetRange("7d", lateEvening, "Asia/Tokyo");
+    expect(range.from?.toISOString()).toBe("2026-12-24T15:00:00.000Z");
+    expect(range.to.toISOString()).toBe("2026-12-31T15:00:00.000Z");
   });
 });
