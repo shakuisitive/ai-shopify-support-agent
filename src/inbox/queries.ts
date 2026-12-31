@@ -56,6 +56,7 @@ export async function queueCounts(input: { db: Db }): Promise<Record<Queue, numb
   return counts;
 }
 
+// Rows come back in the order the reason wording is written, so Needs you reads the same everywhere.
 const WORDING_ORDER = new Map(Object.keys(REASON_TEXT).map((code, index) => [code, index]));
 
 /**
