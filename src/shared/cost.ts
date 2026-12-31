@@ -26,6 +26,14 @@ export function formatCost(micros: number): string {
     const rounded = roundTo(micros, 100);
     if (rounded < DOLLAR) return `$${(rounded / DOLLAR).toFixed(4)}`;
   }
+  return dollarsAndCents(micros);
+}
+
+/** Whether an amount in micro-dollars is a whole number of cents. */
+export const isWholeCents = (micros: number): boolean => micros % CENT === 0;
+
+/** An amount in dollars and cents, rounded half up to the cent: "$0.99", "$1,250.00". */
+export function dollarsAndCents(micros: number): string {
   const dollars = roundTo(micros, CENT) / DOLLAR;
   return `$${dollars.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }

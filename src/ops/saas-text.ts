@@ -1,4 +1,4 @@
-import { costTitle, formatCost, printedCost, type Cost } from "../shared/cost";
+import { costTitle, dollarsAndCents, formatCost, isWholeCents, printedCost, type Cost } from "../shared/cost";
 import { countText, plural } from "./count-text";
 import type { SaasComparison } from "./figures";
 
@@ -17,15 +17,12 @@ export const SAAS_LABELS = {
 /** Below this many times cheaper, "times less" says little, so the difference is given in dollars. */
 const TIMES_FROM = 2;
 
-const CENT_MICROS = 10_000;
-
 /**
  * The fee as the person setting up the app typed it: dollars and cents when it is a whole number of
- * cents ("$0.99", "$2.00"), else the shared cost rule, so no digit the setting holds is dropped.
+ * cents ("$0.99", "$2.00"), else the shared cost rule like every other amount (exact value on hover).
  */
 function feeText(micros: number): string {
-  if (micros === 0 || micros % CENT_MICROS !== 0) return formatCost(micros);
-  return `$${(micros / 1_000_000).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return micros !== 0 && isWholeCents(micros) ? dollarsAndCents(micros) : formatCost(micros);
 }
 
 /** The fee as printed, with the exact micro-dollar amount for its hover title. */

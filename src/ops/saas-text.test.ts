@@ -34,7 +34,7 @@ describe("saasBlock", () => {
     [2_000_000, "$2.00"],
     [10_000, "$0.01"],
     [1_250_000_000, "$1,250.00"],
-    // Anything finer keeps the shared cost rule, so no digit the setting holds is dropped.
+    // Anything finer keeps the shared cost rule like every other amount.
     [995_000, "$0.9950"],
     [1_234, "$0.0012"],
     [0, "$0"],
