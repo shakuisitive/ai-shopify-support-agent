@@ -10,5 +10,5 @@ export const RESOLUTION_COLOUR: Record<ResolutionRow, string> = {
   edited: "bg-indigo-500",
   operator_handled: "bg-rose-500",
   still_open: "bg-slate-400",
-  no_resolution: "bg-slate-200",
+  no_resolution: "bg-slate-300",
 };
