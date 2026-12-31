@@ -7,6 +7,7 @@ import { REASON_TEXT } from "../inbox/reason-text";
 import { standingsForTickets, type Resolution, type TicketStanding } from "../ledger/resolution";
 import { costForTicketsCreatedIn } from "../ledger/runs";
 import { appSpendMicros, cachedInputShare, withdrawnRunSpendMicros } from "../ledger/spend";
+import { dayOf } from "./day-range";
 import { nearestRank } from "./percentile";
 
 /** How much came in: the cohort's Tickets, the customer Messages they hold and the Runs made on them. */
@@ -212,8 +213,7 @@ function resolutionsPerDay(
 ): DayResolution[] {
   const idsByDay = new Map<string, string[]>(days.map((date) => [date, []]));
   for (const ticket of cohortTickets) {
-    const date = Temporal.Instant.fromEpochMilliseconds(ticket.createdAt.getTime()).toZonedDateTimeISO(timeZone).toPlainDate().toString();
-    idsByDay.get(date)?.push(ticket.id);
+    idsByDay.get(dayOf(ticket.createdAt, timeZone))?.push(ticket.id);
   }
   return days.map((date) => ({ date, resolution: countByRow(idsByDay.get(date) ?? [], standings) }));
 }

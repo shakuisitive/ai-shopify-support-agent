@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { barDays, dayRange, parseReportDate, presetRange, shiftDay } from "./day-range";
+import { barDays, dayOf, dayRange, parseReportDate, presetRange, shiftDay } from "./day-range";
 
 const NEW_YORK = "America/New_York";
 const HOUR_MS = 3_600_000;
@@ -137,5 +137,16 @@ describe("barDays", () => {
 
   it("follows the given timezone", () => {
     expect(barDays("today", lateEvening, "Asia/Tokyo")).toEqual(["2026-12-31"]);
+  });
+});
+
+describe("dayOf", () => {
+  it.each([
+    { at: "2026-11-01T04:30:00.000Z", expected: "2026-11-01", why: "half an hour into the fall-back day" },
+    { at: "2026-11-02T04:30:00.000Z", expected: "2026-11-01", why: "23:30 on the 25-hour fall-back day" },
+    { at: "2026-03-09T04:30:00.000Z", expected: "2026-03-09", why: "half an hour after the 23-hour spring-forward day" },
+    { at: "2026-12-31T02:30:00.000Z", expected: "2026-12-30", why: "late evening, already the next day in UTC" },
+  ])("puts $at on $expected in New York: $why", ({ at, expected }) => {
+    expect(dayOf(new Date(at), NEW_YORK)).toBe(expected);
   });
 });

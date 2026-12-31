@@ -17,10 +17,13 @@ export function dayRange(date: string, timeZone: string): DayRange {
   return { from: startOf(day, timeZone), to: startOf(day.add({ days: 1 }), timeZone) };
 }
 
-/** Today's date (`YYYY-MM-DD`) in the store timezone. */
-export function todayIn(now: Date, timeZone: string): string {
-  return Temporal.Instant.fromEpochMilliseconds(now.getTime()).toZonedDateTimeISO(timeZone).toPlainDate().toString();
+/** The calendar day (`YYYY-MM-DD`) an instant falls on in the store timezone. */
+export function dayOf(instant: Date, timeZone: string): string {
+  return Temporal.Instant.fromEpochMilliseconds(instant.getTime()).toZonedDateTimeISO(timeZone).toPlainDate().toString();
 }
+
+/** Today's date (`YYYY-MM-DD`) in the store timezone. */
+export const todayIn = (now: Date, timeZone: string): string => dayOf(now, timeZone);
 
 /** The calendar day before or after `date`, `YYYY-MM-DD`. */
 export function shiftDay(date: string, days: number): string {
