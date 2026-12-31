@@ -2,6 +2,7 @@ import { cn } from "cn";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ACTION_STATE_TEXT } from "../../../src/approval/words";
+import { countText } from "../../../src/ops/count-text";
 import type { QueueHealth } from "../../../src/ops/queue-health";
 import { needsYouRows, QUEUE_HEALTH_LABELS, spendLine, type SpendLevel } from "../../../src/ops/queue-health-text";
 import { INBOX_STATE_LOOK, InboxStateDot } from "../_workspace/inbox-status-link";
@@ -44,11 +45,11 @@ export function QueueHealthStrip({ health, now }: { health: QueueHealth; now: Da
       <h2 className="text-sm font-semibold text-slate-700">{QUEUE_HEALTH_LABELS.title}</h2>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <LinkTile href={queueHref("awaiting_approval")}>
-          <div className={cn(valueClass, health.awaitingApproval > 0 && "text-amber-700")}>{health.awaitingApproval.toLocaleString("en-US")}</div>
+          <div className={valueClass}>{countText(health.awaitingApproval)}</div>
           <div className={captionClass}>{QUEUE_LABEL.awaiting_approval}</div>
         </LinkTile>
         <LinkTile href={queueHref("needs_operator")}>
-          <div className={cn(valueClass, health.needsYou > 0 && "text-rose-700")}>{health.needsYou.toLocaleString("en-US")}</div>
+          <div className={valueClass}>{countText(health.needsYou)}</div>
           <div className={captionClass}>{QUEUE_LABEL.needs_operator}</div>
           {reasons.length > 0 ? (
             <ul aria-label={QUEUE_HEALTH_LABELS.needsYouByReason} className="mt-2 space-y-0.5 text-xs text-slate-700">
@@ -62,7 +63,7 @@ export function QueueHealthStrip({ health, now }: { health: QueueHealth; now: Da
           ) : null}
         </LinkTile>
         <div className={tileClass}>
-          <div className={cn(valueClass, unclear && "text-rose-700")}>{health.unknownActions.toLocaleString("en-US")}</div>
+          <div className={cn(valueClass, unclear && "text-rose-700")}>{countText(health.unknownActions)}</div>
           <div className={cn(captionClass, unclear && "font-semibold text-rose-700")}>
             {QUEUE_HEALTH_LABELS.unknownActions}: {ACTION_STATE_TEXT.unknown.toLowerCase()}
           </div>
