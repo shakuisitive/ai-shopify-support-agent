@@ -40,13 +40,15 @@ export const RESOLUTION_LABELS = {
   shareHeader: "Share",
 } as const;
 
-const ROW_LABELS: Record<ResolutionRow, string> = {
+/** Each row's name, as the report and the dashboard's bar legend print it. */
+export const ROW_LABELS: Record<ResolutionRow, string> = {
   ...RESOLUTION_TEXT,
   still_open: "Still open",
   no_resolution: "No Resolution",
 };
 
-const ROW_ORDER: readonly ResolutionRow[] = ["auto_resolved", "approved", "edited", "operator_handled", "still_open", "no_resolution"];
+/** The rows in the order the report lists them and the bar stacks them, bottom first. */
+export const ROW_ORDER: readonly ResolutionRow[] = ["auto_resolved", "approved", "edited", "operator_handled", "still_open", "no_resolution"];
 
 /**
  * How the cohort's Tickets were handled, for the report: every share is over all Tickets in, so the
