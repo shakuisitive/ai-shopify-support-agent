@@ -106,7 +106,7 @@ describe("resolutionChart", () => {
   });
 
   it("says All time draws only the last 90 days, and says nothing for the other ranges", () => {
-    expect(resolutionChart(week, "all").note).toBe("Bars show the last 90 days only; the blocks below cover every Ticket.");
+    expect(resolutionChart(week, "all").note).toBe("The bars and their counts cover the last 90 days only; the blocks below cover every Ticket.");
     expect(resolutionChart(week, "30d").note).toBeNull();
   });
 });

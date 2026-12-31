@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { countText } from "../../../src/ops/count-text";
-import { BAR_LABELS, type ResolutionChart } from "../../../src/ops/resolution-bar";
+import type { ResolutionChart } from "../../../src/ops/resolution-bar";
+import { BAR_LABELS } from "../../../src/ops/resolution-bar-text";
 import { ReportCard } from "./report-card";
 import { RESOLUTION_COLOUR } from "./resolution-colour";
 

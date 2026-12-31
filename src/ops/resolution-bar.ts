@@ -1,7 +1,7 @@
-import { countText, plural } from "./count-text";
-import { MAX_BAR_DAYS, type RangePreset } from "./day-range";
+import type { RangePreset } from "./day-range";
 import type { DayResolution, ResolutionRow } from "./figures";
-import { calendarDateParts, dailyReportHref, dayInWords } from "./report-text";
+import { BAR_LABELS, barTitle, dayTotal, shortDay } from "./resolution-bar-text";
+import { dailyReportHref } from "./report-text";
 import { ROW_LABELS, ROW_ORDER } from "./resolution-text";
 
 /** One Resolution row's part of a day's bar. */
@@ -25,12 +25,6 @@ export function barSegments(counts: Record<ResolutionRow, number>, tallest: numb
     heightPercent: (counts[row] / tallest) * 100,
   }));
 }
-
-/** The chart's words. */
-export const BAR_LABELS = {
-  title: "Tickets per day by Resolution",
-  allTimeNote: `Bars show the last ${MAX_BAR_DAYS} days only; the blocks below cover every Ticket.`,
-} as const;
 
 export interface ResolutionBar {
   date: string;
@@ -59,23 +53,9 @@ export interface ResolutionChart {
   note: string | null;
 }
 
-const total = (counts: Record<ResolutionRow, number>) => ROW_ORDER.reduce((sum, row) => sum + counts[row], 0);
-
-/** "Mar 4". */
-const shortDay = (date: string) =>
-  calendarDateParts(date, { month: "short", day: "numeric" })
-    .map((part) => part.value)
-    .join("");
-
-/** "Sunday, March 8, 2026: 4 Tickets · 1 Auto-resolved · 3 Still open". */
-function barTitle(day: DayResolution): string {
-  const rows = ROW_ORDER.filter((row) => day.resolution[row] > 0).map((row) => `${countText(day.resolution[row])} ${ROW_LABELS[row]}`);
-  return [`${dayInWords(day.date)}: ${plural(total(day.resolution), "Ticket", "Tickets")}`, ...rows].join(" · ");
-}
-
 /** The dashboard's stacked bar chart, from the per-day series: bars, legend, axis ends and note. */
 export function resolutionChart(perDay: readonly DayResolution[], preset: RangePreset): ResolutionChart {
-  const tallest = Math.max(0, ...perDay.map((day) => total(day.resolution)));
+  const tallest = Math.max(0, ...perDay.map((day) => dayTotal(day.resolution)));
   const sum = (row: ResolutionRow) => perDay.reduce((n, day) => n + day.resolution[row], 0);
   const first = perDay[0];
   const last = perDay.at(-1);
@@ -90,7 +70,7 @@ export function resolutionChart(perDay: readonly DayResolution[], preset: RangeP
       (entry) => entry.row !== "no_resolution" || entry.count > 0,
     ),
     firstDay: first ? shortDay(first.date) : null,
-    lastDay: last && last !== first ? shortDay(last.date) : null,
+    lastDay: last && perDay.length > 1 ? shortDay(last.date) : null,
     note: preset === "all" ? BAR_LABELS.allTimeNote : null,
   };
 }
