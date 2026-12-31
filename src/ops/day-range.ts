@@ -64,3 +64,16 @@ export function presetRange(preset: RangePreset, now: Date, timeZone: string): T
   const days = PRESET_DAYS[preset];
   return days === null ? { to } : { from: startOf(today.subtract({ days: days - 1 }), timeZone), to };
 }
+
+/** The most days the dashboard draws a bar for, so a long range stays readable. */
+export const MAX_BAR_DAYS = 90;
+
+/**
+ * The calendar days (`YYYY-MM-DD`, oldest first) the dashboard draws a bar for: every day of the
+ * preset ending today, at most the last {@link MAX_BAR_DAYS}, so All time draws only those.
+ */
+export function barDays(preset: RangePreset, now: Date, timeZone: string): string[] {
+  const today = Temporal.PlainDate.from(todayIn(now, timeZone));
+  const count = Math.min(PRESET_DAYS[preset] ?? MAX_BAR_DAYS, MAX_BAR_DAYS);
+  return Array.from({ length: count }, (_, i) => today.subtract({ days: count - 1 - i }).toString());
+}

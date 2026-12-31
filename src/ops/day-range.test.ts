@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayRange, parseReportDate, presetRange, shiftDay } from "./day-range";
+import { barDays, dayRange, parseReportDate, presetRange, shiftDay } from "./day-range";
 
 const NEW_YORK = "America/New_York";
 const HOUR_MS = 3_600_000;
@@ -101,5 +101,41 @@ describe("presetRange", () => {
     const range = presetRange("7d", lateEvening, "Asia/Tokyo");
     expect(range.from?.toISOString()).toBe("2026-12-24T15:00:00.000Z");
     expect(range.to.toISOString()).toBe("2026-12-31T15:00:00.000Z");
+  });
+});
+
+describe("barDays", () => {
+  // 21:30 on 2026-12-30 in New York, already 2026-12-31 in UTC.
+  const lateEvening = new Date("2026-12-31T02:30:00.000Z");
+  // Noon on 2026-03-10 in New York, two days after the clocks went forward.
+  const afterSpringForward = new Date("2026-03-10T16:00:00.000Z");
+
+  it.each([
+    { preset: "today", now: lateEvening, length: 1, first: "2026-12-30", last: "2026-12-30" },
+    { preset: "7d", now: lateEvening, length: 7, first: "2026-12-24", last: "2026-12-30" },
+    { preset: "30d", now: lateEvening, length: 30, first: "2026-12-01", last: "2026-12-30" },
+    { preset: "all", now: lateEvening, length: 90, first: "2026-10-02", last: "2026-12-30" },
+    { preset: "7d", now: afterSpringForward, length: 7, first: "2026-03-04", last: "2026-03-10" },
+  ] as const)("gives $preset ending $last $length store-time days, oldest first", ({ preset, now, length, first, last }) => {
+    const days = barDays(preset, now, NEW_YORK);
+    expect(days).toHaveLength(length);
+    expect(days[0]).toBe(first);
+    expect(days.at(-1)).toBe(last);
+  });
+
+  it("lists every calendar day once, the clocks' change day included", () => {
+    expect(barDays("7d", new Date("2026-03-10T16:00:00.000Z"), NEW_YORK)).toEqual([
+      "2026-03-04",
+      "2026-03-05",
+      "2026-03-06",
+      "2026-03-07",
+      "2026-03-08",
+      "2026-03-09",
+      "2026-03-10",
+    ]);
+  });
+
+  it("follows the given timezone", () => {
+    expect(barDays("today", lateEvening, "Asia/Tokyo")).toEqual(["2026-12-31"]);
   });
 });
