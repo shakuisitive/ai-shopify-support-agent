@@ -1,6 +1,6 @@
-import { count, eq, min } from "drizzle-orm";
+import { and, count, eq, isNull, min } from "drizzle-orm";
 import type { Db } from "../db/db";
-import { actions } from "../db/schema";
+import { actions, auditEntries } from "../db/schema";
 
 /** Reads over every Action as it stands now, whatever Ticket it belongs to, for the live queue health. */
 
@@ -12,13 +12,18 @@ export async function unknownActionCount(input: { db: Db }): Promise<number> {
 
 /**
  * When the longest-waiting plan was made: the earliest creation time among Actions awaiting
- * approval, or null when none waits. An Action is only ever created in that state, never moved into
- * it, so the time it last changed state is when it was made.
+ * approval, or null when none waits. The creation time is the Action's creation entry in the audit
+ * trail, which is never updated, so anything that touches the Action while it waits leaves the age
+ * alone.
  */
 export async function oldestAwaitingApproval(input: { db: Db }): Promise<Date | null> {
   const [row] = await input.db
-    .select({ since: min(actions.stateChangedAt) })
+    .select({ since: min(auditEntries.at) })
     .from(actions)
+    .innerJoin(
+      auditEntries,
+      and(eq(auditEntries.actionId, actions.id), eq(auditEntries.kind, "action_state"), isNull(auditEntries.fromState)),
+    )
     .where(eq(actions.state, "awaiting_approval"));
   return row?.since ?? null;
 }
