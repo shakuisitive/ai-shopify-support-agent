@@ -117,7 +117,7 @@ describe("reportMarkdown", () => {
 
 | At the assumed fee | Model spend on all these Tickets, handed-off ones included |
 | ---: | ---: |
-| $1.98 (2 auto-resolved Tickets × $0.9900 · assumed fee, set in config) | $0.0012 (model spend only; hosting not included) |
+| $1.98 (2 auto-resolved Tickets × $0.99 · assumed fee, set in config) | $0.0012 (model spend only; hosting not included) |
 
 The model cost 1,596 times less.
 ${INCURRED}`,
@@ -136,7 +136,7 @@ ${INCURRED}`,
 
 No Ticket was auto-resolved, so a fee per auto-resolved Ticket would have charged nothing to compare against.
 
-$0.9900 per auto-resolved Ticket · assumed fee, set in config
+$0.99 per auto-resolved Ticket · assumed fee, set in config
 ${INCURRED}`,
     );
   });

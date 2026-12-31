@@ -1,4 +1,4 @@
-import { formatCost, printedCost, type Cost } from "../shared/cost";
+import { costTitle, formatCost, printedCost, type Cost } from "../shared/cost";
 import { countText, plural } from "./count-text";
 import type { SaasComparison } from "./figures";
 
@@ -17,11 +17,25 @@ export const SAAS_LABELS = {
 /** Below this many times cheaper, "times less" says little, so the difference is given in dollars. */
 const TIMES_FROM = 2;
 
+const CENT_MICROS = 10_000;
+
+/**
+ * The fee as the person setting up the app typed it: dollars and cents when it is a whole number of
+ * cents ("$0.99", "$2.00"), else the shared cost rule, so no digit the setting holds is dropped.
+ */
+function feeText(micros: number): string {
+  if (micros === 0 || micros % CENT_MICROS !== 0) return formatCost(micros);
+  return `$${(micros / 1_000_000).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** The fee as printed, with the exact micro-dollar amount for its hover title. */
+const printedFee = (micros: number): Cost => ({ text: feeText(micros), title: costTitle(micros) });
+
 export type SaasBlock =
   | {
       kind: "compared";
       saas: Cost;
-      /** What the SaaS side multiplies: "3 auto-resolved Tickets × $0.9900". */
+      /** What the SaaS side multiplies: "3 auto-resolved Tickets × $0.99". */
       saasBase: string;
       ours: Cost;
       /** One plain sentence: "The model cost 2,475 times less." */
@@ -35,21 +49,21 @@ export type SaasBlock =
     };
 
 /**
- * The SaaS comparison in the report's words. Every amount goes through the shared cost formatter;
- * a "times less" figure is rounded down, so the gap is never overstated.
+ * The SaaS comparison in the report's words. Every amount but the fee itself goes through the shared
+ * cost formatter; a "times less" figure is rounded down, so the gap is never overstated.
  */
 export function saasBlock(saas: SaasComparison): SaasBlock {
   if (saas.autoResolved === 0) {
     return {
       kind: "nothing_to_compare",
-      fee: printedCost(saas.feeMicros),
+      fee: printedFee(saas.feeMicros),
       message: "No Ticket was auto-resolved, so a fee per auto-resolved Ticket would have charged nothing to compare against.",
     };
   }
   return {
     kind: "compared",
     saas: printedCost(saas.saasMicros),
-    saasBase: `${plural(saas.autoResolved, "auto-resolved Ticket", "auto-resolved Tickets")} × ${formatCost(saas.feeMicros)}`,
+    saasBase: `${plural(saas.autoResolved, "auto-resolved Ticket", "auto-resolved Tickets")} × ${feeText(saas.feeMicros)}`,
     ours: printedCost(saas.ourMicros),
     difference: `The model cost ${difference(saas.saasMicros, saas.ourMicros)}.`,
   };
