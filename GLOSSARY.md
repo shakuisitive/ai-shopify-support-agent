@@ -60,6 +60,18 @@ _Avoid_: Cache, copy, baseline
 How a **Ticket** that has been answered or closed was handled over its whole life, from a closed list: **Auto-resolved** (every reply came from Auto-route **Runs** and the **Operator** made no decision), **Approved** (the Operator approved the agent's **Actions** unchanged), **Edited** (the Operator approved after editing a reply) or **Operator-handled** (the Operator rejected, took over an escalated Ticket, replied directly, closed it by hand, retried a failed send or said whether an Action with an unknown outcome happened). When a Ticket's Runs differ, the most hands-on outcome wins: Operator-handled, then Edited, then Approved, then Auto-resolved. A Run whose Actions were all withdrawn or superseded counts for nothing. It is derived from what happened, never set by hand, and a reopened Ticket's Resolution can change. An open Ticket has none.
 _Avoid_: Outcome, disposition, result
 
+**Handed off**:
+A **Ticket** whose **Resolution** is Approved, Edited or Operator-handled: a person was needed somewhere in its handling. The opposite of Auto-resolved; a Ticket with no Resolution is neither.
+_Avoid_: Escalated (that is one **Route**), manual, human-handled
+
+**Still open**:
+A **Ticket** not yet answered or closed, so it has no **Resolution** yet. The daily report and the dashboard count it in its own row beside the four Resolutions, since it may still end up in any of them.
+_Avoid_: Unresolved, pending, in progress
+
+**No Resolution**:
+A **Ticket** that is answered or closed but has no **Resolution**, because nothing in its history sets one: no reply the agent sent and no **Operator** decision (a **Run** whose **Actions** were all withdrawn counts for nothing). The daily report and the dashboard show it in its own row, only when there is one, so the rows always add up to the Tickets in.
+_Avoid_: Unresolved, Still open (a Ticket not yet answered or closed)
+
 **Reason code**:
 A fixed code saying why a **Run** was not handled automatically or why a **Ticket** needs the **Operator** (e.g. `no_policy_match`, `action_failed`). It is shown to the Operator.
 _Avoid_: Reason (as free text), error code, tag
